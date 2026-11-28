@@ -535,7 +535,7 @@ global record Query<T>
 
    where: function(self, function(T): boolean): Query<T>
    select: function<U>(self, function(T): U): Query<U>
-   flatMap: function<U>(self, function(T): {U}): Query<U>
+   flatMap: function<U>(self, function(T): List<U> | {U}): Query<U>
    orderBy: function<K>(self, function(T): K): Query<T>
    orderByDescending: function<K>(self, function(T): K): Query<T>
    distinct: function(self, ? function(T): any): Query<T>
@@ -543,11 +543,14 @@ global record Query<T>
    take: function(self, integer): Query<T>
    skip: function(self, integer): Query<T>
    reverse: function(self): Query<T>
-   concat: function(self, {T} | Query<T>): Query<T>
+   concat: function(self, {T} | List<T> | Query<T>): Query<T>
 
    toList: function(self): {T}
+   toCameoList: function(self): List<T>
    toMap: function<K>(self, function(T): K): {K:T}
    toMap: function<K, V>(self, function(T): (K), function(T): V): {K:V}
+   toDict: function<K>(self, function(T): K): Dict<K, T>
+   toDict: function<K, V>(self, function(T): (K), function(T): V): Dict<K, V>
    first: function(self, ? function(T): boolean): T
    last: function(self, ? function(T): boolean): T
    any: function(self, ? function(T): boolean): boolean
@@ -795,6 +798,30 @@ global record List<T>
    map: function<U>(self, function(T, integer): U): List<U>
    filter: function(self, function(T, integer): boolean): List<T>
    reduce: function<A>(self, A, function(A, T, integer): A): A
+   fold: function<A>(self, A, function(A, T, integer): A): A
+   scan: function<A>(self, A, function(A, T, integer): A): List<A>
+   flatMap: function<U>(self, function(T, integer): List<U> | {U}): List<U>
+   zip: function<U>(self, List<U>): List<{T, U}>
+   enumerate: function(self): List<{integer, T}>
+   take: function(self, integer): List<T>
+   skip: function(self, integer): List<T>
+   chunk: function(self, integer): List<List<T>>
+   windowed: function(self, integer): List<List<T>>
+   distinct: function(self): List<T>
+   distinctBy: function<K>(self, function(T, integer): K): List<T>
+   groupBy: function<K>(self, function(T, integer): K): Dict<K, List<T>>
+   partition: function(self, function(T, integer): boolean): List<T>, List<T>
+   sortBy: function<K>(self, function(T, integer): K, ? boolean): List<T>
+   minBy: function<K>(self, function(T, integer): K): T
+   maxBy: function<K>(self, function(T, integer): K): T
+   sumBy: function(self, function(T, integer): number): number
+   find: function(self, function(T, integer): boolean): T
+   first: function(self, ? function(T, integer): boolean): T
+   last: function(self, ? function(T, integer): boolean): T
+   count: function(self, ? function(T, integer): boolean): integer
+   toDict: function<K>(self, function(T, integer): K): Dict<K, T>
+   toDict: function<K, V>(self, function(T, integer): (K), function(T, integer): V): Dict<K, V>
+   toSet: function(self): Set<T>
    any: function(self, function(T, integer): boolean): boolean
    all: function(self, function(T, integer): boolean): boolean
    extend: function(self, List<T> | {T}): List<T>

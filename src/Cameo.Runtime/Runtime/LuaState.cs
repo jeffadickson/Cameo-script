@@ -947,6 +947,18 @@ public sealed partial class LuaState
             if (b.IsString) ok &= LuaNumber.TryParse(b.AsString, out nb);
             if (ok && na.IsNumber && nb.IsNumber && ArithNumbers(op, na, nb, out r)) return r;
         }
+        if (op == OpCode.Shr && a.IsFunction && b.IsFunction)
+        {
+            Value f = a, g = b;
+            return Value.FromFunction((ref CallContext c) =>
+            {
+                Value[] args = new Value[c.Count];
+                for (int i = 0; i < args.Length; i++) args[i] = c[i];
+                Value[] mid = c.L.Call(f, args);
+                Value[] res = c.L.Call(g, mid);
+                return c.Return(res);
+            }, "composed");
+        }
         MetaKey ev = ArithEvents[op - OpCode.Add];
         Value h = GetMetamethod(a, ev);
         if (h.IsNil) h = GetMetamethod(b, ev);

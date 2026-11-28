@@ -1,0 +1,6 @@
+accepted: 3, rejected: s4:reading=140
+zone[north]=elevated avg=49 count=2
+zone[south]=critical avg=85 count=1
+ranked: s2:#100, s5:#100, s1:#74
+missing zones: west
+events: ok:s1:nominal | ok:s2:critical | alert:s3:L2 | reject:s4 | hb | ok:north-hi:s5

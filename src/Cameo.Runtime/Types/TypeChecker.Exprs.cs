@@ -445,6 +445,7 @@ public sealed partial class TypeChecker
 
     private TType CheckCameoIf(CameoIfExpr ifExpr, TType? expected)
     {
+        TType? concreteExpected = expected != null && !IsUnknown(expected) && !IsAny(expected) && expected is not TypeVar ? expected : null;
         TType? resultType = null;
         Scope curScope = _scope;
         Scope saved = _scope;
@@ -463,9 +464,9 @@ public sealed partial class TypeChecker
                 }
                 _scope = new Scope(branchScope);
                 if (br.BlockBody != null) CheckBlockIn(br.BlockBody, _scope);
-                TType brT = Widen(CheckExpr(br.ExprBody, expected));
-                if (expected != null)
-                    AssignCheck(br.ExprBody, brT, expected, "in if expression");
+                TType brT = Widen(CheckExpr(br.ExprBody, concreteExpected));
+                if (concreteExpected != null)
+                    AssignCheck(br.ExprBody, brT, concreteExpected, "in if expression");
                 else
                     resultType = UnifyBranchType(resultType, brT);
             }
@@ -474,7 +475,7 @@ public sealed partial class TypeChecker
         {
             _scope = saved;
         }
-        return expected ?? resultType ?? PrimType.Nil;
+        return concreteExpected ?? resultType ?? PrimType.Nil;
     }
 
     private TType CheckCameoWith(CameoWithExpr we, TType? expected)
@@ -700,11 +701,12 @@ public sealed partial class TypeChecker
                 if (arm.BlockBody != null) CheckBlockIn(arm.BlockBody, armScope);
                 if (arm.ExprBody != null)
                 {
-                    TType armT = Widen(CheckExpr(arm.ExprBody, match.IsStatement ? null : expected));
+                    TType? targetExp = !match.IsStatement && expected != null && !IsUnknown(expected) && !IsAny(expected) && expected is not TypeVar ? expected : null;
+                    TType armT = Widen(CheckExpr(arm.ExprBody, targetExp));
                     if (!match.IsStatement)
                     {
-                        if (expected != null)
-                            AssignCheck(arm.ExprBody, armT, expected, "in match arm");
+                        if (targetExp != null)
+                            AssignCheck(arm.ExprBody, armT, targetExp, "in match arm");
                         else
                             resultType = UnifyBranchType(resultType, armT);
                     }
@@ -746,7 +748,8 @@ public sealed partial class TypeChecker
             }
         }
         if (match.IsStatement) return PrimType.Nil;
-        return expected ?? resultType ?? PrimType.Nil;
+        TType? concreteExpected = expected != null && !IsUnknown(expected) && !IsAny(expected) && expected is not TypeVar ? expected : null;
+        return concreteExpected ?? resultType ?? PrimType.Nil;
     }
 
     private static FuncType? ExpectedFunc(TType? expected)
@@ -1634,6 +1637,37 @@ public sealed partial class TypeChecker
             case BinaryOp.Shl:
             case BinaryOp.Shr:
                 {
+                    if (op == BinaryOp.Shr && l is FuncType lf && r is FuncType rf)
+                    {
+                        int reqG = rf.MinArgs;
+                        if (!lf.IsBare && !rf.IsBare)
+                        {
+                            if (lf.Returns.Count < reqG && !lf.RetVarArg)
+                            {
+                                Err(b, $"cannot compose functions: left returns {lf.Returns.Count} value(s) but right expects at least {reqG}");
+                            }
+                            else
+                            {
+                                int n = Math.Min(lf.Returns.Count, rf.Params.Count);
+                                for (int i = 0; i < n; i++)
+                                {
+                                    if (!Assignable(lf.Returns[i], rf.Params[i]))
+                                        Err(b, $"cannot compose functions: left return {i + 1} has type {lf.Returns[i]}, right parameter {i + 1} expects {rf.Params[i]}");
+                                }
+                            }
+                        }
+                        return new FuncType
+                        {
+                            Params = new List<TType>(lf.Params),
+                            ParamNames = lf.ParamNames != null ? new List<string?>(lf.ParamNames) : null,
+                            Optional = new List<bool>(lf.Optional),
+                            VarArg = lf.VarArg,
+                            Returns = new List<TType>(rf.Returns),
+                            RetVarArg = rf.RetVarArg,
+                            IsBare = lf.IsBare && rf.IsBare,
+                            LaxArity = lf.LaxArity,
+                        };
+                    }
                     if ((IsNumeric(l) || Loose(l)) && (IsNumeric(r) || Loose(r))) return PrimType.Integer;
                     TType? m = MetaResult(l, r, mn!, b);
                     if (m != null) return m;

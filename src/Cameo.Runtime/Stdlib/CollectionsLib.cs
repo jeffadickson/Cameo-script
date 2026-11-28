@@ -24,6 +24,8 @@ internal sealed class LuaValueKeyComparer : IEqualityComparer<Value>
                 if (!StructuralEquals(ux.Fields[i], uy.Fields[i], depth + 1)) return false;
             return true;
         }
+        if (x.O is ResultLib.TaggedResult rx && y.O is ResultLib.TaggedResult ry)
+            return rx.Success == ry.Success && StructuralEquals(rx.Payload, ry.Payload, depth + 1);
         if (x.Kind == ValueKind.Table && y.Kind == ValueKind.Table)
         {
             Table tx = x.AsTable, ty = y.AsTable;
@@ -62,6 +64,8 @@ internal sealed class LuaValueKeyComparer : IEqualityComparer<Value>
                 hc.Add(StructuralHashCode(u.Fields[i], depth + 1));
             return hc.ToHashCode();
         }
+        if (v.O is ResultLib.TaggedResult r)
+            return HashCode.Combine(r.Success ? 1 : 2, StructuralHashCode(r.Payload, depth + 1));
         if (v.Kind == ValueKind.Table && v.AsTable.Metatable is { IsReadonlyRecord: true } mt && mt.Class != null)
         {
             int acc = StringComparer.Ordinal.GetHashCode(mt.Class.Id);
@@ -566,6 +570,380 @@ public static class CollectionsLib
                 acc = c.L.Call1(fn, acc, l.Items[i], Value.FromInt(i + 1));
             }
             return c.Return(acc);
+        });
+        L.RegisterInstance<LuaList>(lib, "fold", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            Value acc = c[1];
+            Value fn = c.CheckFunction(2);
+            for (int i = 0; i < l.Items.Count; i++)
+            {
+                if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                acc = c.L.Call1(fn, acc, l.Items[i], Value.FromInt(i + 1));
+            }
+            return c.Return(acc);
+        });
+        L.RegisterInstance<LuaList>(lib, "scan", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            Value acc = c[1];
+            Value fn = c.CheckFunction(2);
+            var res = new LuaList(c.L, l.Items.Count + 1);
+            res.Items.Add(acc);
+            for (int i = 0; i < l.Items.Count; i++)
+            {
+                if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                acc = c.L.Call1(fn, acc, l.Items[i], Value.FromInt(i + 1));
+                res.Items.Add(acc);
+            }
+            return c.Return(Value.FromUserdata(res));
+        });
+        L.RegisterInstance<LuaList>(lib, "flatMap", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            Value fn = c.CheckFunction(1);
+            var res = new LuaList(c.L);
+            for (int i = 0; i < l.Items.Count; i++)
+            {
+                if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                Value inner = c.L.Call1(fn, l.Items[i], Value.FromInt(i + 1));
+                if (inner.IsNil) continue;
+                if (inner.O is LuaList il) res.Items.AddRange(il.Items);
+                else if (inner.O is LuaSet iset) { foreach (var kv in iset.Items) res.Items.Add(kv.Key); }
+                else if (inner.O is LuaQuery iq) { for (int j = 1, m = iq.Items.Length; j <= m; j++) res.Items.Add(iq.Items.GetInt(j)); }
+                else if (inner.Kind == ValueKind.Table) { Table t = inner.AsTable; for (int j = 1, m = t.Length; j <= m; j++) res.Items.Add(t.GetInt(j)); }
+                else throw new LuaException($"List.flatMap: callback returned {LuaState.TypeNameOf(inner)} for item {i + 1}, expected List or table");
+            }
+            return c.Return(Value.FromUserdata(res));
+        });
+        L.RegisterInstance<LuaList>(lib, "zip", static (ref CallContext c) =>
+        {
+            LuaList a = CheckList(ref c, 0);
+            LuaList b = CheckList(ref c, 1);
+            int n = Math.Min(a.Items.Count, b.Items.Count);
+            var res = new LuaList(c.L, n);
+            for (int i = 0; i < n; i++)
+            {
+                if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                var pair = new Table(2, 0);
+                pair.SetInt(1, a.Items[i]);
+                pair.SetInt(2, b.Items[i]);
+                res.Items.Add(Value.FromTable(pair));
+            }
+            return c.Return(Value.FromUserdata(res));
+        });
+        L.RegisterInstance<LuaList>(lib, "enumerate", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            var res = new LuaList(c.L, l.Items.Count);
+            for (int i = 0; i < l.Items.Count; i++)
+            {
+                if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                var pair = new Table(2, 0);
+                pair.SetInt(1, Value.FromInt(i + 1));
+                pair.SetInt(2, l.Items[i]);
+                res.Items.Add(Value.FromTable(pair));
+            }
+            return c.Return(Value.FromUserdata(res));
+        });
+        L.RegisterInstance<LuaList>(lib, "take", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            long count = c.CheckInt(1);
+            int n = (int)Math.Clamp(count, 0, l.Items.Count);
+            var res = new LuaList(c.L, n);
+            for (int i = 0; i < n; i++) res.Items.Add(l.Items[i]);
+            return c.Return(Value.FromUserdata(res));
+        });
+        L.RegisterInstance<LuaList>(lib, "skip", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            long count = c.CheckInt(1);
+            int start = (int)Math.Clamp(count, 0, l.Items.Count);
+            var res = new LuaList(c.L, l.Items.Count - start);
+            for (int i = start; i < l.Items.Count; i++) res.Items.Add(l.Items[i]);
+            return c.Return(Value.FromUserdata(res));
+        });
+        L.RegisterInstance<LuaList>(lib, "chunk", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            long rawSize = c.CheckInt(1);
+            if (rawSize <= 0) throw c.ArgError(1, "chunk size must be positive");
+            int size = (int)Math.Min(rawSize, int.MaxValue);
+            var res = new LuaList(c.L);
+            for (int i = 0; i < l.Items.Count; i += size)
+            {
+                if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                int end = Math.Min(i + size, l.Items.Count);
+                var part = new LuaList(c.L, end - i);
+                for (int j = i; j < end; j++) part.Items.Add(l.Items[j]);
+                res.Items.Add(Value.FromUserdata(part));
+            }
+            return c.Return(Value.FromUserdata(res));
+        });
+        L.RegisterInstance<LuaList>(lib, "windowed", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            long rawSize = c.CheckInt(1);
+            if (rawSize <= 0) throw c.ArgError(1, "window size must be positive");
+            int size = (int)Math.Min(rawSize, int.MaxValue);
+            var res = new LuaList(c.L);
+            if (size <= l.Items.Count)
+            {
+                for (int i = 0; i <= l.Items.Count - size; i++)
+                {
+                    if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                    var win = new LuaList(c.L, size);
+                    for (int j = 0; j < size; j++) win.Items.Add(l.Items[i + j]);
+                    res.Items.Add(Value.FromUserdata(win));
+                }
+            }
+            return c.Return(Value.FromUserdata(res));
+        });
+        L.RegisterInstance<LuaList>(lib, "distinct", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            var res = new LuaList(c.L);
+            var seen = new HashSet<Value>(LuaValueKeyComparer.Instance);
+            bool seenNil = false;
+            for (int i = 0; i < l.Items.Count; i++)
+            {
+                if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                Value v = l.Items[i];
+                if (v.IsNil)
+                {
+                    if (!seenNil) { seenNil = true; res.Items.Add(v); }
+                }
+                else if (seen.Add(LuaDict.NormalizeKey(v)))
+                {
+                    res.Items.Add(v);
+                }
+            }
+            return c.Return(Value.FromUserdata(res));
+        });
+        L.RegisterInstance<LuaList>(lib, "distinctBy", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            Value fn = c.CheckFunction(1);
+            var res = new LuaList(c.L);
+            var seen = new HashSet<Value>(LuaValueKeyComparer.Instance);
+            bool seenNil = false;
+            for (int i = 0; i < l.Items.Count; i++)
+            {
+                if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                Value key = c.L.Call1(fn, l.Items[i], Value.FromInt(i + 1));
+                if (key.IsNil)
+                {
+                    if (!seenNil) { seenNil = true; res.Items.Add(l.Items[i]); }
+                }
+                else if (seen.Add(LuaDict.NormalizeKey(key)))
+                {
+                    res.Items.Add(l.Items[i]);
+                }
+            }
+            return c.Return(Value.FromUserdata(res));
+        });
+        L.RegisterInstance<LuaList>(lib, "groupBy", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            Value fn = c.CheckFunction(1);
+            var dict = new LuaDict(c.L);
+            for (int i = 0; i < l.Items.Count; i++)
+            {
+                if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                Value item = l.Items[i];
+                Value k = LuaDict.NormalizeKey(c.L.Call1(fn, item, Value.FromInt(i + 1)));
+                if (!dict.Entries.TryGetValue(k, out Value bucketVal) || bucketVal.O is not LuaList bucket)
+                {
+                    bucket = new LuaList(c.L);
+                    dict.Entries[k] = Value.FromUserdata(bucket);
+                }
+                bucket.Items.Add(item);
+            }
+            return c.Return(Value.FromUserdata(dict));
+        });
+        L.RegisterInstance<LuaList>(lib, "partition", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            Value fn = c.CheckFunction(1);
+            var yes = new LuaList(c.L);
+            var no = new LuaList(c.L);
+            for (int i = 0; i < l.Items.Count; i++)
+            {
+                if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                Value item = l.Items[i];
+                (c.L.Call1(fn, item, Value.FromInt(i + 1)).IsTruthy ? yes : no).Items.Add(item);
+            }
+            return c.Return(Value.FromUserdata(yes), Value.FromUserdata(no));
+        });
+        L.RegisterInstance<LuaList>(lib, "sortBy", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            Value fn = c.CheckFunction(1);
+            bool desc = c[2].IsTruthy;
+            int n = l.Items.Count;
+            var keys = new Value[n];
+            var order = new int[n];
+            for (int i = 0; i < n; i++)
+            {
+                if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                keys[i] = c.L.Call1(fn, l.Items[i], Value.FromInt(i + 1));
+                order[i] = i;
+            }
+            // Stable merge sort on indices so equal keys preserve original order.
+            if (n > 1)
+            {
+                var buf = new int[n];
+                for (int width = 1; width < n; width <<= 1)
+                {
+                    for (int lo = 0; lo < n; lo += width << 1)
+                    {
+                        int mid = Math.Min(lo + width, n);
+                        int hi = Math.Min(lo + (width << 1), n);
+                        int a = lo, b = mid, k = lo;
+                        while (a < mid && b < hi)
+                        {
+                            if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                            bool bBeforeA = desc
+                                ? c.L.LessThan(keys[order[a]], keys[order[b]])
+                                : c.L.LessThan(keys[order[b]], keys[order[a]]);
+                            buf[k++] = bBeforeA ? order[b++] : order[a++];
+                        }
+                        while (a < mid) buf[k++] = order[a++];
+                        while (b < hi) buf[k++] = order[b++];
+                    }
+                    Array.Copy(buf, order, n);
+                }
+            }
+            var res = new LuaList(c.L, n);
+            for (int i = 0; i < n; i++) res.Items.Add(l.Items[order[i]]);
+            return c.Return(Value.FromUserdata(res));
+        });
+        L.RegisterInstance<LuaList>(lib, "minBy", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            Value fn = c.CheckFunction(1);
+            if (l.Items.Count == 0) return c.Return(Value.Nil);
+            Value bestItem = l.Items[0];
+            Value bestKey = c.L.Call1(fn, bestItem, Value.FromInt(1));
+            for (int i = 1; i < l.Items.Count; i++)
+            {
+                if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                Value key = c.L.Call1(fn, l.Items[i], Value.FromInt(i + 1));
+                if (c.L.LessThan(key, bestKey)) { bestKey = key; bestItem = l.Items[i]; }
+            }
+            return c.Return(bestItem);
+        });
+        L.RegisterInstance<LuaList>(lib, "maxBy", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            Value fn = c.CheckFunction(1);
+            if (l.Items.Count == 0) return c.Return(Value.Nil);
+            Value bestItem = l.Items[0];
+            Value bestKey = c.L.Call1(fn, bestItem, Value.FromInt(1));
+            for (int i = 1; i < l.Items.Count; i++)
+            {
+                if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                Value key = c.L.Call1(fn, l.Items[i], Value.FromInt(i + 1));
+                if (c.L.LessThan(bestKey, key)) { bestKey = key; bestItem = l.Items[i]; }
+            }
+            return c.Return(bestItem);
+        });
+        L.RegisterInstance<LuaList>(lib, "sumBy", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            Value fn = c.CheckFunction(1);
+            long isum = 0;
+            double fsum = 0;
+            bool isFloat = false;
+            for (int i = 0; i < l.Items.Count; i++)
+            {
+                if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                Value v = c.L.Call1(fn, l.Items[i], Value.FromInt(i + 1));
+                if (!isFloat && v.Kind == ValueKind.Integer) isum = unchecked(isum + v.I);
+                else if (v.IsNumber)
+                {
+                    if (!isFloat) { fsum = isum; isFloat = true; }
+                    fsum += v.AsDouble;
+                }
+                else throw new LuaException($"List.sumBy: callback returned {LuaState.TypeNameOf(v)} for item {i + 1}, expected number");
+            }
+            return c.Return(isFloat ? Value.FromFloat(fsum) : Value.FromInt(isum));
+        });
+        L.RegisterInstance<LuaList>(lib, "find", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            Value fn = c.CheckFunction(1);
+            for (int i = 0; i < l.Items.Count; i++)
+            {
+                if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                if (c.L.Call1(fn, l.Items[i], Value.FromInt(i + 1)).IsTruthy) return c.Return(l.Items[i]);
+            }
+            return c.Return(Value.Nil);
+        });
+        L.RegisterInstance<LuaList>(lib, "first", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            if (c.IsNoneOrNil(1)) return c.Return(l.Items.Count > 0 ? l.Items[0] : Value.Nil);
+            Value fn = c.CheckFunction(1);
+            for (int i = 0; i < l.Items.Count; i++)
+            {
+                if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                if (c.L.Call1(fn, l.Items[i], Value.FromInt(i + 1)).IsTruthy) return c.Return(l.Items[i]);
+            }
+            return c.Return(Value.Nil);
+        });
+        L.RegisterInstance<LuaList>(lib, "last", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            if (c.IsNoneOrNil(1)) return c.Return(l.Items.Count > 0 ? l.Items[^1] : Value.Nil);
+            Value fn = c.CheckFunction(1);
+            for (int i = l.Items.Count - 1; i >= 0; i--)
+            {
+                if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                if (c.L.Call1(fn, l.Items[i], Value.FromInt(i + 1)).IsTruthy) return c.Return(l.Items[i]);
+            }
+            return c.Return(Value.Nil);
+        });
+        L.RegisterInstance<LuaList>(lib, "count", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            if (c.IsNoneOrNil(1)) return c.Return(Value.FromInt(l.Items.Count));
+            Value fn = c.CheckFunction(1);
+            long total = 0;
+            for (int i = 0; i < l.Items.Count; i++)
+            {
+                if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                if (c.L.Call1(fn, l.Items[i], Value.FromInt(i + 1)).IsTruthy) total++;
+            }
+            return c.Return(Value.FromInt(total));
+        });
+        L.RegisterInstance<LuaList>(lib, "toDict", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            Value keyFn = c.CheckFunction(1);
+            Value valFn = c.IsNoneOrNil(2) ? Value.Nil : c.CheckFunction(2);
+            var dict = new LuaDict(c.L, l.Items.Count);
+            for (int i = 0; i < l.Items.Count; i++)
+            {
+                if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                Value item = l.Items[i];
+                Value k = LuaDict.NormalizeKey(c.L.Call1(keyFn, item, Value.FromInt(i + 1)));
+                Value v = valFn.IsNil ? item : c.L.Call1(valFn, item, Value.FromInt(i + 1));
+                dict.Entries[k] = v;
+            }
+            return c.Return(Value.FromUserdata(dict));
+        });
+        L.RegisterInstance<LuaList>(lib, "toSet", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            var set = new LuaSet(c.L, l.Items.Count);
+            for (int i = 0; i < l.Items.Count; i++)
+            {
+                if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                set.Items[LuaDict.NormalizeKey(l.Items[i])] = 0;
+            }
+            return c.Return(Value.FromUserdata(set));
         });
         L.RegisterInstance<LuaList>(lib, "any", static (ref CallContext c) =>
         {

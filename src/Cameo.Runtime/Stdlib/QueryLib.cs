@@ -136,13 +136,28 @@ public static class QueryLib
         L.RegisterInstance<LuaQuery>(q, "concat", static (ref CallContext c) =>
         {
             Table a = Self(ref c);
-            Table b = c[1].O is LuaQuery other ? other.Items : c.CheckTable(1);
             var dst = Take(a, a.Length);
-            for (int i = 1, n = b.Length; i <= n; i++) dst.Append(b.GetInt(i));
+            if (c[1].O is LuaQuery other)
+                for (int i = 1, n = other.Items.Length; i <= n; i++) dst.Append(other.Items.GetInt(i));
+            else if (c[1].O is LuaList list)
+                for (int i = 0; i < list.Items.Count; i++) dst.Append(list.Items[i]);
+            else
+            {
+                Table b = c.CheckTable(1);
+                for (int i = 1, n = b.Length; i <= n; i++) dst.Append(b.GetInt(i));
+            }
             return Q(ref c, dst);
         });
 
         L.RegisterInstance<LuaQuery>(q, "toList", static (ref CallContext c) => { Table s = Self(ref c); return Out(ref c, Take(s, s.Length)); });
+        L.RegisterInstance<LuaQuery>(q, "toCameoList", static (ref CallContext c) =>
+        {
+            Table src = Self(ref c);
+            int n = src.Length;
+            var list = new LuaList(c.L, n);
+            for (int i = 1; i <= n; i++) list.Items.Add(src.GetInt(i));
+            return c.Return(Value.FromUserdata(list));
+        });
         // toMap(key [, value]): a table from key(item) to item (or to value(item)); later items win
         L.RegisterInstance<LuaQuery>(q, "toMap", static (ref CallContext c) =>
         {
@@ -158,6 +173,22 @@ public static class QueryLib
                 dst.Set(k, val.IsNil ? item : c.L.Call1(val, item, i));
             }
             return Out(ref c, dst);
+        });
+        L.RegisterInstance<LuaQuery>(q, "toDict", static (ref CallContext c) =>
+        {
+            Table src = Self(ref c);
+            Value key = c.CheckFunction(1);
+            Value val = c.IsNoneOrNil(2) ? default : c.CheckFunction(2);
+            int n = src.Length;
+            var dict = new LuaDict(c.L, n);
+            for (int i = 1; i <= n; i++)
+            {
+                if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                Value item = src.GetInt(i);
+                Value k = LuaDict.NormalizeKey(c.L.Call1(key, item, i));
+                dict.Entries[k] = val.IsNil ? item : c.L.Call1(val, item, i);
+            }
+            return c.Return(Value.FromUserdata(dict));
         });
         L.RegisterInstance<LuaQuery>(q, "first", static (ref CallContext c) => c.Return(First(c.L, Self(ref c), Pred(ref c, 1), last: false)));
         L.RegisterInstance<LuaQuery>(q, "last", static (ref CallContext c) => c.Return(First(c.L, Self(ref c), Pred(ref c, 1), last: true)));
@@ -232,6 +263,11 @@ public static class QueryLib
         {
             Value inner = L.Call1(fn, src.GetInt(i), i);
             if (inner.IsNil) continue; // nothing for this item
+            if (inner.O is LuaList list)
+            {
+                for (int j = 0; j < list.Items.Count; j++) dst.Append(list.Items[j]);
+                continue;
+            }
             Table t = inner.O is LuaQuery q ? q.Items : inner.O as Table
                 ?? throw new LuaException($"flatMap: the function returned a {LuaState.TypeNameOf(inner)} for item {i}, not a list");
             for (int j = 1, m = t.Length; j <= m; j++) dst.Append(t.GetInt(j));

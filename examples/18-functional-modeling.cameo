@@ -1,0 +1,99 @@
+// Flagship functional & Starlark-grade hermetic showcase:
+// discriminated unions, readonly records with copy-update, expression-if,
+// rich exhaustive match (unions, Ok/Err, ranges, record patterns, guards),
+// Dict/Set literals & multi-clause comprehensions, default/named parameters,
+// pipe placeholder '_', forward composition '>>', Result monads, and List combinators.
+
+readonly record SensorSample {
+    sensor: string
+    reading: integer
+    zone: string
+}
+
+union TelemetryEvent {
+    Sample(sample: SensorSample),
+    Alert(sensor: string, severity: integer),
+    Heartbeat
+}
+
+fn classifyReading(value: integer) -> string {
+    return match value {
+        0..=40 => "nominal",
+        41..=75 => "elevated",
+        76..=100 => "critical",
+        _ => "out-of-range"
+    }
+}
+
+fn validateSample(sample: SensorSample, limit: integer = 100) -> Result<SensorSample, string> {
+    if sample.reading < 0 || sample.reading > limit {
+        return err($"{sample.sensor}:reading={sample.reading}")
+    }
+    return ok(sample)
+}
+
+fn calibrate(sample: SensorSample, offset: integer = 2) -> SensorSample {
+    return sample with { reading = sample.reading + offset }
+}
+
+fn formatBadge(zone: string, level: string, label: string = "sensor") -> string {
+    return $"{label}[{zone}]={level}"
+}
+
+let events: List<TelemetryEvent> = [
+    TelemetryEvent.Sample(SensorSample { sensor = "s1", reading = 34, zone = "north" }),
+    TelemetryEvent.Sample(SensorSample { sensor = "s2", reading = 82, zone = "south" }),
+    TelemetryEvent.Alert("s3", 2),
+    TelemetryEvent.Sample(SensorSample { sensor = "s4", reading = 140, zone = "north" }),
+    TelemetryEvent.Heartbeat,
+    TelemetryEvent.Sample(SensorSample { sensor = "s5", reading = 58, zone = "north" })
+]
+
+let validated = [
+    validateSample(sample, limit = 100)
+        .map((s) => calibrate(s, offset = 3))
+    for ev in events
+    if ev is TelemetryEvent
+    for sample in match ev {
+        TelemetryEvent.Sample(s) => [s],
+        TelemetryEvent.Alert(_, _) => [],
+        TelemetryEvent.Heartbeat => []
+    }
+]
+
+let accepted, rejected = Result.partition(validated)
+print($"accepted: {accepted.len()}, rejected: {rejected.join(", ")}")
+
+let byZone = accepted.groupBy((s) => s.zone)
+for zone, list in byZone {
+    let avg = math.floor(list.sumBy((s) => s.reading) / list.len())
+    let badge = classifyReading(avg) |> formatBadge(zone, _, label = "zone")
+    print($"{badge} avg={avg} count={list.len()}")
+}
+
+let clamp = (x: integer) -> integer => if x > 100 { 100 } else { x }
+let scale = (x: integer) -> integer => x * 2
+let toTag = (x: integer) -> string => $"#{x}"
+let scorePipeline = scale >> clamp >> toTag
+let scores = accepted.sortBy((s) => s.reading, true).map((s) => $"{s.sensor}:{scorePipeline(s.reading)}")
+print("ranked: " .. scores.join(", "))
+
+let activeZones = #[s.zone for s in accepted]
+let expectedZones = #["north", "south", "west"]
+let missing = expectedZones - activeZones
+print($"missing zones: {missing.toList().join(", ")}")
+
+fn describeSample(s: SensorSample) -> string {
+    return match s {
+        SensorSample { zone = "north", reading } if reading >= 50 => $"north-hi:{s.sensor}",
+        SensorSample { sensor, reading } => $"{sensor}:{classifyReading(reading)}"
+    }
+}
+
+let summaries = events.map((ev: TelemetryEvent) -> string => match ev {
+    TelemetryEvent.Sample(s) if s.reading > 100 => $"reject:{s.sensor}",
+    TelemetryEvent.Sample(s) => $"ok:{describeSample(s)}",
+    TelemetryEvent.Alert(sensor, sev) => $"alert:{sensor}:L{sev}",
+    TelemetryEvent.Heartbeat => "hb"
+})
+print("events: " .. summaries.join(" | "))

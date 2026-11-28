@@ -16,12 +16,12 @@ public sealed partial class Parser
     {
         if (stage is CallExpr call)
         {
-            call.Args.Insert(0, lhs);
+            ApplyPipeArg(lhs, call.Args, call.ArgNames, pipe);
             return call;
         }
         if (stage is MethodCallExpr mc)
         {
-            mc.Args.Insert(0, lhs);
+            ApplyPipeArg(lhs, mc.Args, mc.ArgNames, pipe);
             return mc;
         }
         return At(new CallExpr
@@ -30,6 +30,29 @@ public sealed partial class Parser
             Args = [lhs],
             CameoDotCall = stage is IndexExpr { IsDot: true }
         }, pipe);
+    }
+
+    private void ApplyPipeArg(Expr lhs, List<Expr> args, List<string?>? argNames, Token pipe)
+    {
+        int slot = -1;
+        for (int i = 0; i < args.Count; i++)
+        {
+            if (args[i] is NameExpr { Name: "_" })
+            {
+                if (slot >= 0)
+                    throw Error("pipe placeholder '_' may appear at most once per stage", pipe);
+                slot = i;
+            }
+        }
+        if (slot >= 0)
+        {
+            args[slot] = lhs;
+        }
+        else
+        {
+            args.Insert(0, lhs);
+            argNames?.Insert(0, null);
+        }
     }
 
     // Hoisted statements for expression-position `try` inside the current block statement.

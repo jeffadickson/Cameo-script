@@ -1047,8 +1047,8 @@ public sealed partial class TypeChecker
             varArg = fb.VarArgType != null ? ResolveType(fb.VarArgType, fs) : (expected?.VarArg ?? PrimType.Any);
             sig.VarArg = varArg;
         }
-        var ctx = new FuncCtx { Sig = sig, HasVarArg = fb.IsVarArg, VarArg = varArg, Infer = fb.IsExpressionFunction };
-        if (fb.IsExpressionFunction && expected is { Returns.Count: 1, RetVarArg: false })
+        var ctx = new FuncCtx { Sig = sig, HasVarArg = fb.IsVarArg, VarArg = varArg, Infer = fb.IsExpressionFunction && !fb.HasReturnAnnotation };
+        if (ctx.Infer && expected is { Returns.Count: 1, RetVarArg: false })
             ctx.ExpressionExpected = expected.Returns[0];
         if (fb.HasReturnAnnotation)
         {
