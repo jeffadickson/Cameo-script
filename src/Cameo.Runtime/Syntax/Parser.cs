@@ -224,10 +224,24 @@ public sealed partial class Parser
                     finally { _levels--; }
                     continue;
                 }
+                if (AtCameoReadonlyRecord())
+                {
+                    EnterLevel();
+                    try { _p++; block.Stats.AddRange(ParseCameoRecordSequence(isGlobal: false, isReadonly: true)); }
+                    finally { _levels--; }
+                    continue;
+                }
                 if (AtCameoDeclaration("record"))
                 {
                     EnterLevel();
                     try { block.Stats.AddRange(ParseCameoRecordSequence(isGlobal: false)); }
+                    finally { _levels--; }
+                    continue;
+                }
+                if (AtCameoUnion())
+                {
+                    EnterLevel();
+                    try { block.Stats.AddRange(ParseCameoUnionSequence(isGlobal: false)); }
                     finally { _levels--; }
                     continue;
                 }
@@ -238,10 +252,25 @@ public sealed partial class Parser
                     finally { _levels--; }
                     continue;
                 }
+                if (_allowExpressionFunctions && IsName("global") && TokIsName(PeekTok()) && PeekTok().Text == "readonly"
+                    && TokIsName(PeekTok(2)) && PeekTok(2).Text == "record" && TokIsName(PeekTok(3)) && HasBracedTypeDecl(3))
+                {
+                    EnterLevel();
+                    try { _p += 2; block.Stats.AddRange(ParseCameoRecordSequence(isGlobal: true, isReadonly: true)); }
+                    finally { _levels--; }
+                    continue;
+                }
                 if (_allowExpressionFunctions && IsName("global") && TokIsName(PeekTok()) && PeekTok().Text == "record" && TokIsName(PeekTok(2)) && HasBracedTypeDecl(2))
                 {
                     EnterLevel();
                     try { _p++; block.Stats.AddRange(ParseCameoRecordSequence(isGlobal: true)); }
+                    finally { _levels--; }
+                    continue;
+                }
+                if (_allowExpressionFunctions && IsName("global") && TokIsName(PeekTok()) && PeekTok().Text == "union" && TokIsName(PeekTok(2)) && HasBracedTypeDecl(2))
+                {
+                    EnterLevel();
+                    try { _p++; block.Stats.AddRange(ParseCameoUnionSequence(isGlobal: true)); }
                     finally { _levels--; }
                     continue;
                 }
@@ -1218,6 +1247,8 @@ public sealed partial class Parser
         }
         if (AtCameoMatch())
             return ParseCameoMatch(isStatement: false);
+        if (_allowExpressionFunctions && IsKw("if"))
+            return ParseCameoIfExpr();
         if (t.Kind == TokenKind.Name)
         {
             _p++;
@@ -1253,6 +1284,23 @@ public sealed partial class Parser
                 var call = At(new CallExpr { Callee = e, CameoDotCall = _allowExpressionFunctions && e is IndexExpr { IsDot: true } }, t);
                 call.Args.Add(At(new StringExpr { Value = t.Text }, t));
                 e = call;
+                continue;
+            }
+            if (_allowExpressionFunctions && t.Kind == TokenKind.Name && t.Text == "with" && TokIsOp(PeekTok(), "{") && !AtControlHeaderTop())
+            {
+                _p++; // with
+                Token open = ExpectOp("{");
+                var withExpr = At(new CameoWithExpr { Source = e }, t);
+                while (!IsOp("}") && Cur.Kind != TokenKind.Eof)
+                {
+                    Token fieldTok = ExpectName();
+                    ExpectOp("=");
+                    Expr val = ParseExpr();
+                    withExpr.Updates.Add((fieldTok.Text, val));
+                    if (!AcceptOp(",") && !AcceptOp(";")) break;
+                }
+                ExpectClose("}", "{", open);
+                e = withExpr;
                 continue;
             }
             if (t.Kind != TokenKind.Op) break;

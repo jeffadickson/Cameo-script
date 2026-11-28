@@ -65,12 +65,31 @@ internal static class AstWalk
                 if (sl.Start != null) yield return sl.Start;
                 if (sl.End != null) yield return sl.End;
                 break;
+            case CameoIfExpr ie:
+                foreach (CameoIfBranch br in ie.Branches)
+                {
+                    if (br.Cond != null) yield return br.Cond;
+                    yield return br.ExprBody;
+                }
+                break;
+            case CameoWithExpr we:
+                yield return we.Source;
+                foreach (var (_, val) in we.Updates) yield return val;
+                break;
             case CameoMatchExpr m:
                 yield return m.Scrutinee;
                 foreach (MatchArm arm in m.Arms)
                 {
                     foreach (MatchPattern p in arm.Patterns)
+                    {
                         if (p.Literal != null) yield return p.Literal;
+                        if (p.RangeStart != null) yield return p.RangeStart;
+                        if (p.RangeEnd != null) yield return p.RangeEnd;
+                        if (p.RecordFields != null)
+                            foreach (var rf in p.RecordFields)
+                                if (rf.ExpectedLit != null) yield return rf.ExpectedLit;
+                    }
+                    if (arm.Guard != null) yield return arm.Guard;
                     if (arm.ExprBody != null) yield return arm.ExprBody;
                 }
                 break;

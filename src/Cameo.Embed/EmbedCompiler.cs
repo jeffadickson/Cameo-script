@@ -1003,6 +1003,12 @@ public static class EmbedCompiler
                     foreach (var r in fn.Returns) CheckType(r);
                     break;
                 case RecordTypeNode rec:
+                    if (rec.IsAlgebraicUnion)
+                    {
+                        diags.Add(new("CAMEOEMB001",
+                            "Discriminated 'union' types allocate userdata objects on the heap and are excluded from Cameo.Embed; use 'enum' and fixed records",
+                            fileName, rec.Line, rec.Col));
+                    }
                     foreach (var f in rec.Fields) CheckType(f.Type);
                     if (rec.ArrayElement is not null) CheckType(rec.ArrayElement);
                     break;
@@ -1069,6 +1075,21 @@ public static class EmbedCompiler
                     CheckExpr(sle.Start);
                     CheckExpr(sle.End);
                     break;
+                case CameoIfExpr ie:
+                    foreach (CameoIfBranch br in ie.Branches)
+                    {
+                        CheckExpr(br.Cond);
+                        if (br.BlockBody != null) CheckBlock(br.BlockBody);
+                        CheckExpr(br.ExprBody);
+                    }
+                    break;
+                case CameoWithExpr we:
+                    diags.Add(new("CAMEOEMB001",
+                        "Record copy-with-update 'with { ... }' allocates a new table and is excluded from Cameo.Embed",
+                        fileName, we.Line, we.Col));
+                    CheckExpr(we.Source);
+                    foreach (var (_, val) in we.Updates) CheckExpr(val);
+                    break;
                 case TableExpr te:
                     foreach (TableItem item in te.Items)
                     {
@@ -1120,6 +1141,7 @@ public static class EmbedCompiler
                     CheckExpr(me.Scrutinee);
                     foreach (var arm in me.Arms)
                     {
+                        CheckExpr(arm.Guard);
                         CheckExpr(arm.ExprBody);
                         CheckBlock(arm.BlockBody);
                     }

@@ -767,8 +767,12 @@ public sealed class BytecodeCompiler
             case CameoDictCompExpr dc:
                 return dc.Clauses.Select(cl => FindUse(cl.Iterable, syms) ?? FindUse(cl.Filter, syms)).FirstOrDefault(x => x != null) ?? FindUse(dc.Key, syms) ?? FindUse(dc.Value, syms);
             case CameoSliceExpr sl: return FindUse(sl.Object, syms) ?? FindUse(sl.Start, syms) ?? FindUse(sl.End, syms);
+            case CameoIfExpr ie:
+                return ie.Branches.Select(br => FindUse(br.Cond, syms) ?? FindUse(br.ExprBody, syms)).FirstOrDefault(x => x != null);
+            case CameoWithExpr we:
+                return FindUse(we.Source, syms) ?? we.Updates.Select(u => FindUse(u.Value, syms)).FirstOrDefault(x => x != null);
             case CameoMatchExpr m:
-                return FindUse(m.Scrutinee, syms) ?? m.Arms.Select(a => FindUse(a.ExprBody, syms)).FirstOrDefault(x => x != null);
+                return FindUse(m.Scrutinee, syms) ?? m.Arms.Select(a => FindUse(a.Guard, syms) ?? FindUse(a.ExprBody, syms)).FirstOrDefault(x => x != null);
             case BinaryExpr b: return FindUse(b.Left, syms) ?? FindUse(b.Right, syms);
             case UnaryExpr u: return FindUse(u.Operand, syms);
             case ParenExpr p: return FindUse(p.Inner, syms);
@@ -1184,6 +1188,12 @@ public sealed class BytecodeCompiler
             case CameoSliceExpr sl:
                 CompileCameoSlice(sl, dst);
                 break;
+            case CameoIfExpr ie:
+                CompileCameoIf(ie, dst);
+                break;
+            case CameoWithExpr we:
+                CompileCameoWith(we, dst);
+                break;
             case CameoMatchExpr m:
                 CompileCameoMatch(m, dst);
                 break;
@@ -1545,6 +1555,58 @@ public sealed class BytecodeCompiler
         _fs.FreeReg = callBase;
     }
 
+    private void CompileCameoIf(CameoIfExpr ie, int dst)
+    {
+        int savedActive = _fs.ActiveTop;
+        int resReg = Alloc();
+        Emit(OpCode.LoadNil, resReg, 0);
+        _fs.ActiveTop = Math.Max(_fs.ActiveTop, resReg + 1);
+        var toEnd = new List<int>();
+        foreach (CameoIfBranch br in ie.Branches)
+        {
+            var skip = new List<int>();
+            if (br.Cond != null)
+            {
+                SetLine(br.Cond);
+                CondJump(br.Cond, false, skip);
+            }
+            EnterBlock(false);
+            if (br.BlockBody != null) BlockStats(br.BlockBody);
+            ExprTo(br.ExprBody, resReg);
+            LeaveBlock();
+            if (br.Cond != null) toEnd.Add(EmitJump());
+            PatchHere(skip);
+        }
+        PatchHere(toEnd);
+        _fs.ActiveTop = savedActive;
+        if (resReg != dst) Emit(OpCode.Move, dst, resReg);
+    }
+
+    private void CompileCameoWith(CameoWithExpr we, int dst)
+    {
+        int savedActive = _fs.ActiveTop;
+        int callBase = Alloc();
+        Alloc(2);
+        Emit(OpCode.GetGlobal, callBase, KString("__cameo_with"));
+        ExprTo(we.Source, callBase + 1);
+        int tblReg = callBase + 2;
+        Emit(OpCode.NewTable, tblReg, 0, we.Updates.Count);
+        _fs.ActiveTop = Math.Max(_fs.ActiveTop, callBase + 3);
+        foreach (var (field, val) in we.Updates)
+        {
+            int mark = _fs.FreeReg;
+            int valRk = ExprToRK(val);
+            SetLine(val);
+            Emit(OpCode.SetField, tblReg, KString(field), valRk);
+            _fs.FreeReg = mark;
+        }
+        SetLine(we);
+        Emit(OpCode.Call, callBase, 3, 2);
+        _fs.ActiveTop = savedActive;
+        if (callBase != dst) Emit(OpCode.Move, dst, callBase);
+        _fs.FreeReg = callBase;
+    }
+
     private void CompileCameoMatch(CameoMatchExpr m, int dst)
     {
         int savedActive = _fs.ActiveTop;
@@ -1577,6 +1639,82 @@ public sealed class BytecodeCompiler
                         matched.Add(EmitJump());
                         _fs.FreeReg = markP;
                     }
+                    else if (p.RangeStart != null && p.RangeEnd != null)
+                    {
+                        int markP = _fs.FreeReg;
+                        var fail = new List<int>();
+                        int startRk = ExprToRK(p.RangeStart);
+                        int endRk = ExprToRK(p.RangeEnd);
+                        SetLine(p);
+                        // fail if !(start <= scrut)
+                        Emit(OpCode.Le, 0, startRk, scrutReg);
+                        fail.Add(EmitJump());
+                        // fail if !(scrut <= end) or !(scrut < end)
+                        Emit(p.RangeInclusive ? OpCode.Le : OpCode.Lt, 0, scrutReg, endRk);
+                        fail.Add(EmitJump());
+                        matched.Add(EmitJump());
+                        PatchHere(fail);
+                        _fs.FreeReg = markP;
+                    }
+                    else if (p.IsResultOk || p.IsResultErr)
+                    {
+                        int markP = _fs.FreeReg;
+                        int cb = Alloc();
+                        Alloc(1);
+                        SetLine(p);
+                        Emit(OpCode.Self, cb, scrutReg, KString(p.IsResultOk ? "isOk" : "isErr"));
+                        Emit(OpCode.Call, cb, 2, 2);
+                        matched.Add(EmitJump(OpCode.JmpIf, cb));
+                        _fs.FreeReg = markP;
+                    }
+                    else if (p.ResolvedUnionId != null && p.ResolvedCaseTag >= 0)
+                    {
+                        int markP = _fs.FreeReg;
+                        int cb = Alloc();
+                        Alloc(2);
+                        SetLine(p);
+                        Emit(OpCode.GetGlobal, cb, KString("__cameo_union_tag"));
+                        Emit(OpCode.Move, cb + 1, scrutReg);
+                        Emit(OpCode.LoadK, cb + 2, KString(p.ResolvedUnionId));
+                        Emit(OpCode.Call, cb, 3, 2);
+                        Emit(OpCode.Eq, 1, cb, ~KInt(p.ResolvedCaseTag));
+                        matched.Add(EmitJump());
+                        _fs.FreeReg = markP;
+                    }
+                    else if (p.RecordFields != null)
+                    {
+                        int markP = _fs.FreeReg;
+                        var fail = new List<int>();
+                        SetLine(p);
+                        if (p.ResolvedRecordTest != null)
+                        {
+                            int tmp = Alloc();
+                            EmitTypeTest(p.ResolvedRecordTest, scrutReg, tmp);
+                            fail.Add(EmitJump(OpCode.JmpIfNot, tmp));
+                            _fs.FreeReg = markP;
+                        }
+                        else
+                        {
+                            int tmp = Alloc();
+                            Emit(OpCode.IsKind, tmp, scrutReg, (int)TypeKindTest.Table);
+                            fail.Add(EmitJump(OpCode.JmpIfNot, tmp));
+                            _fs.FreeReg = markP;
+                        }
+                        foreach (var (fname, expLit, _) in p.RecordFields)
+                        {
+                            if (expLit == null) continue;
+                            int fmark = _fs.FreeReg;
+                            int fReg = Alloc();
+                            Emit(OpCode.GetField, fReg, scrutReg, KString(fname));
+                            int rk = ExprToRK(expLit);
+                            Emit(OpCode.Eq, 0, fReg, rk); // fail if field != expLit
+                            fail.Add(EmitJump());
+                            _fs.FreeReg = fmark;
+                        }
+                        matched.Add(EmitJump());
+                        PatchHere(fail);
+                        _fs.FreeReg = markP;
+                    }
                     else if (p.TypeTest != null)
                     {
                         int tmp = Alloc();
@@ -1599,13 +1737,60 @@ public sealed class BytecodeCompiler
                     Emit(OpCode.Move, bReg, scrutReg);
                     DeclareLocal(bsym, bReg);
                 }
+                else if ((p.IsResultOk || p.IsResultErr) && p.CaseBindings is { Count: 1 } && p.CaseBindings[0]?.Symbol is LocalSym rbsym)
+                {
+                    int bReg = Alloc();
+                    int cb = Alloc();
+                    Alloc(1);
+                    Emit(OpCode.Self, cb, scrutReg, KString(p.IsResultOk ? "value" : "issue"));
+                    Emit(OpCode.Call, cb, 2, 2);
+                    Emit(OpCode.Move, bReg, cb);
+                    _fs.FreeReg = bReg + 1;
+                    DeclareLocal(rbsym, bReg);
+                }
+                else if (p.ResolvedUnionId != null && p.CaseBindings != null)
+                {
+                    for (int bi = 0; bi < p.CaseBindings.Count; bi++)
+                    {
+                        if (p.CaseBindings[bi]?.Symbol is not LocalSym ubsym) continue;
+                        int bReg = Alloc();
+                        int cb = Alloc();
+                        Alloc(2);
+                        Emit(OpCode.GetGlobal, cb, KString("__cameo_union_field"));
+                        Emit(OpCode.Move, cb + 1, scrutReg);
+                        Emit(OpCode.LoadInt, cb + 2, bi);
+                        Emit(OpCode.Call, cb, 3, 2);
+                        Emit(OpCode.Move, bReg, cb);
+                        _fs.FreeReg = bReg + 1;
+                        DeclareLocal(ubsym, bReg);
+                    }
+                }
+                else if (p.RecordFields != null)
+                {
+                    foreach (var (fname, _, rb) in p.RecordFields)
+                    {
+                        if (rb?.Symbol is not LocalSym rfsym) continue;
+                        int bReg = Alloc();
+                        Emit(OpCode.GetField, bReg, scrutReg, KString(fname));
+                        DeclareLocal(rfsym, bReg);
+                    }
+                }
             }
+
+            var guardFail = new List<int>();
+            if (arm.Guard != null)
+            {
+                SetLine(arm.Guard);
+                CondJump(arm.Guard, false, guardFail);
+            }
+
             if (arm.BlockBody != null) BlockStats(arm.BlockBody);
             if (arm.ExprBody != null && resReg >= 0) ExprTo(arm.ExprBody, resReg);
             LeaveBlock();
             toEnd.Add(EmitJump());
 
             if (skipArm != null) PatchJump(skipArm.Value, Pc);
+            PatchHere(guardFail);
         }
 
         PatchHere(toEnd);

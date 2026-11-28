@@ -4,12 +4,116 @@ using Cameo.Runtime.Vm;
 
 namespace Cameo.Runtime.Stdlib;
 
-/// <summary>Value equality comparer for <see cref="LuaDict"/> matching Lua key semantics (integer 1 == float 1.0).</summary>
+/// <summary>Value equality comparer for <see cref="LuaDict"/> and <see cref="LuaSet"/> supporting Lua numeric equality plus structural value semantics for <see cref="LuaUnionValue"/> and Cameo <c>readonly record</c>s.</summary>
 internal sealed class LuaValueKeyComparer : IEqualityComparer<Value>
 {
     public static readonly LuaValueKeyComparer Instance = new();
-    public bool Equals(Value x, Value y) => x.RawEquals(y);
-    public int GetHashCode(Value obj) => obj.GetHashCode();
+
+    public bool Equals(Value x, Value y) => StructuralEquals(x, y, 0);
+
+    public int GetHashCode(Value obj) => StructuralHashCode(obj, 0);
+
+    internal static bool StructuralEquals(in Value x, in Value y, int depth)
+    {
+        if (x.RawEquals(y)) return true;
+        if (depth > 32) return false;
+        if (x.O is LuaUnionValue ux && y.O is LuaUnionValue uy)
+        {
+            if (ux.Tag != uy.Tag || ux.UnionId != uy.UnionId || ux.Fields.Length != uy.Fields.Length) return false;
+            for (int i = 0; i < ux.Fields.Length; i++)
+                if (!StructuralEquals(ux.Fields[i], uy.Fields[i], depth + 1)) return false;
+            return true;
+        }
+        if (x.Kind == ValueKind.Table && y.Kind == ValueKind.Table)
+        {
+            Table tx = x.AsTable, ty = y.AsTable;
+            if (tx.Metatable is { IsReadonlyRecord: true } mx && ty.Metatable is { IsReadonlyRecord: true } my
+                && mx.Class != null && my.Class != null && mx.Class.Id == my.Class.Id)
+            {
+                return ReadonlyTablesEqual(tx, ty, depth + 1);
+            }
+        }
+        return false;
+    }
+
+    internal static bool ReadonlyTablesEqual(Table a, Table b, int depth)
+    {
+        int countA = 0;
+        foreach (KeyValuePair<Value, Value> kv in a.Pairs())
+        {
+            countA++;
+            Value bv = b.Get(kv.Key);
+            if (bv.IsNil || !StructuralEquals(kv.Value, bv, depth)) return false;
+        }
+        int countB = 0;
+        foreach (KeyValuePair<Value, Value> _ in b.Pairs()) countB++;
+        return countA == countB;
+    }
+
+    internal static int StructuralHashCode(in Value v, int depth)
+    {
+        if (depth > 32) return 0;
+        if (v.O is LuaUnionValue u)
+        {
+            var hc = new HashCode();
+            hc.Add(u.UnionId, StringComparer.Ordinal);
+            hc.Add(u.Tag);
+            for (int i = 0; i < u.Fields.Length; i++)
+                hc.Add(StructuralHashCode(u.Fields[i], depth + 1));
+            return hc.ToHashCode();
+        }
+        if (v.Kind == ValueKind.Table && v.AsTable.Metatable is { IsReadonlyRecord: true } mt && mt.Class != null)
+        {
+            int acc = StringComparer.Ordinal.GetHashCode(mt.Class.Id);
+            // Order-independent XOR/add mix over key/value hashes so field insertion order does not break hash equality.
+            foreach (KeyValuePair<Value, Value> kv in v.AsTable.Pairs())
+                acc ^= HashCode.Combine(StructuralHashCode(kv.Key, depth + 1), StructuralHashCode(kv.Value, depth + 1));
+            return acc;
+        }
+        return v.GetHashCode();
+    }
+}
+
+/// <summary>
+/// Immutable algebraic discriminated union value (<c>union Name { Case(a: A), Unit }</c>)
+/// with structural equality, deterministic formatting, value-based hashing, and cross-VM transfer.
+/// </summary>
+public sealed class LuaUnionValue : IUserdata, IFreezable, IValueTransferable
+{
+    private readonly LuaState _state;
+    public string UnionName { get; }
+    public string UnionId { get; }
+    public string CaseName { get; }
+    public int Tag { get; }
+    public Value[] Fields { get; }
+
+    public LuaUnionValue(LuaState state, string unionName, string unionId, string caseName, int tag, Value[] fields)
+    {
+        _state = state;
+        UnionName = unionName;
+        UnionId = unionId;
+        CaseName = caseName;
+        Tag = tag;
+        Fields = fields;
+    }
+
+    public string TypeName => UnionName;
+    public Table? Metatable { get => _state.UnionMeta; set { } }
+    public bool IsFrozen => true;
+
+    public void Freeze(HashSet<object> visited)
+    {
+        if (!visited.Add(this)) return;
+        for (int i = 0; i < Fields.Length; i++)
+            CollectionsLib.FreezeValue(Fields[i], visited);
+    }
+
+    public Value TransferTo(LuaState target, Func<Value, Value> copyChild)
+    {
+        var copy = new Value[Fields.Length];
+        for (int i = 0; i < Fields.Length; i++) copy[i] = copyChild(Fields[i]);
+        return Value.FromUserdata(new LuaUnionValue(target, UnionName, UnionId, CaseName, Tag, copy));
+    }
 }
 
 /// <summary>
@@ -200,6 +304,7 @@ public static class CollectionsLib
         OpenList(L);
         OpenDict(L);
         OpenSet(L);
+        OpenUnionMeta(L);
         OpenParallel(L);
         L.Register(L.Globals, "freeze", static (ref CallContext c) =>
         {
@@ -1038,6 +1143,49 @@ public static class CollectionsLib
         foreach (KeyValuePair<Value, byte> kv in a.Items)
             if (!b.Items.ContainsKey(kv.Key)) res[kv.Key] = 1;
         return new LuaSet(L, res);
+    }
+
+    internal static bool ReadonlyRecordEquals(LuaState L, Table a, Table b)
+    {
+        int countA = 0;
+        foreach (KeyValuePair<Value, Value> kv in a.Pairs())
+        {
+            countA++;
+            Value bv = b.Get(kv.Key);
+            if (bv.IsNil || !L.Equals(kv.Value, bv)) return false;
+        }
+        int countB = 0;
+        foreach (KeyValuePair<Value, Value> _ in b.Pairs()) countB++;
+        return countA == countB;
+    }
+
+    private static void OpenUnionMeta(LuaState L)
+    {
+        Table mt = L.UnionMeta;
+        mt.SetStr("__name", "Union");
+        L.Register(mt, "__eq", static (ref CallContext c) =>
+        {
+            if (c[0].O is not LuaUnionValue a || c[1].O is not LuaUnionValue b) return c.Return(false);
+            if (ReferenceEquals(a, b)) return c.Return(true);
+            if (a.Tag != b.Tag || a.UnionId != b.UnionId || a.Fields.Length != b.Fields.Length) return c.Return(false);
+            for (int i = 0; i < a.Fields.Length; i++)
+                if (!c.L.Equals(a.Fields[i], b.Fields[i])) return c.Return(false);
+            return c.Return(true);
+        });
+        L.Register(mt, "__tostring", static (ref CallContext c) =>
+        {
+            if (c[0].O is not LuaUnionValue u) return c.Return("<union>");
+            if (u.Fields.Length == 0) return c.Return(u.CaseName);
+            var sb = new StringBuilder(u.CaseName).Append('(');
+            for (int i = 0; i < u.Fields.Length; i++)
+            {
+                if (i > 0) sb.Append(", ");
+                sb.Append(c.L.ToStringMeta(u.Fields[i]));
+                if (sb.Length > 4096) { sb.Append(", ..."); break; }
+            }
+            sb.Append(')');
+            return c.Return(sb.ToString());
+        });
     }
 
     // ------------------------------------------------------------------ parallel.map (chunked deterministic worker pool)

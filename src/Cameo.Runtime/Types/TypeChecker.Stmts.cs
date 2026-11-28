@@ -490,7 +490,12 @@ public sealed partial class TypeChecker
             else if (t is IndexExpr ix)
             {
                 TType ot = CheckExpr(ix.Object);
-                if (ot is EmptyTableType && ix.Object is NameExpr on && Look(_scope, on.Name) is { } ov && ov.Type is EmptyTableType)
+                if (AsRecord(ot, out var roRec, out _) && roRec.IsReadonly)
+                {
+                    Err(ix, $"cannot assign to field of readonly record '{roRec.Name}'");
+                    tt = null;
+                }
+                else if (ot is EmptyTableType && ix.Object is NameExpr on && Look(_scope, on.Name) is { } ov && ov.Type is EmptyTableType)
                 {
                     TType kt = CheckExpr(ix.Key);
                     empty = (ov, kt);

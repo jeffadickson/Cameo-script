@@ -109,6 +109,19 @@ public sealed class RecordTypeNode : TypeNode
     public string? CameoRecordId;
     /// <summary>Inline <c>fn</c> / <c>static fn</c> method bodies parsed inside a Cameo braced record.</summary>
     public List<FunctionStat>? CameoMethodStats;
+    /// <summary>True for Cameo <c>readonly record</c> declarations (immutable, structural equality, hashable).</summary>
+    public bool IsReadonly;
+    /// <summary>True for Cameo <c>union Name { ... }</c> algebraic discriminated unions.</summary>
+    public bool IsAlgebraicUnion;
+    public string? UnionId;
+    public List<UnionCaseDecl>? UnionCases;
+}
+
+/// <summary>Single case inside a Cameo <c>union</c> declaration (<c>Circle(radius: number)</c> or <c>Point</c>).</summary>
+public sealed class UnionCaseDecl : Node
+{
+    public string Name = "";
+    public List<(string? FieldName, TypeNode Type)> Fields = new();
 }
 
 public sealed class EnumTypeNode : TypeNode { public List<string> Values = new(); }
@@ -331,7 +344,29 @@ public sealed class CameoSliceExpr : Expr
     public Expr? End;
 }
 
-/// <summary>Single pattern inside a Cameo <c>match</c> arm (<c>_</c>, literal, or <c>is Type[(binding)]</c>).</summary>
+/// <summary>Branch inside a Cameo expression-position <c>if</c>/<c>else if</c>/<c>else</c>.</summary>
+public sealed class CameoIfBranch : Node
+{
+    /// <summary>Condition expression, or null for the final <c>else</c> branch.</summary>
+    public Expr? Cond;
+    public Block? BlockBody;
+    public Expr ExprBody = null!;
+}
+
+/// <summary>Cameo expression-position <c>if cond { ... } else { ... }</c>.</summary>
+public sealed class CameoIfExpr : Expr
+{
+    public List<CameoIfBranch> Branches = new();
+}
+
+/// <summary>Cameo non-mutating record copy-with-update: <c>src with { field = val, ... }</c>.</summary>
+public sealed class CameoWithExpr : Expr
+{
+    public Expr Source = null!;
+    public List<(string Field, Expr Value)> Updates = new();
+}
+
+/// <summary>Single pattern inside a Cameo <c>match</c> arm (<c>_</c>, literal, range, <c>is Type[(binding)]</c>, union/Result case, or record destructuring).</summary>
 public sealed class MatchPattern : Node
 {
     public bool IsWildcard;
@@ -339,12 +374,30 @@ public sealed class MatchPattern : Node
     public AttribName? Binding;
     public TypeTest? CompiledTest;
     public Expr? Literal;
+    /// <summary>Range pattern: <c>start..=end</c> (inclusive) or <c>start..end</c> (exclusive).</summary>
+    public Expr? RangeStart;
+    public Expr? RangeEnd;
+    public bool RangeInclusive;
+    /// <summary>Union or Result case pattern: <c>Shape.Circle(r)</c>, <c>Point</c>, <c>Ok(v)</c>, <c>Err(e)</c>.</summary>
+    public string? CaseUnionName;
+    public string? CaseName;
+    public List<AttribName?>? CaseBindings;
+    public string? ResolvedUnionId;
+    public int ResolvedCaseTag = -1;
+    public bool IsResultOk;
+    public bool IsResultErr;
+    /// <summary>Record destructuring pattern: <c>RailSpec { rail = "Core", count }</c>.</summary>
+    public string? RecordTypeName;
+    public List<(string Field, Expr? ExpectedLit, AttribName? Binding)>? RecordFields;
+    public TypeTest? ResolvedRecordTest;
 }
 
 /// <summary>Single arm inside a Cameo <c>match</c> expression or statement.</summary>
 public sealed class MatchArm : Node
 {
     public List<MatchPattern> Patterns = new();
+    /// <summary>Optional guard condition: <c>pattern if cond => body</c>.</summary>
+    public Expr? Guard;
     public Expr? ExprBody;
     public Block? BlockBody;
 }

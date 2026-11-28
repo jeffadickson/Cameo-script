@@ -396,6 +396,20 @@ internal sealed class Resolver
                 if (sl.Start != null) Expression(sl.Start);
                 if (sl.End != null) Expression(sl.End);
                 break;
+            case CameoIfExpr ie:
+                foreach (CameoIfBranch br in ie.Branches)
+                {
+                    if (br.Cond != null) Expression(br.Cond);
+                    Push();
+                    if (br.BlockBody != null) BlockNoScope(br.BlockBody);
+                    Expression(br.ExprBody);
+                    Pop();
+                }
+                break;
+            case CameoWithExpr we:
+                Expression(we.Source);
+                foreach (var (_, val) in we.Updates) Expression(val);
+                break;
             case CameoMatchExpr m:
                 Expression(m.Scrutinee);
                 Push();
@@ -406,14 +420,41 @@ internal sealed class Resolver
                     foreach (MatchPattern p in arm.Patterns)
                     {
                         if (p.Literal != null) Expression(p.Literal);
+                        if (p.RangeStart != null) Expression(p.RangeStart);
+                        if (p.RangeEnd != null) Expression(p.RangeEnd);
                         if (p.CompiledTest != null) TypeTestExprs(p.CompiledTest);
+                        if (p.ResolvedRecordTest != null) TypeTestExprs(p.ResolvedRecordTest);
                         if (p.Binding != null)
                         {
                             LocalSym bsym = Declare(p.Binding.Name, "const");
                             bsym.IsCameoLet = true;
                             p.Binding.Symbol = bsym;
                         }
+                        if (p.CaseBindings != null)
+                        {
+                            foreach (AttribName? cb in p.CaseBindings)
+                            {
+                                if (cb == null) continue;
+                                LocalSym bsym = Declare(cb.Name, "const");
+                                bsym.IsCameoLet = true;
+                                cb.Symbol = bsym;
+                            }
+                        }
+                        if (p.RecordFields != null)
+                        {
+                            foreach (var (_, expLit, rb) in p.RecordFields)
+                            {
+                                if (expLit != null) Expression(expLit);
+                                if (rb != null)
+                                {
+                                    LocalSym bsym = Declare(rb.Name, "const");
+                                    bsym.IsCameoLet = true;
+                                    rb.Symbol = bsym;
+                                }
+                            }
+                        }
                     }
+                    if (arm.Guard != null) Expression(arm.Guard);
                     if (arm.BlockBody != null) BlockNoScope(arm.BlockBody);
                     if (arm.ExprBody != null) Expression(arm.ExprBody);
                     Pop();

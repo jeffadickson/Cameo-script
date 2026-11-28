@@ -217,6 +217,7 @@ public sealed partial class LuaState
         Add("\0list", Value.FromTable(ListMeta));
         Add("\0dict", Value.FromTable(DictMeta));
         Add("\0set", Value.FromTable(SetMeta));
+        Add("\0union", Value.FromTable(UnionMeta));
         // the metatables of typed error records and host objects (DbError, CsvError, ...): a
         // record sent to another VM then keeps its type instead of failing to cross
         foreach (KeyValuePair<string, Table> m in _metas) Add("\0meta:" + m.Key, Value.FromTable(m.Value));
@@ -375,6 +376,8 @@ public sealed partial class LuaState
     public readonly Table DictMeta = new();
     /// <summary>Metatable shared by all Set values.</summary>
     public readonly Table SetMeta = new();
+    /// <summary>Metatable shared by all algebraic discriminated union values.</summary>
+    public readonly Table UnionMeta = new();
     /// <summary>The cooperative scheduler that runs asynchronous tasks and future callbacks.</summary>
     public readonly Scheduler Scheduler = new();
 

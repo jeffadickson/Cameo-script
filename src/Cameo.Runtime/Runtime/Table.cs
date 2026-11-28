@@ -35,6 +35,8 @@ public sealed class Table
     internal ClassTag? GuardTag;
     /// <summary>True on the instance metatable of a Cameo record with inline methods.</summary>
     internal bool IsCameoInstanceMeta;
+    /// <summary>True on the instance metatable of a Cameo <c>readonly record</c> (immutable, structural ==, hashable).</summary>
+    internal bool IsReadonlyRecord;
     /// <summary>True once frozen via <c>freeze(v)</c>; any subsequent mutation throws a Lua error.</summary>
     public bool Frozen { get; internal set; }
     /// <summary>Optional set of read-only string keys (used on <c>_G</c> in hermetic mode to prevent overwriting stdlib bindings).</summary>

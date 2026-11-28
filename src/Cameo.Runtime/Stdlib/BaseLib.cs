@@ -167,15 +167,18 @@ public static class BaseLib
             if (c[1].O is not Table { Metatable.Class: { } wanted }) throw c.ArgError(1, "a class expected");
             return c.Return(c[0].O is Table { Metatable.Class: { } data } && data.Ids.Contains(wanted.Id));
         });
-        // __cameo_record(recTable, instanceMeta, id, name): wires a Cameo record's method table,
-        // instance metatable, runtime identity (`is`/`instanceof`), and `Rec { ... }` constructor.
+        // __cameo_record(recTable, instanceMeta, id, name [, isReadonly]): wires a Cameo record's
+        // method table, instance metatable, runtime identity (`is`/`instanceof`), deterministic `__tostring`,
+        // optional readonly structural `__eq` + auto-freezing, and `Rec { ... }` constructor.
         L.Register(g, "__cameo_record", static (ref CallContext c) =>
         {
             Table rec = c.CheckTable(0), instanceMeta = c.CheckTable(1);
             string id = c.CheckString(2);
             string name = c[3].IsString ? c[3].AsString : id;
+            bool isReadonly = c.Count >= 5 && c[4].IsTruthy;
             instanceMeta.SetStr("__index", Value.FromTable(rec));
             instanceMeta.IsCameoInstanceMeta = true;
+            instanceMeta.IsReadonlyRecord = isReadonly;
             instanceMeta.SetStr("__tostring", Value.FromFunction((ref CallContext cc) =>
             {
                 Table tbl = cc.CheckTable(0);
@@ -194,6 +197,17 @@ public static class BaseLib
                 sb.Append(i > 0 ? " }" : "}");
                 return cc.Return(sb.ToString());
             }, name + ".__tostring"));
+            if (isReadonly)
+            {
+                instanceMeta.SetStr("__eq", Value.FromFunction((ref CallContext cc) =>
+                {
+                    if (cc[0].Kind != ValueKind.Table || cc[1].Kind != ValueKind.Table) return cc.Return(false);
+                    Table a = cc[0].AsTable, b = cc[1].AsTable;
+                    if (ReferenceEquals(a, b)) return cc.Return(true);
+                    if (a.Metatable?.Class?.Id != b.Metatable?.Class?.Id) return cc.Return(false);
+                    return cc.Return(CollectionsLib.ReadonlyRecordEquals(cc.L, a, b));
+                }, name + ".__eq"));
+            }
             var data = new ClassData { Name = name, Id = id };
             data.Ids.Add(id);
             instanceMeta.Class = data;
@@ -204,6 +218,8 @@ public static class BaseLib
             {
                 Table tbl = cc.Count >= 2 && !cc[1].IsNil ? cc.CheckTable(1) : new Table();
                 tbl.Metatable = instanceMeta;
+                if (isReadonly)
+                    CollectionsLib.FreezeValue(Value.FromTable(tbl), new HashSet<object>(ReferenceEqualityComparer.Instance));
                 return cc.Return(Value.FromTable(tbl));
             }, name));
             rec.Metatable = recMeta;
@@ -214,11 +230,82 @@ public static class BaseLib
         L.Register(g, "__cameo_bless", static (ref CallContext c) =>
         {
             Table tbl = c.CheckTable(0);
-            if (c[1].O is Table mt) tbl.Metatable = mt;
+            Table? attached = null;
+            if (c[1].O is Table mt) attached = mt;
             else if (c[1].IsString && c.L.CameoRecordMetas != null && c.L.CameoRecordMetas.TryGetValue(c[1].AsString, out Table? regMt))
-                tbl.Metatable = regMt;
+                attached = regMt;
+            if (attached != null)
+            {
+                tbl.Metatable = attached;
+                if (attached.IsReadonlyRecord)
+                    CollectionsLib.FreezeValue(Value.FromTable(tbl), new HashSet<object>(ReferenceEqualityComparer.Instance));
+            }
             return c.Return(c[0]);
         });
+        // __cameo_with(src, updates): non-mutating shallow copy-with-update for Cameo records.
+        L.Register(g, "__cameo_with", static (ref CallContext c) =>
+        {
+            Table src = c.CheckTable(0);
+            Table updates = c.CheckTable(1);
+            var copy = new Table();
+            foreach (KeyValuePair<Value, Value> kv in src.Pairs()) copy.Set(kv.Key, kv.Value);
+            foreach (KeyValuePair<Value, Value> kv in updates.Pairs()) copy.Set(kv.Key, kv.Value);
+            copy.Metatable = src.Metatable;
+            if (src.Frozen || src.Metatable is { IsReadonlyRecord: true })
+                CollectionsLib.FreezeValue(Value.FromTable(copy), new HashSet<object>(ReferenceEqualityComparer.Instance));
+            return c.Return(Value.FromTable(copy));
+        });
+        // __cameo_union(unionTable, unionId, unionName, caseSpecs): populates case constructors & unit singletons.
+        L.Register(g, "__cameo_union", static (ref CallContext c) =>
+        {
+            Table tbl = c.CheckTable(0);
+            string unionId = c.CheckString(1);
+            string unionName = c.CheckString(2);
+            Table specs = c.CheckTable(3);
+            int n = specs.Length;
+            for (int i = 1; i <= n; i++)
+            {
+                Table spec = specs.GetInt(i).AsTable;
+                string caseName = spec.GetInt(1).AsString;
+                int arity = (int)spec.GetInt(2).I;
+                int tag = i - 1;
+                if (arity == 0)
+                {
+                    tbl.SetStr(caseName, Value.FromUserdata(new LuaUnionValue(c.L, unionName, unionId, caseName, tag, Array.Empty<Value>())));
+                }
+                else
+                {
+                    string capturedCase = caseName;
+                    int capturedArity = arity;
+                    int capturedTag = tag;
+                    tbl.SetStr(caseName, Value.FromFunction((ref CallContext cc) =>
+                    {
+                        var fields = new Value[capturedArity];
+                        for (int k = 0; k < capturedArity; k++)
+                        {
+                            fields[k] = k < cc.Count ? cc[k] : Value.Nil;
+                            CollectionsLib.FreezeValue(fields[k], new HashSet<object>(ReferenceEqualityComparer.Instance));
+                        }
+                        return cc.Return(Value.FromUserdata(new LuaUnionValue(cc.L, unionName, unionId, capturedCase, capturedTag, fields)));
+                    }, unionName + "." + caseName));
+                }
+            }
+            return c.Return();
+        });
+        L.Register(g, "__cameo_union_tag", static (ref CallContext c) =>
+        {
+            if (c[0].O is LuaUnionValue uv && c[1].IsString && uv.UnionId == c[1].AsString)
+                return c.Return(Value.FromInt(uv.Tag));
+            return c.Return(Value.Nil);
+        });
+        L.Register(g, "__cameo_union_field", static (ref CallContext c) =>
+        {
+            if (c[0].O is not LuaUnionValue uv) throw c.TypeError(0, "union value");
+            int idx = (int)c.CheckInt(1);
+            return c.Return((uint)idx < (uint)uv.Fields.Length ? uv.Fields[idx] : Value.Nil);
+        });
+        L.Register(g, "__isa_union", static (ref CallContext c) =>
+            c.Return(c[0].O is LuaUnionValue uv && c[1].IsString && uv.UnionId == c[1].AsString));
         L.Register(g, "rawequal", RawEqual);
         L.Register(g, "rawlen", RawLen);
         if (!hermetic) L.Register(g, "setmetatable", SetMetatable);

@@ -363,7 +363,7 @@ public sealed class Lexer
             while (true)
             {
                 char c = Cur;
-                if (char.IsAsciiHexDigit(c) || c == '.') _pos++;
+                if (char.IsAsciiHexDigit(c) || (c == '.' && (!_cameo || Peek() != '.'))) _pos++;
                 else if ((c == 'p' || c == 'P'))
                 {
                     _pos++;
@@ -377,7 +377,7 @@ public sealed class Lexer
             while (true)
             {
                 char c = Cur;
-                if (char.IsAsciiDigit(c) || c == '.') _pos++;
+                if (char.IsAsciiDigit(c) || (c == '.' && (!_cameo || Peek() != '.'))) _pos++;
                 else if (c == 'e' || c == 'E')
                 {
                     _pos++;

@@ -628,11 +628,18 @@ public sealed partial class Parser
         (r.CameoMethodStats ??= []).Add(fnStat);
     }
 
-    private List<Stat> ParseCameoRecordSequence(bool isGlobal)
+    private bool AtCameoReadonlyRecord() => _allowExpressionFunctions
+        && IsName("readonly") && TokIsName(PeekTok()) && PeekTok().Text == "record" && TokIsName(PeekTok(2));
+
+    private bool AtCameoUnion() => _allowExpressionFunctions
+        && IsName("union") && TokIsName(PeekTok()) && HasBracedTypeDecl(1);
+
+    private List<Stat> ParseCameoRecordSequence(bool isGlobal, bool isReadonly = false)
     {
         Token start = _toks[_p++]; // record
         Token name = ExpectName();
         RecordTypeNode def = ParseRecordBody(name, isInterface: false, braced: true);
+        def.IsReadonly = isReadonly;
         var decl = At(new TypeDeclStat
         {
             IsGlobal = isGlobal,
@@ -641,7 +648,8 @@ public sealed partial class Parser
             Def = def,
         }, start);
 
-        if (def.CameoMethodStats is not { Count: > 0 } methods)
+        var methods = def.CameoMethodStats;
+        if (!isReadonly && methods is not { Count: > 0 })
             return [decl];
 
         string mtVar = "_\0mt-" + name.Text + "-" + start.Pos;
@@ -681,6 +689,16 @@ public sealed partial class Parser
             def.Fields.Add(At(new RecordField { Name = "__call", IsMetamethod = true, Type = callSig }, name));
         }
 
+        if (isReadonly && !def.Fields.Any(f => f.IsMetamethod && f.Name == "__eq"))
+        {
+            var eqSig = At(new FunctionTypeNode(), name);
+            var selfType = At(new NameTypeNode { Names = ["self"] }, name);
+            eqSig.Params.Add(new ParamTypeNode { Type = selfType });
+            eqSig.Params.Add(new ParamTypeNode { Type = selfType });
+            eqSig.Returns.Add(At(new NameTypeNode { Names = ["boolean"] }, name));
+            def.Fields.Add(At(new RecordField { Name = "__eq", IsMetamethod = true, Type = eqSig }, name));
+        }
+
         var mtLocal = At(new LocalStat
         {
             Names = [At(new AttribName { Name = mtVar }, start)],
@@ -699,13 +717,236 @@ public sealed partial class Parser
                     At(new NameExpr { Name = mtVar }, start),
                     At(new StringExpr { Value = recId }, start),
                     At(new StringExpr { Value = name.Text }, name),
+                    At(new BoolExpr { Value = isReadonly }, start),
                 ],
             }, start),
         }, start);
 
-        var stats = new List<Stat>(methods.Count + 3) { decl, mtLocal, registerCall };
-        stats.AddRange(methods);
+        var stats = new List<Stat>((methods?.Count ?? 0) + 3) { decl, mtLocal, registerCall };
+        if (methods != null) stats.AddRange(methods);
         return stats;
+    }
+
+    private List<Stat> ParseCameoUnionSequence(bool isGlobal)
+    {
+        Token start = _toks[_p++]; // union
+        Token name = ExpectName();
+        var unionCases = new List<UnionCaseDecl>();
+        var def = At(new RecordTypeNode
+        {
+            IsAlgebraicUnion = true,
+            IsUserdata = true,
+            IsReadonly = true,
+            UnionCases = unionCases,
+        }, name);
+        if (IsOp("<")) def.TypeParams = ParseTypeParams();
+
+        string unionId = $"{_file}:{start.Pos}:{name.Text}";
+        def.UnionId = unionId;
+        string escaped = unionId.Replace("\\", "\\\\").Replace("\"", "\\\"");
+        def.WhereSource = $"__isa_union(self, \"{escaped}\")";
+        def.Where = ParseExpression(def.WhereSource, _file);
+
+        Token open = ExpectOp("{");
+        var seenCases = new HashSet<string>(StringComparer.Ordinal);
+        while (!IsOp("}") && Cur.Kind != TokenKind.Eof)
+        {
+            if (AcceptOp(",") || AcceptOp(";")) continue;
+            Token caseTok = ExpectName();
+            if (!seenCases.Add(caseTok.Text))
+                throw Error($"duplicate union case '{caseTok.Text}' in union '{name.Text}'", caseTok);
+            var ucase = At(new UnionCaseDecl { Name = caseTok.Text }, caseTok);
+            if (AcceptOp("("))
+            {
+                if (!IsOp(")"))
+                {
+                    do
+                    {
+                        string? fname = null;
+                        if (Cur.Kind == TokenKind.Name && TokIsOp(PeekTok(), ":"))
+                        {
+                            fname = Cur.Text;
+                            _p += 2;
+                        }
+                        TypeNode ftype = ParseType();
+                        ucase.Fields.Add((fname, ftype));
+                    } while (AcceptOp(","));
+                }
+                ExpectClose(")", "(", caseTok);
+            }
+            unionCases.Add(ucase);
+            AcceptOp(",");
+            AcceptOp(";");
+        }
+        ExpectClose("}", "{", open);
+        if (unionCases.Count == 0)
+            throw Error($"union '{name.Text}' must declare at least one case", start);
+
+        // Synthesize typed fields on the union RecordTypeNode for each case constructor / unit singleton.
+        TypeNode MakeUnionReturnType(Token at)
+        {
+            if (def.TypeParams is { Count: > 0 } tps)
+            {
+                return At(new NameTypeNode
+                {
+                    Names = [name.Text],
+                    TypeArgs = tps.Select(tp => (TypeNode)At(new NameTypeNode { Names = [tp.Name] }, at)).ToList(),
+                }, at);
+            }
+            return At(new NameTypeNode { Names = [name.Text] }, at);
+        }
+
+        var specsTable = At(new TableExpr(), start);
+        foreach (UnionCaseDecl uc in unionCases)
+        {
+            var specEntry = At(new TableExpr(), start);
+            specEntry.Items.Add(At(new TableItem { Kind = TableItemKind.Positional, Value = At(new StringExpr { Value = uc.Name }, start) }, start));
+            specEntry.Items.Add(At(new TableItem { Kind = TableItemKind.Positional, Value = At(new NumberExpr { IsInteger = true, IntValue = uc.Fields.Count }, start) }, start));
+            specsTable.Items.Add(At(new TableItem { Kind = TableItemKind.Positional, Value = specEntry }, start));
+
+            if (uc.Fields.Count == 0)
+            {
+                def.Fields.Add(At(new RecordField { Name = uc.Name, Type = MakeUnionReturnType(start) }, start));
+            }
+            else
+            {
+                var ctorSig = At(new FunctionTypeNode(), start);
+                if (def.TypeParams is { Count: > 0 } tps)
+                    ctorSig.TypeParams = new List<TypeParam>(tps);
+                foreach (var (fname, ftype) in uc.Fields)
+                    ctorSig.Params.Add(new ParamTypeNode { Name = fname, Type = ftype });
+                ctorSig.Returns.Add(MakeUnionReturnType(start));
+                def.Fields.Add(At(new RecordField { Name = uc.Name, Type = ctorSig }, start));
+            }
+        }
+
+        // Structural equality metamethod on the union type.
+        var eqSig = At(new FunctionTypeNode(), name);
+        eqSig.Params.Add(new ParamTypeNode { Type = MakeUnionReturnType(start) });
+        eqSig.Params.Add(new ParamTypeNode { Type = MakeUnionReturnType(start) });
+        eqSig.Returns.Add(At(new NameTypeNode { Names = ["boolean"] }, name));
+        def.Fields.Add(At(new RecordField { Name = "__eq", IsMetamethod = true, Type = eqSig }, name));
+
+        var decl = At(new TypeDeclStat
+        {
+            IsGlobal = isGlobal,
+            Name = At(new AttribName { Name = name.Text }, name),
+            Kind = TypeDeclKind.Record,
+            Def = def,
+        }, start);
+
+        var registerCall = At(new CallStat
+        {
+            Call = At(new CallExpr
+            {
+                Callee = At(new NameExpr { Name = "__cameo_union" }, start),
+                Args =
+                [
+                    At(new NameExpr { Name = name.Text }, name),
+                    At(new StringExpr { Value = unionId }, start),
+                    At(new StringExpr { Value = name.Text }, name),
+                    specsTable,
+                ],
+            }, start),
+        }, start);
+
+        return [decl, registerCall];
+    }
+
+    private Expr ParseCameoIfExpr()
+    {
+        Token start = ExpectKw("if");
+        var ifExpr = At(new CameoIfExpr(), start);
+        Expr cond = ParseBraceHeaderExpr();
+        Token open = ExpectOp("{");
+        ParseCameoValueBlock(open, out Block? b1, out Expr e1);
+        ifExpr.Branches.Add(At(new CameoIfBranch { Cond = cond, BlockBody = b1, ExprBody = e1 }, start));
+
+        bool hasElse = false;
+        while (IsKw("else"))
+        {
+            Token elseTok = _toks[_p++];
+            if (IsKw("if"))
+            {
+                Token elifTok = _toks[_p++];
+                Expr nextCond = ParseBraceHeaderExpr();
+                Token nextOpen = ExpectOp("{");
+                ParseCameoValueBlock(nextOpen, out Block? bn, out Expr en);
+                ifExpr.Branches.Add(At(new CameoIfBranch { Cond = nextCond, BlockBody = bn, ExprBody = en }, elifTok));
+            }
+            else
+            {
+                Token elseOpen = ExpectOp("{");
+                ParseCameoValueBlock(elseOpen, out Block? be, out Expr ee);
+                ifExpr.Branches.Add(At(new CameoIfBranch { Cond = null, BlockBody = be, ExprBody = ee }, elseTok));
+                hasElse = true;
+                break;
+            }
+        }
+        if (!hasElse)
+            throw Error("expression 'if' requires an 'else' branch", start);
+        return ifExpr;
+    }
+
+    private void ParseCameoValueBlock(Token open, out Block? blockBody, out Expr exprBody)
+    {
+        var block = At(new Block(), open);
+        Expr? result = null;
+        while (!IsOp("}") && Cur.Kind != TokenKind.Eof)
+        {
+            if (AtCameoLet())
+            {
+                EnterLevel();
+                try { block.Stats.AddRange(ParseCameoLetSequence()); }
+                finally { _levels--; }
+                continue;
+            }
+            if (AtCameoVar())
+            {
+                EnterLevel();
+                try { block.Stats.AddRange(ParseCameoVarSequence()); }
+                finally { _levels--; }
+                continue;
+            }
+            if (AtCameoDeclaration("using") && (TokIsOp(PeekTok(2), "=") || TokIsOp(PeekTok(2), ":")))
+            {
+                block.Stats.Add(ParseCameoUsing());
+                continue;
+            }
+            if (IsKw("while") || IsKw("for") || IsKw("do") || IsKw("repeat") || IsKw("local")
+                || AtCameoDeclaration("fn") || IsOp(";"))
+            {
+                Stat? st = ParseStatement();
+                if (st != null) block.Stats.Add(st);
+                continue;
+            }
+            int saved = _p;
+            Expr expr = ParseExpr();
+            AcceptOp(";");
+            if (IsOp("}"))
+            {
+                result = expr;
+                break;
+            }
+            if (IsOp("=") || IsOp(",") || (Cur.Kind == TokenKind.Op && CompoundOp(Cur.Text, out _)))
+            {
+                _p = saved;
+                Stat? st = ParseStatement();
+                if (st != null) block.Stats.Add(st);
+                continue;
+            }
+            if (expr is CallExpr or MethodCallExpr)
+            {
+                block.Stats.Add(At(new CallStat { Call = expr }, open));
+                continue;
+            }
+            throw Error("expected '}' after branch expression");
+        }
+        ExpectClose("}", "{", open);
+        if (result == null)
+            throw Error("expression block must end with a value expression", open);
+        blockBody = block.Stats.Count > 0 ? block : null;
+        exprBody = result;
     }
 
     private Block ParseBraceBlock()
@@ -963,7 +1204,7 @@ public sealed partial class Parser
         if (!_allowExpressionFunctions || !IsName("export")) return false;
         Token nx = PeekTok();
         if (nx.Kind != TokenKind.Name) return false;
-        return nx.Text is "fn" or "let" or "var" or "record" or "interface" or "enum" or "type";
+        return nx.Text is "fn" or "let" or "var" or "record" or "readonly" or "union" or "interface" or "enum" or "type";
     }
 
     private List<Stat> ParseCameoExportSequence()
@@ -1002,9 +1243,24 @@ public sealed partial class Parser
                         if (!n.Name.StartsWith('\0')) RecordExport(n.Name, true, exportTok);
             return seq;
         }
+        if (AtCameoReadonlyRecord())
+        {
+            _p++; // readonly
+            List<Stat> seq = ParseCameoRecordSequence(isGlobal: false, isReadonly: true);
+            if (seq[0] is TypeDeclStat tds)
+                RecordExport(tds.Name.Name, true, exportTok);
+            return seq;
+        }
         if (AtCameoDeclaration("record"))
         {
             List<Stat> seq = ParseCameoRecordSequence(isGlobal: false);
+            if (seq[0] is TypeDeclStat tds)
+                RecordExport(tds.Name.Name, true, exportTok);
+            return seq;
+        }
+        if (AtCameoUnion())
+        {
+            List<Stat> seq = ParseCameoUnionSequence(isGlobal: false);
             if (seq[0] is TypeDeclStat tds)
                 RecordExport(tds.Name.Name, true, exportTok);
             return seq;
@@ -1030,7 +1286,7 @@ public sealed partial class Parser
                 RecordExport(tds.Name.Name, tds.Kind == TypeDeclKind.Record, exportTok);
             return [alias];
         }
-        throw Error("export must be followed by fn, let, var, record, interface, enum, or type", exportTok);
+        throw Error("export must be followed by fn, let, var, record, readonly record, union, interface, enum, or type", exportTok);
     }
 
     private bool AtCameoImport()
@@ -1116,6 +1372,11 @@ public sealed partial class Parser
             arm.Patterns.Add(ParseMatchPattern());
             while (AcceptOp("|"))
                 arm.Patterns.Add(ParseMatchPattern());
+            if (IsKw("if"))
+            {
+                _p++;
+                arm.Guard = ParseBraceHeaderExpr();
+            }
             ExpectOp("=");
             ExpectOp(">");
             if (IsOp("{"))
@@ -1153,6 +1414,86 @@ public sealed partial class Parser
         return match;
     }
 
+    private Expr ParseMatchNumericLiteral()
+    {
+        Token t = Cur;
+        if (t.Kind == TokenKind.Number)
+        {
+            _p++;
+            return MakeNumber(t);
+        }
+        if (IsOp("-") && PeekTok().Kind == TokenKind.Number)
+        {
+            _p++;
+            Token num = _toks[_p++];
+            return At(new UnaryExpr { Op = UnaryOp.Neg, Operand = MakeNumber(num) }, t);
+        }
+        throw Error($"expected numeric literal in range pattern, got '{t}'", t);
+    }
+
+    private List<(string Field, Expr? ExpectedLit, AttribName? Binding)> ParseMatchRecordFields(Token open)
+    {
+        var fields = new List<(string Field, Expr? ExpectedLit, AttribName? Binding)>();
+        while (!IsOp("}") && Cur.Kind != TokenKind.Eof)
+        {
+            Token fieldTok = ExpectName();
+            if (AcceptOp("=") || AcceptOp(":"))
+            {
+                Token vt = Cur;
+                if (vt.Kind == TokenKind.String)
+                {
+                    _p++;
+                    fields.Add((fieldTok.Text, At(new StringExpr { Value = vt.Text }, vt), null));
+                }
+                else if (vt.Kind == TokenKind.Number || (IsOp("-") && PeekTok().Kind == TokenKind.Number))
+                {
+                    fields.Add((fieldTok.Text, ParseMatchNumericLiteral(), null));
+                }
+                else if (vt.Kind == TokenKind.Keyword && vt.Text is "true" or "false" or "nil")
+                {
+                    _p++;
+                    Expr lit = vt.Text == "nil" ? At(new NilExpr(), vt) : At(new BoolExpr { Value = vt.Text == "true" }, vt);
+                    fields.Add((fieldTok.Text, lit, null));
+                }
+                else if (vt.Kind == TokenKind.Name)
+                {
+                    _p++;
+                    AttribName? binding = vt.Text == "_" ? null : At(new AttribName { Name = vt.Text, Attrib = "const", IsCameoLet = true }, vt);
+                    fields.Add((fieldTok.Text, null, binding));
+                }
+                else
+                {
+                    throw Error($"expected literal or binding name for field '{fieldTok.Text}' in record pattern", vt);
+                }
+            }
+            else
+            {
+                var binding = At(new AttribName { Name = fieldTok.Text, Attrib = "const", IsCameoLet = true }, fieldTok);
+                fields.Add((fieldTok.Text, null, binding));
+            }
+            if (!AcceptOp(",") && !AcceptOp(";")) break;
+        }
+        ExpectClose("}", "{", open);
+        return fields;
+    }
+
+    private List<AttribName?> ParseMatchCaseBindings(Token open)
+    {
+        var bindings = new List<AttribName?>();
+        if (!IsOp(")"))
+        {
+            do
+            {
+                Token b = ExpectName();
+                bindings.Add(b.Text == "_"
+                    ? null
+                    : At(new AttribName { Name = b.Text, Attrib = "const", IsCameoLet = true }, b));
+            } while (AcceptOp(","));
+        }
+        ExpectClose(")", "(", open);
+        return bindings;
+    }
+
     private MatchPattern ParseMatchPattern()
     {
         Token t = Cur;
@@ -1179,16 +1520,17 @@ public sealed partial class Parser
             _p++;
             return At(new MatchPattern { Literal = At(new StringExpr { Value = t.Text }, t) }, t);
         }
-        if (t.Kind == TokenKind.Number)
+        if (t.Kind == TokenKind.Number || (IsOp("-") && PeekTok().Kind == TokenKind.Number))
         {
-            _p++;
-            return At(new MatchPattern { Literal = MakeNumber(t) }, t);
-        }
-        if (IsOp("-") && PeekTok().Kind == TokenKind.Number)
-        {
-            _p++;
-            Token num = _toks[_p++];
-            return At(new MatchPattern { Literal = At(new UnaryExpr { Op = UnaryOp.Neg, Operand = MakeNumber(num) }, t) }, t);
+            Expr lit = ParseMatchNumericLiteral();
+            if (IsOp("..=") || IsOp(".."))
+            {
+                bool inclusive = Cur.Text == "..=";
+                _p++;
+                Expr endLit = ParseMatchNumericLiteral();
+                return At(new MatchPattern { RangeStart = lit, RangeEnd = endLit, RangeInclusive = inclusive }, t);
+            }
+            return At(new MatchPattern { Literal = lit }, t);
         }
         if (t.Kind == TokenKind.Keyword && t.Text is "true" or "false" or "nil")
         {
@@ -1198,7 +1540,42 @@ public sealed partial class Parser
                 : At(new BoolExpr { Value = t.Text == "true" }, t);
             return At(new MatchPattern { Literal = lit }, t);
         }
-        throw Error($"expected match pattern (literal, '_', or 'is Type'), got '{t}'", t);
+        if (IsOp("{"))
+        {
+            Token open = _toks[_p++];
+            return At(new MatchPattern { RecordFields = ParseMatchRecordFields(open) }, t);
+        }
+        if (t.Kind == TokenKind.Name)
+        {
+            _p++;
+            // Qualified union case: `Union.Case` or `Union.Case(a, b)`
+            if (AcceptOp("."))
+            {
+                Token caseTok = ExpectName();
+                List<AttribName?>? bindings = null;
+                if (IsOp("("))
+                {
+                    Token open = _toks[_p++];
+                    bindings = ParseMatchCaseBindings(open);
+                }
+                return At(new MatchPattern { CaseUnionName = t.Text, CaseName = caseTok.Text, CaseBindings = bindings }, t);
+            }
+            // Record destructuring pattern: `RecordName { field = lit, field2 }`
+            if (IsOp("{"))
+            {
+                Token open = _toks[_p++];
+                return At(new MatchPattern { RecordTypeName = t.Text, RecordFields = ParseMatchRecordFields(open) }, t);
+            }
+            // Unqualified case with bindings: `Ok(v)`, `Err(e)`, `Circle(r)`
+            if (IsOp("("))
+            {
+                Token open = _toks[_p++];
+                return At(new MatchPattern { CaseName = t.Text, CaseBindings = ParseMatchCaseBindings(open) }, t);
+            }
+            // Unqualified unit case: `Point`, `None`
+            return At(new MatchPattern { CaseName = t.Text }, t);
+        }
+        throw Error($"expected match pattern (literal, range, '_', 'is Type', union/Result case, or record pattern), got '{t}'", t);
     }
 
     private void ParseCameoMatchArmBlock(Token open, MatchArm arm)

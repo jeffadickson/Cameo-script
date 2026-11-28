@@ -877,3 +877,8 @@ global __cameo_iter1: function(any): function(): any
 global __cameo_iter2: function(any): function(): any, any
 global __cameo_in: function(any, any): boolean
 global __cameo_slice: function(any, ? integer, ? integer): any
+global __cameo_with: function(any, any): any
+global __cameo_union: function(any, string, string, any)
+global __cameo_union_tag: function(any, string): integer
+global __cameo_union_field: function(any, integer): any
+global __isa_union: function(any, string): boolean

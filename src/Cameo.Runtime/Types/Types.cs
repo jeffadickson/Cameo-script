@@ -150,6 +150,9 @@ public sealed class UnionType : TType
     public override string Show() => string.Join(" | ", Members.Select(m => m.Show()));
 }
 
+/// <summary>Compiled metadata for one case of an algebraic discriminated <c>union</c>.</summary>
+public sealed record UnionCaseInfo(string Name, int Tag, List<string?> FieldNames, List<TType> FieldTypes);
+
 public sealed class RecordType : TType
 {
     public string Name = "record";
@@ -187,6 +190,12 @@ public sealed class RecordType : TType
     public HashSet<string>? OptionalFields;
     /// <summary>Names of inline Cameo methods attached via the record metatable (not required in table literals).</summary>
     public HashSet<string>? CameoMethodNames;
+    /// <summary>True for Cameo <c>readonly record</c> types (immutable, structural equality, hashable).</summary>
+    public bool IsReadonly;
+    /// <summary>True for Cameo <c>union</c> discriminated unions.</summary>
+    public bool IsAlgebraicUnion;
+    public string? UnionId;
+    public List<UnionCaseInfo>? UnionCases;
 
     // lazily resolved declaration
     internal RecordTypeNode? Decl;

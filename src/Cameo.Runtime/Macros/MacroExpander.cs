@@ -315,12 +315,34 @@ internal sealed class MacroExpander
                 if (sl.Start != null) sl.Start = expr(sl.Start);
                 if (sl.End != null) sl.End = expr(sl.End);
                 break;
+            case CameoIfExpr ie:
+                foreach (CameoIfBranch br in ie.Branches)
+                {
+                    if (br.Cond != null) br.Cond = expr(br.Cond);
+                    if (br.BlockBody != null) block(br.BlockBody);
+                    br.ExprBody = expr(br.ExprBody);
+                }
+                break;
+            case CameoWithExpr we:
+                we.Source = expr(we.Source);
+                for (int i = 0; i < we.Updates.Count; i++)
+                    we.Updates[i] = (we.Updates[i].Field, expr(we.Updates[i].Value));
+                break;
             case CameoMatchExpr m:
                 m.Scrutinee = expr(m.Scrutinee);
                 foreach (MatchArm arm in m.Arms)
                 {
                     foreach (MatchPattern p in arm.Patterns)
+                    {
                         if (p.Literal != null) p.Literal = expr(p.Literal);
+                        if (p.RangeStart != null) p.RangeStart = expr(p.RangeStart);
+                        if (p.RangeEnd != null) p.RangeEnd = expr(p.RangeEnd);
+                        if (p.RecordFields != null)
+                            for (int i = 0; i < p.RecordFields.Count; i++)
+                                if (p.RecordFields[i].ExpectedLit != null)
+                                    p.RecordFields[i] = (p.RecordFields[i].Field, expr(p.RecordFields[i].ExpectedLit!), p.RecordFields[i].Binding);
+                    }
+                    if (arm.Guard != null) arm.Guard = expr(arm.Guard);
                     if (arm.BlockBody != null) block(arm.BlockBody);
                     if (arm.ExprBody != null) arm.ExprBody = expr(arm.ExprBody);
                 }

@@ -137,6 +137,10 @@ public sealed partial class TypeChecker
                 return CheckCameoDictComp(dcomp, expected);
             case CameoSliceExpr slice:
                 return CheckCameoSlice(slice, expected);
+            case CameoIfExpr ifExpr:
+                return CheckCameoIf(ifExpr, expected);
+            case CameoWithExpr withExpr:
+                return CheckCameoWith(withExpr, expected);
             case CameoMatchExpr match:
                 return CheckCameoMatch(match, expected);
             case ParenExpr p:
@@ -428,24 +432,116 @@ public sealed partial class TypeChecker
         return PrimType.Unknown;
     }
 
+    private TType UnifyBranchType(TType? current, TType next)
+    {
+        if (current == null || IsNil(current) || IsUnknown(current)) return next;
+        if (IsNil(next) || IsUnknown(next)) return current;
+        if (Same(current, next)) return current;
+        if (IsNumeric(current) && IsNumeric(next)) return PrimType.Number;
+        if (Assignable(next, current)) return current;
+        if (Assignable(current, next)) return next;
+        return new UnionType([current, next]);
+    }
+
+    private TType CheckCameoIf(CameoIfExpr ifExpr, TType? expected)
+    {
+        TType? resultType = null;
+        Scope curScope = _scope;
+        Scope saved = _scope;
+        try
+        {
+            foreach (CameoIfBranch br in ifExpr.Branches)
+            {
+                _scope = curScope;
+                Scope branchScope = curScope;
+                if (br.Cond != null)
+                {
+                    CheckExpr(br.Cond);
+                    Facts? facts = FactsOf(br.Cond);
+                    branchScope = ApplyFacts(facts?.True);
+                    curScope = ApplyFacts(facts?.False);
+                }
+                _scope = new Scope(branchScope);
+                if (br.BlockBody != null) CheckBlockIn(br.BlockBody, _scope);
+                TType brT = Widen(CheckExpr(br.ExprBody, expected));
+                if (expected != null)
+                    AssignCheck(br.ExprBody, brT, expected, "in if expression");
+                else
+                    resultType = UnifyBranchType(resultType, brT);
+            }
+        }
+        finally
+        {
+            _scope = saved;
+        }
+        return expected ?? resultType ?? PrimType.Nil;
+    }
+
+    private TType CheckCameoWith(CameoWithExpr we, TType? expected)
+    {
+        TType srcT = Widen(CheckExpr(we.Source, expected));
+        if (!AsRecord(srcT, out var rec, out var subst) || rec.IsAlgebraicUnion)
+        {
+            foreach (var (_, val) in we.Updates) CheckExpr(val);
+            if (!IsUnknown(srcT) && !IsAny(srcT) && srcT is not TypeVar)
+                Err(we, $"'with' copy-update requires a record value, got {Disp(srcT)}");
+            return srcT;
+        }
+        foreach (var (field, val) in we.Updates)
+        {
+            TType? ftype = LookupField(srcT, field, false);
+            if (ftype == null)
+            {
+                CheckExpr(val);
+                Err(val, $"record '{rec.Name}' has no field '{field}'");
+                continue;
+            }
+            if (rec.CameoMethodNames != null && rec.CameoMethodNames.Contains(field))
+            {
+                CheckExpr(val);
+                Err(val, $"cannot override method '{field}' in 'with' copy-update");
+                continue;
+            }
+            TType vt = Widen(CheckExpr(val, ftype));
+            AssignCheck(val, vt, ftype, $"in 'with' update for field '{field}'");
+        }
+        return srcT;
+    }
+
     private TType CheckCameoMatch(CameoMatchExpr match, TType? expected)
     {
         TType scrutType = CheckExpr(match.Scrutinee);
         TType wideScrut = Widen(scrutType);
         EnumType? enumScrut = wideScrut as EnumType;
+        bool isBoolScrut = IsPrim(wideScrut, Prim.Boolean);
+        bool isResultScrut = _resultDefinition != null && wideScrut is InstType rInst && ReferenceEquals(rInst.Def, _resultDefinition) && rInst.Args.Count == 2;
+        InstType? resultScrutInst = isResultScrut ? (InstType)wideScrut : null;
+
+        RecordType? unionScrut = null;
+        Dictionary<TypeVar, TType>? unionSubst = null;
+        if (AsRecord(wideScrut, out var uRec, out var uMap) && uRec.IsAlgebraicUnion)
+        {
+            unionScrut = uRec;
+            unionSubst = uMap;
+        }
+
         bool hasWildcard = false;
         var coveredStrings = new HashSet<string>(StringComparer.Ordinal);
+        var coveredUnionTags = new HashSet<int>();
+        bool coveredOk = false, coveredErr = false;
+        bool coveredTrue = false, coveredFalse = false;
         TType? resultType = null;
 
         foreach (MatchArm arm in match.Arms)
         {
+            bool unconditional = arm.Guard == null;
             var armScope = new Scope(_scope);
             TType? singleNarrow = null;
             foreach (MatchPattern p in arm.Patterns)
             {
                 if (p.IsWildcard)
                 {
-                    hasWildcard = true;
+                    if (unconditional) hasWildcard = true;
                 }
                 else if (p.TypeTest != null)
                 {
@@ -459,14 +555,133 @@ public sealed partial class TypeChecker
                         armScope.Declare(bv);
                     }
                 }
+                else if (p.RangeStart != null && p.RangeEnd != null)
+                {
+                    CheckExpr(p.RangeStart);
+                    CheckExpr(p.RangeEnd);
+                }
+                else if (p.CaseName != null)
+                {
+                    // Result<T, E> Ok(v) / Err(e) pattern
+                    if (p.CaseUnionName == null && p.CaseName is "Ok" or "Err" && isResultScrut)
+                    {
+                        bool isOk = p.CaseName == "Ok";
+                        p.IsResultOk = isOk;
+                        p.IsResultErr = !isOk;
+                        if (unconditional)
+                        {
+                            if (isOk) coveredOk = true; else coveredErr = true;
+                        }
+                        TType payloadT = resultScrutInst!.Args[isOk ? 0 : 1];
+                        int bcount = p.CaseBindings?.Count ?? 0;
+                        if (bcount > 1)
+                            Err(p, $"'{p.CaseName}' pattern accepts at most 1 binding, got {bcount}");
+                        if (bcount == 1 && p.CaseBindings![0] is { } rb)
+                        {
+                            var bv = new VarInfo { Name = rb.Name, Type = payloadT, Attrib = "const" };
+                            Track(armScope, bv, rb, "variable");
+                            armScope.Declare(bv);
+                        }
+                    }
+                    else
+                    {
+                        // Algebraic discriminated union case pattern
+                        RecordType? targetUnion = unionScrut;
+                        Dictionary<TypeVar, TType>? targetSubst = unionSubst;
+                        if (p.CaseUnionName != null)
+                        {
+                            VarInfo? uv = Look(_scope, p.CaseUnionName);
+                            if (uv?.TypeDef is RecordType ur && ur.IsAlgebraicUnion)
+                            {
+                                EnsureFilled(ur);
+                                targetUnion = ur;
+                                targetSubst = ReferenceEquals(ur, unionScrut) ? unionSubst : null;
+                            }
+                            else
+                            {
+                                Err(p, $"'{p.CaseUnionName}' is not a union type");
+                                continue;
+                            }
+                        }
+                        if (targetUnion == null || targetUnion.UnionCases == null)
+                        {
+                            Err(p, $"cannot match union case '{p.CaseName}' against scrutinee of type {Disp(wideScrut)}");
+                            continue;
+                        }
+                        UnionCaseInfo? ucase = targetUnion.UnionCases.FirstOrDefault(c => c.Name == p.CaseName);
+                        if (ucase == null)
+                        {
+                            Err(p, $"union '{targetUnion.Name}' has no case '{p.CaseName}'");
+                            continue;
+                        }
+                        p.ResolvedUnionId = targetUnion.UnionId;
+                        p.ResolvedCaseTag = ucase.Tag;
+                        if (unconditional && ReferenceEquals(targetUnion, unionScrut))
+                            coveredUnionTags.Add(ucase.Tag);
+
+                        int expectedArity = ucase.FieldTypes.Count;
+                        int givenArity = p.CaseBindings?.Count ?? 0;
+                        if (givenArity != expectedArity)
+                            Err(p, $"case '{targetUnion.Name}.{ucase.Name}' expects {expectedArity} field binding(s), got {givenArity}");
+                        if (p.CaseBindings != null)
+                        {
+                            for (int bi = 0; bi < Math.Min(givenArity, expectedArity); bi++)
+                            {
+                                AttribName? bn = p.CaseBindings[bi];
+                                if (bn == null) continue;
+                                TType ft = targetSubst != null ? Subst(ucase.FieldTypes[bi], targetSubst) : ucase.FieldTypes[bi];
+                                var bv = new VarInfo { Name = bn.Name, Type = ft, Attrib = "const" };
+                                Track(armScope, bv, bn, "variable");
+                                armScope.Declare(bv);
+                            }
+                        }
+                    }
+                }
+                else if (p.RecordFields != null)
+                {
+                    TType recTarget = wideScrut;
+                    if (p.RecordTypeName != null)
+                    {
+                        VarInfo? rv = Look(_scope, p.RecordTypeName);
+                        if (rv?.TypeDef is RecordType rt)
+                        {
+                            EnsureFilled(rt);
+                            recTarget = ReferenceEquals(rt, (wideScrut is InstType wi ? wi.Def : wideScrut as RecordType)) ? wideScrut : rt;
+                            p.ResolvedRecordTest = BuildTest(recTarget, p, 0);
+                            if (arm.Patterns.Count == 1) singleNarrow = recTarget;
+                        }
+                        else
+                        {
+                            Err(p, $"unknown record type '{p.RecordTypeName}' in match pattern");
+                            continue;
+                        }
+                    }
+                    foreach (var (fname, expLit, binding) in p.RecordFields)
+                    {
+                        TType? ft = LookupField(recTarget, fname, false);
+                        if (ft == null && AsRecord(recTarget, out var rr, out _))
+                            Err(p, $"record '{rr.Name}' has no field '{fname}'");
+                        if (expLit != null) CheckExpr(expLit);
+                        if (binding != null)
+                        {
+                            var bv = new VarInfo { Name = binding.Name, Type = ft ?? PrimType.Unknown, Attrib = "const" };
+                            Track(armScope, bv, binding, "variable");
+                            armScope.Declare(bv);
+                        }
+                    }
+                }
                 else if (p.Literal != null)
                 {
                     CheckExpr(p.Literal);
                     if (p.Literal is StringExpr se)
                     {
-                        coveredStrings.Add(se.Value);
+                        if (unconditional) coveredStrings.Add(se.Value);
                         if (enumScrut != null && !enumScrut.Values.Contains(se.Value))
                             Err(p, $"'{se.Value}' is not a member of enum '{enumScrut.Name}'");
+                    }
+                    else if (p.Literal is BoolExpr be && unconditional)
+                    {
+                        if (be.Value) coveredTrue = true; else coveredFalse = true;
                     }
                 }
             }
@@ -481,6 +696,7 @@ public sealed partial class TypeChecker
             _scope = armScope;
             try
             {
+                if (arm.Guard != null) CheckExpr(arm.Guard);
                 if (arm.BlockBody != null) CheckBlockIn(arm.BlockBody, armScope);
                 if (arm.ExprBody != null)
                 {
@@ -488,20 +704,9 @@ public sealed partial class TypeChecker
                     if (!match.IsStatement)
                     {
                         if (expected != null)
-                        {
                             AssignCheck(arm.ExprBody, armT, expected, "in match arm");
-                        }
-                        else if (resultType == null || IsNil(resultType) || IsUnknown(resultType))
-                            resultType = armT;
-                        else if (IsNil(armT) || IsUnknown(armT)) { }
-                        else if (Same(resultType, armT)) { }
-                        else if (IsNumeric(resultType) && IsNumeric(armT))
-                            resultType = PrimType.Number;
-                        else if (Assignable(armT, resultType)) { }
-                        else if (Assignable(resultType, armT))
-                            resultType = armT;
                         else
-                            resultType = new UnionType([resultType, armT]);
+                            resultType = UnifyBranchType(resultType, armT);
                     }
                 }
             }
@@ -511,11 +716,34 @@ public sealed partial class TypeChecker
             }
         }
 
-        if (!hasWildcard && enumScrut != null)
+        if (!hasWildcard)
         {
-            var missing = enumScrut.Values.Where(v => !coveredStrings.Contains(v)).ToList();
-            if (missing.Count > 0)
-                Err(match, $"non-exhaustive match on enum '{enumScrut.Name}': missing {string.Join(", ", missing.Select(v => $"'{v}'"))}");
+            if (enumScrut != null)
+            {
+                var missing = enumScrut.Values.Where(v => !coveredStrings.Contains(v)).ToList();
+                if (missing.Count > 0)
+                    Err(match, $"non-exhaustive match on enum '{enumScrut.Name}': missing {string.Join(", ", missing.Select(v => $"'{v}'"))}");
+            }
+            else if (unionScrut?.UnionCases != null)
+            {
+                var missing = unionScrut.UnionCases.Where(c => !coveredUnionTags.Contains(c.Tag)).Select(c => c.Name).ToList();
+                if (missing.Count > 0)
+                    Err(match, $"non-exhaustive match on union '{unionScrut.Name}': missing {string.Join(", ", missing)}");
+            }
+            else if (isResultScrut && (!coveredOk || !coveredErr))
+            {
+                var missing = new List<string>();
+                if (!coveredOk) missing.Add("Ok");
+                if (!coveredErr) missing.Add("Err");
+                Err(match, $"non-exhaustive match on Result: missing {string.Join(", ", missing)}");
+            }
+            else if (isBoolScrut && (!coveredTrue || !coveredFalse))
+            {
+                var missing = new List<string>();
+                if (!coveredTrue) missing.Add("true");
+                if (!coveredFalse) missing.Add("false");
+                Err(match, $"non-exhaustive match on boolean: missing {string.Join(", ", missing)}");
+            }
         }
         if (match.IsStatement) return PrimType.Nil;
         return expected ?? resultType ?? PrimType.Nil;

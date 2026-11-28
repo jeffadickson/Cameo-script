@@ -64,5 +64,5 @@ global __isa: function(any, string): boolean
 -- whether a value is an object of a class (or of a class derived from it, or using it as a mixin)
 global instanceof: function(any, any): boolean
 -- used by Cameo record declarations with inline methods; not meant to be called directly
-global __cameo_record: function(any, any, string, ? string)
+global __cameo_record: function(any, any, string, ? string, ? boolean)
 global __cameo_bless: function(any, any): any

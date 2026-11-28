@@ -1095,7 +1095,11 @@ public sealed partial class TypeChecker
             if (from is InstType fi && to is InstType ti)
             {
                 for (int i = 0; i < Math.Min(fi.Args.Count, ti.Args.Count); i++)
+                {
+                    if (frec.IsAlgebraicUnion && frec.TypeParams != null && fi.Args[i] is TypeVar ftv && frec.TypeParams.Contains(ftv) && (infer == null || !infer.ContainsKey(ftv)))
+                        continue;
                     if (!Assignable(fi.Args[i], ti.Args[i], infer, depth + 1)) return false;
+                }
             }
             return true;
         }
@@ -1632,6 +1636,9 @@ public sealed partial class TypeChecker
             Filled = false, File = _file, WhereSource = node.WhereSource,
             CameoMetatableVar = node.CameoMetatableVar, CameoRecordId = node.CameoRecordId,
             IsCameoRecord = node.IsCameoRecord,
+            IsReadonly = node.IsReadonly,
+            IsAlgebraicUnion = node.IsAlgebraicUnion,
+            UnionId = node.UnionId,
         };
         foreach (RecordField f in node.Fields)
         {
@@ -1698,6 +1705,22 @@ public sealed partial class TypeChecker
                 for (int i = 0; i < node.TypeParams.Count; i++)
                     if (node.TypeParams[i].Constraint != null)
                         rec.TypeParams![i].Constraint = ResolveType(node.TypeParams[i].Constraint!, body);
+            if (node.IsAlgebraicUnion && node.UnionCases != null)
+            {
+                rec.UnionCases = new List<UnionCaseInfo>(node.UnionCases.Count);
+                for (int ci = 0; ci < node.UnionCases.Count; ci++)
+                {
+                    UnionCaseDecl uc = node.UnionCases[ci];
+                    var fnames = new List<string?>(uc.Fields.Count);
+                    var ftypes = new List<TType>(uc.Fields.Count);
+                    foreach (var (fn, ftNode) in uc.Fields)
+                    {
+                        fnames.Add(fn);
+                        ftypes.Add(ResolveType(ftNode, body));
+                    }
+                    rec.UnionCases.Add(new UnionCaseInfo(uc.Name, ci, fnames, ftypes));
+                }
+            }
             foreach (NestedTypeDecl nd in node.NestedTypes)
             {
                 if (nd.Def is RecordTypeNode || nd.Def is EnumTypeNode) continue;
