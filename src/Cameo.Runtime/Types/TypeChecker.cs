@@ -99,7 +99,7 @@ public sealed partial class TypeChecker
     // Identity captured from the prelude, unaffected by user types with the same spelling.
     private RecordType? _futureDefinition;
     private RecordType? _resultDefinition;
-    private RecordType? _listDefinition, _dictDefinition, _queryDefinition, _floatArrayDefinition;
+    private RecordType? _listDefinition, _dictDefinition, _setDefinition, _queryDefinition, _floatArrayDefinition;
     private VarInfo? _okConstructor, _errConstructor;
     private RecordType? _stringLib;
     private RecordType? _metatableRec;
@@ -229,6 +229,7 @@ public sealed partial class TypeChecker
         _futureDefinition = _globals.Lookup("Future")?.TypeDef as RecordType;
         _listDefinition = _globals.Lookup("List")?.TypeDef as RecordType;
         _dictDefinition = _globals.Lookup("Dict")?.TypeDef as RecordType;
+        _setDefinition = _globals.Lookup("Set")?.TypeDef as RecordType;
         _queryDefinition = _globals.Lookup("Query")?.TypeDef as RecordType;
         _floatArrayDefinition = _globals.Lookup("FloatArray")?.TypeDef as RecordType;
         if (taggedResults)
@@ -790,7 +791,7 @@ public sealed partial class TypeChecker
                     if (ReferenceEquals(ps, f.Params) && ReferenceEquals(rs, f.Returns) && ReferenceEquals(va, f.VarArg)) return t;
                     return new FuncType
                     {
-                        TypeParams = f.TypeParams, Params = ps, Optional = f.Optional, VarArg = va, Returns = rs,
+                        TypeParams = f.TypeParams, Params = ps, Optional = f.Optional, ParamNames = f.ParamNames, VarArg = va, Returns = rs,
                         RetVarArg = f.RetVarArg, IsMethod = f.IsMethod, SelfNamed = f.SelfNamed, IsMacroExp = f.IsMacroExp, Macro = f.Macro, MacroFile = f.MacroFile, LaxArity = f.LaxArity,
                     };
                 }
@@ -1175,7 +1176,7 @@ public sealed partial class TypeChecker
             foreach (TypeVar tv in from.TypeParams) if (!ninfer.ContainsKey(tv)) ninfer[tv] = null;
             var plain = new FuncType
             {
-                Params = from.Params, Optional = from.Optional, VarArg = from.VarArg, Returns = from.Returns,
+                Params = from.Params, Optional = from.Optional, ParamNames = from.ParamNames, VarArg = from.VarArg, Returns = from.Returns,
                 RetVarArg = from.RetVarArg, IsMethod = from.IsMethod, SelfNamed = from.SelfNamed,
             };
             bool ok = FuncAssignable(plain, to, ninfer, depth + 1);
@@ -1484,10 +1485,13 @@ public sealed partial class TypeChecker
             s = new Scope(scope);
             ft.TypeParams = DeclareTypeParams(f.TypeParams, s);
         }
+        bool anyName = f.Params.Any(p => !string.IsNullOrEmpty(p.Name));
+        if (anyName) ft.ParamNames = new List<string?>(f.Params.Count);
         foreach (ParamTypeNode p in f.Params)
         {
             ft.Params.Add(ResolveType(p.Type, s));
             ft.Optional.Add(p.Optional);
+            if (anyName) ft.ParamNames!.Add(string.IsNullOrEmpty(p.Name) ? null : p.Name);
         }
         if (f.VarArg != null) ft.VarArg = ResolveType(f.VarArg, s);
         foreach (TypeNode r in f.Returns) ft.Returns.Add(ResolveType(r, s));

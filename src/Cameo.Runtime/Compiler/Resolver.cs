@@ -103,7 +103,11 @@ internal sealed class Resolver
         _scope = new Scope(savedScope, _func);
         if (body.PrependIgnoredSelf && (body.Params.Count == 0 || body.Params[0].Name != "\0self"))
             body.Params.Insert(0, new Param { Name = "\0self", Line = body.Line, Col = body.Col });
-        foreach (Param p in body.Params) p.Symbol = Declare(p.Name);
+        foreach (Param p in body.Params)
+        {
+            if (p.Default != null) Expression(p.Default);
+            p.Symbol = Declare(p.Name);
+        }
         BlockNoScope(body.Body);
         _func = savedFunc;
         _scope = savedScope;
@@ -373,12 +377,24 @@ internal sealed class Resolver
                 foreach (Expr item in l.Items) Expression(item);
                 break;
             case CameoListCompExpr c:
-                Expression(c.Iterable);
-                Push();
-                foreach (AttribName n in c.Vars) n.Symbol = Declare(n.Name);
-                if (c.Filter != null) Expression(c.Filter);
-                Expression(c.Body);
-                Pop();
+                ResolveCompClauses(c.Clauses, () => Expression(c.Body));
+                break;
+            case CameoSetExpr s:
+                foreach (Expr item in s.Items) Expression(item);
+                break;
+            case CameoSetCompExpr sc:
+                ResolveCompClauses(sc.Clauses, () => Expression(sc.Body));
+                break;
+            case CameoDictExpr d:
+                foreach (var (k, v) in d.Entries) { Expression(k); Expression(v); }
+                break;
+            case CameoDictCompExpr dc:
+                ResolveCompClauses(dc.Clauses, () => { Expression(dc.Key); Expression(dc.Value); });
+                break;
+            case CameoSliceExpr sl:
+                Expression(sl.Object);
+                if (sl.Start != null) Expression(sl.Start);
+                if (sl.End != null) Expression(sl.End);
                 break;
             case CameoMatchExpr m:
                 Expression(m.Scrutinee);
@@ -440,5 +456,20 @@ internal sealed class Resolver
                 Pop();
                 break;
         }
+    }
+
+    private void ResolveCompClauses(List<CompClause> clauses, Action resolveBody)
+    {
+        int pushed = 0;
+        foreach (CompClause cl in clauses)
+        {
+            Expression(cl.Iterable);
+            Push();
+            pushed++;
+            foreach (AttribName n in cl.Vars) n.Symbol = Declare(n.Name);
+            if (cl.Filter != null) Expression(cl.Filter);
+        }
+        resolveBody();
+        for (int i = 0; i < pushed; i++) Pop();
     }
 }

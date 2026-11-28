@@ -127,6 +127,16 @@ public sealed partial class TypeChecker
                 return CheckCameoList(list, expected);
             case CameoListCompExpr comp:
                 return CheckCameoListComp(comp, expected);
+            case CameoSetExpr set:
+                return CheckCameoSet(set, expected);
+            case CameoSetCompExpr scomp:
+                return CheckCameoSetComp(scomp, expected);
+            case CameoDictExpr dict:
+                return CheckCameoDict(dict, expected);
+            case CameoDictCompExpr dcomp:
+                return CheckCameoDictComp(dcomp, expected);
+            case CameoSliceExpr slice:
+                return CheckCameoSlice(slice, expected);
             case CameoMatchExpr match:
                 return CheckCameoMatch(match, expected);
             case ParenExpr p:
@@ -153,17 +163,17 @@ public sealed partial class TypeChecker
         return PrimType.Unknown;
     }
 
-    private TType? ExpectedListElement(TType? expected)
+    private TType? ExpectedCollectionElement(TType? expected, RecordType? def)
     {
-        if (expected == null || _listDefinition == null) return null;
-        if (expected is InstType ei && ReferenceEquals(ei.Def, _listDefinition) && ei.Args.Count == 1)
+        if (expected == null || def == null) return null;
+        if (expected is InstType ei && ReferenceEquals(ei.Def, def) && ei.Args.Count == 1)
             return ei.Args[0];
         if (expected is UnionType u)
         {
             TType? found = null;
             foreach (TType m in u.Members)
             {
-                if (m is InstType mi && ReferenceEquals(mi.Def, _listDefinition) && mi.Args.Count == 1)
+                if (m is InstType mi && ReferenceEquals(mi.Def, def) && mi.Args.Count == 1)
                 {
                     if (found != null) return null;
                     found = mi.Args[0];
@@ -172,6 +182,40 @@ public sealed partial class TypeChecker
             return found;
         }
         return null;
+    }
+
+    private (TType? Key, TType? Val) ExpectedDictTypes(TType? expected)
+    {
+        if (expected == null || _dictDefinition == null) return (null, null);
+        if (expected is InstType ei && ReferenceEquals(ei.Def, _dictDefinition) && ei.Args.Count == 2)
+            return (ei.Args[0], ei.Args[1]);
+        if (expected is UnionType u)
+        {
+            InstType? found = null;
+            foreach (TType m in u.Members)
+            {
+                if (m is InstType mi && ReferenceEquals(mi.Def, _dictDefinition) && mi.Args.Count == 2)
+                {
+                    if (found != null) return (null, null);
+                    found = mi;
+                }
+            }
+            if (found != null) return (found.Args[0], found.Args[1]);
+        }
+        return (null, null);
+    }
+
+    private TType? ExpectedListElement(TType? expected) => ExpectedCollectionElement(expected, _listDefinition);
+
+    private TType MergeInferredElement(TType? inferred, TType t)
+    {
+        if (inferred == null || IsNil(inferred) || IsUnknown(inferred)) return t;
+        if (IsNil(t) || IsUnknown(t)) return inferred;
+        if (Same(inferred, t)) return inferred;
+        if (IsNumeric(inferred) && IsNumeric(t)) return PrimType.Number;
+        if (Assignable(t, inferred)) return inferred;
+        if (Assignable(inferred, t)) return t;
+        return PrimType.Any;
     }
 
     private TType CheckCameoList(CameoListExpr list, TType? expected)
@@ -190,72 +234,79 @@ public sealed partial class TypeChecker
                 AssignCheck(item, t, elemExpected, "in list literal");
                 continue;
             }
-            if (inferred == null || IsNil(inferred) || IsUnknown(inferred))
-                inferred = t;
-            else if (IsNil(t) || IsUnknown(t))
-                continue;
-            else if (Same(inferred, t))
-                continue;
-            else if (IsNumeric(inferred) && IsNumeric(t))
-                inferred = PrimType.Number;
-            else if (Assignable(t, inferred))
-                continue;
-            else if (Assignable(inferred, t))
-                inferred = t;
-            else
-                inferred = PrimType.Any;
+            inferred = MergeInferredElement(inferred, t);
         }
         TType elem = elemExpected ?? inferred ?? PrimType.Unknown;
         return _listDefinition != null ? new InstType(_listDefinition, [elem]) : PrimType.Unknown;
     }
 
+    private Scope CheckCompClauses(List<CompClause> clauses, string kind)
+    {
+        Scope cur = _scope;
+        Scope saved = _scope;
+        try
+        {
+            foreach (CompClause cl in clauses)
+            {
+                _scope = cur;
+                TType iterType = CheckExpr(cl.Iterable);
+                List<TType> varTypes;
+                if (TryGetCameoIterableTypes(iterType, cl.Vars.Count, out var elemTypes))
+                {
+                    cl.IterCount = cl.Vars.Count == 1 ? 1 : 2;
+                    varTypes = elemTypes;
+                }
+                else if (iterType is FuncType fn)
+                {
+                    cl.IterCount = cl.Vars.Count == 1 ? 1 : 2;
+                    varTypes = fn.IsBare ? [] : fn.Returns;
+                }
+                else if (iterType is PolyType poly)
+                {
+                    cl.IterCount = cl.Vars.Count == 1 ? 1 : 2;
+                    varTypes = poly.Overloads[0].Returns;
+                }
+                else if (IsUnknown(iterType) || IsAny(iterType) || iterType is TypeVar or UnionType)
+                {
+                    cl.IterCount = cl.Vars.Count == 1 ? 1 : 2;
+                    varTypes = [];
+                }
+                else
+                {
+                    cl.IterCount = cl.Vars.Count == 1 ? 1 : 2;
+                    Err(cl.Iterable, $"cannot iterate in {kind} comprehension: expected a collection or iterator function, got {Disp(iterType)}");
+                    varTypes = [];
+                }
+
+                var nextScope = new Scope(cur);
+                for (int i = 0; i < cl.Vars.Count; i++)
+                {
+                    TType vt = i < varTypes.Count ? varTypes[i] : PrimType.Unknown;
+                    var iv = new VarInfo { Name = cl.Vars[i].Name, Type = InferVarType(vt) };
+                    Track(nextScope, iv, cl.Vars[i], "variable");
+                    nextScope.Declare(iv);
+                }
+                cur = nextScope;
+                _scope = cur;
+                if (cl.Filter != null) CheckExpr(cl.Filter);
+            }
+            return cur;
+        }
+        finally
+        {
+            _scope = saved;
+        }
+    }
+
     private TType CheckCameoListComp(CameoListCompExpr comp, TType? expected)
     {
-        TType iterType = CheckExpr(comp.Iterable);
-        List<TType>? varTypes = null;
-        if (TryGetCameoIterableTypes(iterType, comp.Vars.Count, out var elemTypes))
-        {
-            comp.IterCount = comp.Vars.Count == 1 ? 1 : 2;
-            varTypes = elemTypes;
-        }
-        else if (iterType is FuncType fn)
-        {
-            comp.IterCount = comp.Vars.Count == 1 ? 1 : 2;
-            varTypes = fn.IsBare ? [] : fn.Returns;
-        }
-        else if (iterType is PolyType poly)
-        {
-            comp.IterCount = comp.Vars.Count == 1 ? 1 : 2;
-            varTypes = poly.Overloads[0].Returns;
-        }
-        else if (IsUnknown(iterType) || IsAny(iterType) || iterType is TypeVar or UnionType)
-        {
-            comp.IterCount = comp.Vars.Count == 1 ? 1 : 2;
-            varTypes = [];
-        }
-        else
-        {
-            comp.IterCount = comp.Vars.Count == 1 ? 1 : 2;
-            Err(comp.Iterable, $"cannot iterate in list comprehension: expected a collection or iterator function, got {Disp(iterType)}");
-            varTypes = [];
-        }
-
-        var scope = new Scope(_scope);
-        for (int i = 0; i < comp.Vars.Count; i++)
-        {
-            TType vt = i < varTypes.Count ? varTypes[i] : PrimType.Unknown;
-            var iv = new VarInfo { Name = comp.Vars[i].Name, Type = InferVarType(vt) };
-            Track(scope, iv, comp.Vars[i], "variable");
-            scope.Declare(iv);
-        }
-
+        Scope bodyScope = CheckCompClauses(comp.Clauses, "list");
         Scope saved = _scope;
-        _scope = scope;
+        _scope = bodyScope;
         TType bodyType;
         TType? elemExpected = ExpectedListElement(expected);
         try
         {
-            if (comp.Filter != null) CheckExpr(comp.Filter);
             bodyType = Widen(CheckExpr(comp.Body, elemExpected));
             if (elemExpected != null)
                 AssignCheck(comp.Body, bodyType, elemExpected, "in list comprehension");
@@ -266,6 +317,115 @@ public sealed partial class TypeChecker
         }
         TType elem = elemExpected ?? bodyType;
         return _listDefinition != null ? new InstType(_listDefinition, [elem]) : PrimType.Unknown;
+    }
+
+    private TType CheckCameoSet(CameoSetExpr set, TType? expected)
+    {
+        TType? elemExpected = ExpectedCollectionElement(expected, _setDefinition);
+        if (set.Items.Count == 0)
+            return _setDefinition != null
+                ? new InstType(_setDefinition, [elemExpected ?? PrimType.Unknown])
+                : PrimType.Unknown;
+        TType? inferred = null;
+        foreach (Expr item in set.Items)
+        {
+            TType t = Widen(CheckExpr(item, elemExpected));
+            if (elemExpected != null)
+            {
+                AssignCheck(item, t, elemExpected, "in set literal");
+                continue;
+            }
+            inferred = MergeInferredElement(inferred, t);
+        }
+        TType elem = elemExpected ?? inferred ?? PrimType.Unknown;
+        return _setDefinition != null ? new InstType(_setDefinition, [elem]) : PrimType.Unknown;
+    }
+
+    private TType CheckCameoSetComp(CameoSetCompExpr comp, TType? expected)
+    {
+        Scope bodyScope = CheckCompClauses(comp.Clauses, "set");
+        Scope saved = _scope;
+        _scope = bodyScope;
+        TType bodyType;
+        TType? elemExpected = ExpectedCollectionElement(expected, _setDefinition);
+        try
+        {
+            bodyType = Widen(CheckExpr(comp.Body, elemExpected));
+            if (elemExpected != null)
+                AssignCheck(comp.Body, bodyType, elemExpected, "in set comprehension");
+        }
+        finally
+        {
+            _scope = saved;
+        }
+        TType elem = elemExpected ?? bodyType;
+        return _setDefinition != null ? new InstType(_setDefinition, [elem]) : PrimType.Unknown;
+    }
+
+    private TType CheckCameoDict(CameoDictExpr dict, TType? expected)
+    {
+        var (keyExp, valExp) = ExpectedDictTypes(expected);
+        if (dict.Entries.Count == 0)
+            return _dictDefinition != null
+                ? new InstType(_dictDefinition, [keyExp ?? PrimType.Unknown, valExp ?? PrimType.Unknown])
+                : PrimType.Unknown;
+        TType? keyInf = null, valInf = null;
+        foreach (var (k, v) in dict.Entries)
+        {
+            TType kt = Widen(CheckExpr(k, keyExp));
+            TType vt = Widen(CheckExpr(v, valExp));
+            if (keyExp != null) AssignCheck(k, kt, keyExp, "in dict literal key");
+            else keyInf = MergeInferredElement(keyInf, kt);
+            if (valExp != null) AssignCheck(v, vt, valExp, "in dict literal value");
+            else valInf = MergeInferredElement(valInf, vt);
+        }
+        TType finalK = keyExp ?? keyInf ?? PrimType.Unknown;
+        TType finalV = valExp ?? valInf ?? PrimType.Unknown;
+        return _dictDefinition != null ? new InstType(_dictDefinition, [finalK, finalV]) : PrimType.Unknown;
+    }
+
+    private TType CheckCameoDictComp(CameoDictCompExpr comp, TType? expected)
+    {
+        Scope bodyScope = CheckCompClauses(comp.Clauses, "dict");
+        Scope saved = _scope;
+        _scope = bodyScope;
+        var (keyExp, valExp) = ExpectedDictTypes(expected);
+        TType kt, vt;
+        try
+        {
+            kt = Widen(CheckExpr(comp.Key, keyExp));
+            vt = Widen(CheckExpr(comp.Value, valExp));
+            if (keyExp != null) AssignCheck(comp.Key, kt, keyExp, "in dict comprehension key");
+            if (valExp != null) AssignCheck(comp.Value, vt, valExp, "in dict comprehension value");
+        }
+        finally
+        {
+            _scope = saved;
+        }
+        TType finalK = keyExp ?? kt;
+        TType finalV = valExp ?? vt;
+        return _dictDefinition != null ? new InstType(_dictDefinition, [finalK, finalV]) : PrimType.Unknown;
+    }
+
+    private TType CheckCameoSlice(CameoSliceExpr slice, TType? expected)
+    {
+        TType objT = Widen(CheckExpr(slice.Object));
+        if (slice.Start != null)
+        {
+            TType st = CheckExpr(slice.Start, PrimType.Integer);
+            AssignCheck(slice.Start, st, PrimType.Integer, "in slice start index");
+        }
+        if (slice.End != null)
+        {
+            TType et = CheckExpr(slice.End, PrimType.Integer);
+            AssignCheck(slice.End, et, PrimType.Integer, "in slice end index");
+        }
+        if (IsPrim(objT, Prim.String)) return PrimType.String;
+        if (objT is InstType li && ReferenceEquals(li.Def, _listDefinition) && li.Args.Count == 1) return objT;
+        if (objT is ArrayType) return objT;
+        if (IsUnknown(objT) || IsAny(objT) || objT is TypeVar or UnionType) return objT;
+        Err(slice, $"cannot slice value of type {Disp(objT)}");
+        return PrimType.Unknown;
     }
 
     private TType CheckCameoMatch(CameoMatchExpr match, TType? expected)
@@ -1115,6 +1275,40 @@ public sealed partial class TypeChecker
             _ = lt0;
             return expected != null ? rt0 : Widen(rt0);
         }
+        if (op is BinaryOp.In or BinaryOp.NotIn)
+        {
+            TType inL = Widen(CheckExpr(b.Left));
+            TType inR = Widen(CheckExpr(b.Right));
+            if (IsPrim(inR, Prim.String))
+            {
+                AssignCheck(b.Left, inL, PrimType.String, "in string membership check");
+            }
+            else if (inR is InstType li && ReferenceEquals(li.Def, _listDefinition) && li.Args.Count == 1)
+            {
+                AssignCheck(b.Left, inL, li.Args[0], "in List membership check");
+            }
+            else if (inR is InstType si && ReferenceEquals(si.Def, _setDefinition) && si.Args.Count == 1)
+            {
+                AssignCheck(b.Left, inL, si.Args[0], "in Set membership check");
+            }
+            else if (inR is InstType di && ReferenceEquals(di.Def, _dictDefinition) && di.Args.Count == 2)
+            {
+                AssignCheck(b.Left, inL, di.Args[0], "in Dict membership check");
+            }
+            else if (inR is ArrayType arr)
+            {
+                AssignCheck(b.Left, inL, arr.Elem, "in array membership check");
+            }
+            else if (inR is MapType mp)
+            {
+                AssignCheck(b.Left, inL, mp.Key, "in map membership check");
+            }
+            else if (!IsUnknown(inR) && !IsAny(inR) && inR is not (TypeVar or UnionType or RecordType or EmptyTableType))
+            {
+                Err(b.Right, $"cannot use 'in' operator on type {Disp(inR)}");
+            }
+            return PrimType.Boolean;
+        }
         if (op == BinaryOp.Coalesce)
         {
             TType lt0 = CheckExpr(b.Left, expected);
@@ -1585,6 +1779,98 @@ public sealed partial class TypeChecker
         }
     }
 
+    private static List<string?>? GetArgNames(Node at) => at switch
+    {
+        CallExpr ce => ce.ArgNames,
+        MethodCallExpr mce => mce.ArgNames,
+        _ => null,
+    };
+
+    private static void ClearArgNames(Node at)
+    {
+        if (at is CallExpr ce) ce.ArgNames = null;
+        else if (at is MethodCallExpr mce) mce.ArgNames = null;
+    }
+
+    private List<Expr> ResolveNamedArgs(Node at, FuncType f, List<Expr> args, TType? self, bool commit)
+    {
+        List<string?>? argNames = GetArgNames(at);
+        if (argNames == null) return args;
+        if (f.ParamNames == null)
+        {
+            Err(at, "cannot use named arguments: callee parameter names are not known");
+            return args;
+        }
+        int paramOffset = (self != null && f.Params.Count > 0) ? 1 : 0;
+        int userParamCount = Math.Max(0, f.Params.Count - paramOffset);
+        var slots = new Expr?[userParamCount];
+        var assigned = new bool[userParamCount];
+        var extra = new List<Expr>();
+
+        for (int i = 0; i < args.Count; i++)
+        {
+            string? name = i < argNames.Count ? argNames[i] : null;
+            if (name == null)
+            {
+                if (i < userParamCount)
+                {
+                    slots[i] = args[i];
+                    assigned[i] = true;
+                }
+                else
+                {
+                    extra.Add(args[i]);
+                }
+            }
+            else
+            {
+                int found = -1;
+                for (int p = paramOffset; p < f.ParamNames.Count; p++)
+                {
+                    if (f.ParamNames[p] == name) { found = p - paramOffset; break; }
+                }
+                if (found < 0 || found >= userParamCount)
+                {
+                    Err(args[i], $"unknown named argument '{name}'");
+                    continue;
+                }
+                if (assigned[found])
+                {
+                    Err(args[i], $"duplicate argument for parameter '{name}'");
+                    continue;
+                }
+                slots[found] = args[i];
+                assigned[found] = true;
+            }
+        }
+
+        int lastAssigned = -1;
+        for (int k = 0; k < userParamCount; k++)
+            if (assigned[k]) lastAssigned = k;
+
+        for (int k = 0; k <= lastAssigned; k++)
+        {
+            if (!assigned[k] && !f.Optional[paramOffset + k])
+            {
+                string pn = f.ParamNames[paramOffset + k] ?? $"#{k + 1}";
+                Err(at, $"missing required argument for parameter '{pn}'");
+            }
+        }
+
+        var resolved = new List<Expr>(Math.Max(0, lastAssigned + 1) + extra.Count);
+        for (int k = 0; k <= lastAssigned; k++)
+            resolved.Add(slots[k] ?? new NilExpr { Line = at.Line, Col = at.Col });
+        resolved.AddRange(extra);
+
+        if (commit)
+        {
+            args.Clear();
+            args.AddRange(resolved);
+            ClearArgNames(at);
+        }
+        return resolved;
+    }
+
     private Multi ApplyCallee(Node at, TType ct, List<Expr> args, TType? self, Expr? calleeExpr, TType? expected = null)
     {
         switch (ct)
@@ -1592,6 +1878,7 @@ public sealed partial class TypeChecker
             case FuncType f:
                 if (f.IsBare)
                 {
+                    if (GetArgNames(at) != null) Err(at, "cannot use named arguments on an untyped function");
                     CheckArgsLoosely(args);
                     return UnknownMulti();
                 }
@@ -1599,15 +1886,17 @@ public sealed partial class TypeChecker
                 {
                     var margs = new List<Expr>();
                     if (at is MethodCallExpr mcall) margs.Add(mcall.Object);
-                    margs.AddRange(args);
-                    Multi mres = Apply(at, f, args, self, expected);
+                    List<Expr> rargs = ResolveNamedArgs(at, f, args, self, commit: true);
+                    margs.AddRange(rargs);
+                    Multi mres = Apply(at, f, rargs, self, expected);
                     ExpandMacro(at, f, margs, false);
                     return mres;
                 }
                 {
-                    Multi res = Apply(at, f, args, self, expected);
-                    res = AdjustStringSpecial(f, args, self != null, res);
-                    return AdjustUnitsSpecial(at, f, self, args, res);
+                    List<Expr> rargs = ResolveNamedArgs(at, f, args, self, commit: true);
+                    Multi res = Apply(at, f, rargs, self, expected);
+                    res = AdjustStringSpecial(f, rargs, self != null, res);
+                    return AdjustUnitsSpecial(at, f, self, rargs, res);
                 }
             case PolyType p:
                 {
@@ -1619,29 +1908,47 @@ public sealed partial class TypeChecker
                     foreach (FuncType o in order)
                     {
                         Multi? r = null;
-                        if (Silently(() => r = Apply(at, o, args, self, expected)) == 0)
-                            return AdjustUnitsPolySpecial(at, p, args, r!);
+                        if (Silently(() =>
+                        {
+                            List<Expr> probe = ResolveNamedArgs(at, o, args, self, commit: false);
+                            r = Apply(at, o, probe, self, expected);
+                        }) == 0)
+                        {
+                            List<Expr> committed = ResolveNamedArgs(at, o, args, self, commit: true);
+                            return AdjustUnitsPolySpecial(at, p, committed, r!);
+                        }
                     }
                     // report against the overload with the fewest problems
                     FuncType best = p.Overloads[0];
                     int bestErrs = int.MaxValue;
                     foreach (FuncType o in p.Overloads)
                     {
-                        int n = Silently(() => Apply(at, o, args, self, expected));
+                        int n = Silently(() =>
+                        {
+                            List<Expr> probe = ResolveNamedArgs(at, o, args, self, commit: false);
+                            Apply(at, o, probe, self, expected);
+                        });
                         if (n < bestErrs) { bestErrs = n; best = o; }
                     }
-                    return AdjustUnitsPolySpecial(at, p, args, Apply(at, best, args, self, expected));
+                    List<Expr> bestArgs = ResolveNamedArgs(at, best, args, self, commit: true);
+                    return AdjustUnitsPolySpecial(at, p, bestArgs, Apply(at, best, bestArgs, self, expected));
                 }
             case PrimType { Kind: Prim.Unknown or Prim.Any }:
             case UnionType:
             case TypeVar:
+                if (GetArgNames(at) != null) Err(at, $"cannot use named arguments on callee of type {Disp(ct)}");
                 CheckArgsLoosely(args);
                 return UnknownMulti();
             default:
                 if (AsRecord(ct, out var rec, out _))
                 {
                     TType? mm = LookupField(ct, "__call", true);
-                    if (mm is FuncType mf) return Apply(at, (FuncType)Generalize(ct, mf), args, ct, expected);
+                    if (mm is FuncType mf)
+                    {
+                        var gmf = (FuncType)Generalize(ct, mf);
+                        List<Expr> rargs = ResolveNamedArgs(at, gmf, args, ct, commit: true);
+                        return Apply(at, gmf, rargs, ct, expected);
+                    }
                     if (mm != null || rec.IsForward())
                     {
                         CheckArgsLoosely(args);
@@ -1665,7 +1972,7 @@ public sealed partial class TypeChecker
             foreach (TypeVar tv in rec.TypeParams) if (!tps.Contains(tv)) tps.Add(tv);
             return new FuncType
             {
-                TypeParams = tps, Params = f.Params, Optional = f.Optional, VarArg = f.VarArg, Returns = f.Returns,
+                TypeParams = tps, Params = f.Params, Optional = f.Optional, ParamNames = f.ParamNames, VarArg = f.VarArg, Returns = f.Returns,
                 RetVarArg = f.RetVarArg, IsMethod = f.IsMethod, SelfNamed = f.SelfNamed, IsMacroExp = f.IsMacroExp, Macro = f.Macro, MacroFile = f.MacroFile, LaxArity = f.LaxArity,
             };
         }

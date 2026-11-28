@@ -744,6 +744,21 @@ internal static class HostInterop
     internal static string EscapeTealString(string s) =>
         s.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal);
 
+    private static readonly HashSet<string> s_reservedParamNames = new(StringComparer.Ordinal)
+    {
+        "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto",
+        "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while", "self",
+    };
+
+    private static bool IsValidTealParamName(string name)
+    {
+        if (name.Length == 0 || s_reservedParamNames.Contains(name)) return false;
+        if (!(char.IsAsciiLetter(name[0]) || name[0] == '_')) return false;
+        for (int i = 1; i < name.Length; i++)
+            if (!(char.IsAsciiLetterOrDigit(name[i]) || name[i] == '_')) return false;
+        return true;
+    }
+
     private static string BuildFunctionTypeSignature(LuaState state, MethodInfo method, bool asFuture)
     {
         ParameterInfo[] ps = method.GetParameters();
@@ -752,7 +767,11 @@ internal static class HostInterop
         {
             UnitAttribute? uattr = ps[i].GetCustomAttribute<UnitAttribute>(true);
             string t = ToTealParamType(state, ps[i].ParameterType, uattr);
-            parts[i] = ps[i].HasDefaultValue ? $"? {t}" : t;
+            string? pname = ps[i].Name;
+            bool validName = !string.IsNullOrEmpty(pname) && IsValidTealParamName(pname);
+            parts[i] = validName
+                ? (ps[i].HasDefaultValue ? $"{pname}?: {t}" : $"{pname}: {t}")
+                : (ps[i].HasDefaultValue ? $"? {t}" : t);
         }
         string args = string.Join(", ", parts);
         UnitAttribute? retUnit = method.ReturnParameter.GetCustomAttribute<UnitAttribute>(true);

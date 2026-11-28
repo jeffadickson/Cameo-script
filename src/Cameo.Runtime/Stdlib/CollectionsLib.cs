@@ -134,9 +134,64 @@ public sealed class LuaDict : IUserdata, IFreezable, IValueTransferable
 }
 
 /// <summary>
-/// Registers C#-backed <c>List</c>, <c>Dict</c>, deep <c>freeze</c>/<c>isFrozen</c>,
-/// Cameo collection iterators (<c>__cameo_iter1</c>/<c>__cameo_iter2</c>), and chunked
-/// deterministic <c>parallel.map</c>.
+/// First-class C#-backed insertion-ordered set (<c>Set&lt;T&gt;</c>) with exact O(1) lookup,
+/// deterministic iteration order, set algebra (<c>|</c>, <c>&amp;</c>, <c>-</c>), deep freezing,
+/// mutation-during-iteration guards, and cross-VM value transfer.
+/// </summary>
+public sealed class LuaSet : IUserdata, IFreezable, IValueTransferable
+{
+    private readonly LuaState _state;
+    internal readonly OrderedDictionary<Value, byte> Items;
+    internal bool Frozen;
+    internal int Version;
+
+    public LuaSet(LuaState state, int capacity = 0)
+    {
+        _state = state;
+        Items = capacity > 0
+            ? new OrderedDictionary<Value, byte>(capacity, LuaValueKeyComparer.Instance)
+            : new OrderedDictionary<Value, byte>(LuaValueKeyComparer.Instance);
+    }
+
+    internal LuaSet(LuaState state, OrderedDictionary<Value, byte> items, bool frozen = false)
+    {
+        _state = state;
+        Items = items;
+        Frozen = frozen;
+    }
+
+    public string TypeName => "Set";
+    public Table? Metatable { get => _state.SetMeta; set { } }
+    public bool IsFrozen => Frozen;
+    public int Count => Items.Count;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void CheckMutable() { if (Frozen) ThrowFrozen(); }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowFrozen() => throw new LuaException("cannot mutate frozen Set");
+
+    public void Freeze(HashSet<object> visited)
+    {
+        if (!visited.Add(this)) return;
+        Frozen = true;
+        foreach (KeyValuePair<Value, byte> kv in Items)
+            CollectionsLib.FreezeValue(kv.Key, visited);
+    }
+
+    public Value TransferTo(LuaState target, Func<Value, Value> copyChild)
+    {
+        var copy = new OrderedDictionary<Value, byte>(Items.Count, LuaValueKeyComparer.Instance);
+        foreach (KeyValuePair<Value, byte> kv in Items)
+            copy[LuaDict.NormalizeKey(copyChild(kv.Key))] = 1;
+        return Value.FromUserdata(new LuaSet(target, copy, Frozen));
+    }
+}
+
+/// <summary>
+/// Registers C#-backed <c>List</c>, <c>Dict</c>, <c>Set</c>, deep <c>freeze</c>/<c>isFrozen</c>,
+/// Cameo collection iterators (<c>__cameo_iter1</c>/<c>__cameo_iter2</c>), membership (<c>__cameo_in</c>),
+/// slicing (<c>__cameo_slice</c>), and chunked deterministic <c>parallel.map</c>.
 /// </summary>
 public static class CollectionsLib
 {
@@ -144,6 +199,7 @@ public static class CollectionsLib
     {
         OpenList(L);
         OpenDict(L);
+        OpenSet(L);
         OpenParallel(L);
         L.Register(L.Globals, "freeze", static (ref CallContext c) =>
         {
@@ -155,6 +211,8 @@ public static class CollectionsLib
             c.Return(IsValueFrozen(c[0])));
         L.Register(L.Globals, "__cameo_iter1", static (ref CallContext c) => Iter1(ref c));
         L.Register(L.Globals, "__cameo_iter2", static (ref CallContext c) => Iter2(ref c));
+        L.Register(L.Globals, "__cameo_in", static (ref CallContext c) => ContainsOp(ref c));
+        L.Register(L.Globals, "__cameo_slice", static (ref CallContext c) => SliceOp(ref c));
     }
 
     /// <summary>Recursively freezes tables and <see cref="IFreezable"/> userdata values.</summary>
@@ -518,6 +576,15 @@ public static class CollectionsLib
                 if (!c.L.Equals(a.Items[i], b.Items[i])) return c.Return(false);
             return c.Return(true);
         });
+        L.Register(mt, "__add", static (ref CallContext c) =>
+        {
+            LuaList a = CheckList(ref c, 0);
+            LuaList b = CheckList(ref c, 1);
+            var combined = new List<Value>(a.Items.Count + b.Items.Count);
+            combined.AddRange(a.Items);
+            combined.AddRange(b.Items);
+            return c.Return(Value.FromUserdata(new LuaList(c.L, combined)));
+        });
         L.Register(mt, "__tostring", static (ref CallContext c) =>
         {
             LuaList l = CheckList(ref c, 0);
@@ -731,6 +798,18 @@ public static class CollectionsLib
                 if (!b.Entries.TryGetValue(kv.Key, out Value bv) || !c.L.Equals(kv.Value, bv)) return c.Return(false);
             return c.Return(true);
         });
+        L.Register(mt, "__bor", static (ref CallContext c) =>
+        {
+            LuaDict a = CheckDict(ref c, 0);
+            var merged = new OrderedDictionary<Value, Value>(a.Entries.Count, LuaValueKeyComparer.Instance);
+            foreach (KeyValuePair<Value, Value> kv in a.Entries) merged[kv.Key] = kv.Value;
+            if (c[1].O is LuaDict b)
+                foreach (KeyValuePair<Value, Value> kv in b.Entries) merged[kv.Key] = kv.Value;
+            else
+                foreach (KeyValuePair<Value, Value> kv in c.CheckTable(1).Pairs())
+                    merged[LuaDict.NormalizeKey(kv.Key)] = kv.Value;
+            return c.Return(Value.FromUserdata(new LuaDict(c.L, merged)));
+        });
         L.Register(mt, "__tostring", static (ref CallContext c) =>
         {
             LuaDict d = CheckDict(ref c, 0);
@@ -748,6 +827,217 @@ public static class CollectionsLib
 
         L.Globals.SetStr("Dict", lib);
         L.LoadedModules.SetStr("Dict", lib);
+    }
+
+    // ------------------------------------------------------------------ Set<T>
+
+    private static LuaSet CheckSet(ref CallContext c, int i)
+    {
+        if (c[i].O is LuaSet s) return s;
+        throw c.TypeError(i, "Set");
+    }
+
+    private static void OpenSet(LuaState L)
+    {
+        var lib = new Table();
+        L.Register(lib, "new", static (ref CallContext c) =>
+        {
+            int cap = c.IsNoneOrNil(0) ? 0 : (int)Math.Clamp(c.CheckInt(0), 0, 1 << 24);
+            return c.Return(Value.FromUserdata(new LuaSet(c.L, cap)));
+        });
+        L.Register(lib, "of", static (ref CallContext c) =>
+        {
+            var set = new LuaSet(c.L, c.Count);
+            for (int i = 0; i < c.Count; i++)
+                set.Items[LuaDict.NormalizeKey(c[i])] = 1;
+            return c.Return(Value.FromUserdata(set));
+        });
+        L.Register(lib, "from", static (ref CallContext c) =>
+        {
+            if (c[0].O is LuaSet srcSet)
+            {
+                var copy = new OrderedDictionary<Value, byte>(srcSet.Items.Count, LuaValueKeyComparer.Instance);
+                foreach (KeyValuePair<Value, byte> kv in srcSet.Items) copy[kv.Key] = 1;
+                return c.Return(Value.FromUserdata(new LuaSet(c.L, copy)));
+            }
+            if (c[0].O is LuaList srcList)
+            {
+                var set = new LuaSet(c.L, srcList.Items.Count);
+                for (int i = 0; i < srcList.Items.Count; i++)
+                    set.Items[LuaDict.NormalizeKey(srcList.Items[i])] = 1;
+                return c.Return(Value.FromUserdata(set));
+            }
+            Table t = c.CheckTable(0);
+            int n = t.Length;
+            var res = new LuaSet(c.L, n);
+            for (int i = 1; i <= n; i++)
+                res.Items[LuaDict.NormalizeKey(t.GetInt(i))] = 1;
+            return c.Return(Value.FromUserdata(res));
+        });
+
+        L.RegisterInstance<LuaSet>(lib, "add", static (ref CallContext c) =>
+        {
+            LuaSet s = CheckSet(ref c, 0);
+            s.CheckMutable();
+            for (int i = 1; i < c.Count; i++)
+                s.Items[LuaDict.NormalizeKey(c[i])] = 1;
+            if (c.Count > 1) s.Version++;
+            return c.Return(c[0]);
+        });
+        L.RegisterInstance<LuaSet>(lib, "delete", static (ref CallContext c) =>
+        {
+            LuaSet s = CheckSet(ref c, 0);
+            s.CheckMutable();
+            if (c[1].IsNil) return c.Return(false);
+            bool removed = s.Items.Remove(LuaDict.NormalizeKey(c[1]));
+            if (removed) s.Version++;
+            return c.Return(removed);
+        });
+        L.RegisterInstance<LuaSet>(lib, "has", static (ref CallContext c) =>
+        {
+            LuaSet s = CheckSet(ref c, 0);
+            if (c[1].IsNil || (c[1].Kind == ValueKind.Float && double.IsNaN(c[1].N))) return c.Return(false);
+            return c.Return(s.Items.ContainsKey(LuaDict.NormalizeKey(c[1])));
+        });
+        L.RegisterInstance<LuaSet>(lib, "len", static (ref CallContext c) =>
+            c.Return(Value.FromInt(CheckSet(ref c, 0).Items.Count)));
+        L.RegisterInstance<LuaSet>(lib, "isEmpty", static (ref CallContext c) =>
+            c.Return(CheckSet(ref c, 0).Items.Count == 0));
+        L.RegisterInstance<LuaSet>(lib, "clear", static (ref CallContext c) =>
+        {
+            LuaSet s = CheckSet(ref c, 0);
+            s.CheckMutable();
+            s.Items.Clear();
+            s.Version++;
+            return c.Return();
+        });
+        L.RegisterInstance<LuaSet>(lib, "clone", static (ref CallContext c) =>
+        {
+            LuaSet s = CheckSet(ref c, 0);
+            var copy = new OrderedDictionary<Value, byte>(s.Items.Count, LuaValueKeyComparer.Instance);
+            foreach (KeyValuePair<Value, byte> kv in s.Items) copy[kv.Key] = 1;
+            return c.Return(Value.FromUserdata(new LuaSet(c.L, copy)));
+        });
+        L.RegisterInstance<LuaSet>(lib, "union", static (ref CallContext c) =>
+            c.Return(Value.FromUserdata(SetUnion(c.L, CheckSet(ref c, 0), CheckSet(ref c, 1)))));
+        L.RegisterInstance<LuaSet>(lib, "intersect", static (ref CallContext c) =>
+            c.Return(Value.FromUserdata(SetIntersect(c.L, CheckSet(ref c, 0), CheckSet(ref c, 1)))));
+        L.RegisterInstance<LuaSet>(lib, "diff", static (ref CallContext c) =>
+            c.Return(Value.FromUserdata(SetDiff(c.L, CheckSet(ref c, 0), CheckSet(ref c, 1)))));
+        L.RegisterInstance<LuaSet>(lib, "isSubset", static (ref CallContext c) =>
+        {
+            LuaSet a = CheckSet(ref c, 0);
+            LuaSet b = CheckSet(ref c, 1);
+            if (a.Items.Count > b.Items.Count) return c.Return(false);
+            foreach (KeyValuePair<Value, byte> kv in a.Items)
+                if (!b.Items.ContainsKey(kv.Key)) return c.Return(false);
+            return c.Return(true);
+        });
+        L.RegisterInstance<LuaSet>(lib, "toList", static (ref CallContext c) =>
+        {
+            LuaSet s = CheckSet(ref c, 0);
+            var list = new LuaList(c.L, s.Items.Count);
+            foreach (KeyValuePair<Value, byte> kv in s.Items) list.Items.Add(kv.Key);
+            return c.Return(Value.FromUserdata(list));
+        });
+        L.RegisterInstance<LuaSet>(lib, "toTable", static (ref CallContext c) =>
+        {
+            LuaSet s = CheckSet(ref c, 0);
+            var t = new Table(s.Items.Count, 0);
+            int idx = 1;
+            foreach (KeyValuePair<Value, byte> kv in s.Items) t.SetInt(idx++, kv.Key);
+            return c.Return(Value.FromTable(t));
+        });
+        L.RegisterInstance<LuaSet>(lib, "freeze", static (ref CallContext c) =>
+        {
+            LuaSet s = CheckSet(ref c, 0);
+            s.Freeze(new HashSet<object>(ReferenceEqualityComparer.Instance));
+            return c.Return(c[0]);
+        });
+        L.RegisterInstance<LuaSet>(lib, "isFrozen", static (ref CallContext c) =>
+            c.Return(CheckSet(ref c, 0).Frozen));
+
+        Table mt = L.SetMeta;
+        mt.SetStr("__name", "Set");
+        L.Register(mt, "__len", static (ref CallContext c) => c.Return(Value.FromInt(CheckSet(ref c, 0).Items.Count)));
+        L.Register(mt, "__index", (ref CallContext c) =>
+        {
+            Value k = c[1];
+            return k.Kind == ValueKind.String ? c.Return(lib.GetStr(k.AsString)) : c.Return(Value.Nil);
+        });
+        L.Register(mt, "__eq", static (ref CallContext c) =>
+        {
+            if (c[0].O is not LuaSet a || c[1].O is not LuaSet b) return c.Return(false);
+            if (ReferenceEquals(a, b)) return c.Return(true);
+            if (a.Items.Count != b.Items.Count) return c.Return(false);
+            foreach (KeyValuePair<Value, byte> kv in a.Items)
+                if (!b.Items.ContainsKey(kv.Key)) return c.Return(false);
+            return c.Return(true);
+        });
+        L.Register(mt, "__bor", static (ref CallContext c) =>
+            c.Return(Value.FromUserdata(SetUnion(c.L, CheckSet(ref c, 0), CheckSet(ref c, 1)))));
+        L.Register(mt, "__band", static (ref CallContext c) =>
+            c.Return(Value.FromUserdata(SetIntersect(c.L, CheckSet(ref c, 0), CheckSet(ref c, 1)))));
+        L.Register(mt, "__sub", static (ref CallContext c) =>
+            c.Return(Value.FromUserdata(SetDiff(c.L, CheckSet(ref c, 0), CheckSet(ref c, 1)))));
+        L.Register(mt, "__pairs", static (ref CallContext c) =>
+        {
+            LuaSet s = CheckSet(ref c, 0);
+            int startVersion = s.Version;
+            var snap = new Value[s.Items.Count];
+            int idx = 0;
+            foreach (KeyValuePair<Value, byte> kv in s.Items) snap[idx++] = kv.Key;
+            int pos = 0;
+            Value iter = Value.FromFunction((ref CallContext ic) =>
+            {
+                if (s.Version != startVersion) throw new LuaException("Set was modified during iteration");
+                if (pos >= snap.Length) return ic.Return(Value.Nil);
+                int cur = pos++;
+                return ic.Return(Value.FromInt(cur + 1), snap[cur]);
+            }, "set_iter");
+            return c.Return(iter, c[0], Value.Nil);
+        });
+        L.Register(mt, "__tostring", static (ref CallContext c) =>
+        {
+            LuaSet s = CheckSet(ref c, 0);
+            var sb = new StringBuilder("#[");
+            int i = 0;
+            foreach (KeyValuePair<Value, byte> kv in s.Items)
+            {
+                if (i++ > 0) sb.Append(", ");
+                sb.Append(c.L.ToStringMeta(kv.Key));
+                if (sb.Length > 4096) { sb.Append(", ..."); break; }
+            }
+            sb.Append(']');
+            return c.Return(sb.ToString());
+        });
+
+        L.Globals.SetStr("Set", lib);
+        L.LoadedModules.SetStr("Set", lib);
+    }
+
+    private static LuaSet SetUnion(LuaState L, LuaSet a, LuaSet b)
+    {
+        var res = new OrderedDictionary<Value, byte>(a.Items.Count + b.Items.Count, LuaValueKeyComparer.Instance);
+        foreach (KeyValuePair<Value, byte> kv in a.Items) res[kv.Key] = 1;
+        foreach (KeyValuePair<Value, byte> kv in b.Items) res[kv.Key] = 1;
+        return new LuaSet(L, res);
+    }
+
+    private static LuaSet SetIntersect(LuaState L, LuaSet a, LuaSet b)
+    {
+        var res = new OrderedDictionary<Value, byte>(Math.Min(a.Items.Count, b.Items.Count), LuaValueKeyComparer.Instance);
+        foreach (KeyValuePair<Value, byte> kv in a.Items)
+            if (b.Items.ContainsKey(kv.Key)) res[kv.Key] = 1;
+        return new LuaSet(L, res);
+    }
+
+    private static LuaSet SetDiff(LuaState L, LuaSet a, LuaSet b)
+    {
+        var res = new OrderedDictionary<Value, byte>(a.Items.Count, LuaValueKeyComparer.Instance);
+        foreach (KeyValuePair<Value, byte> kv in a.Items)
+            if (!b.Items.ContainsKey(kv.Key)) res[kv.Key] = 1;
+        return new LuaSet(L, res);
     }
 
     // ------------------------------------------------------------------ parallel.map (chunked deterministic worker pool)
@@ -770,6 +1060,13 @@ public static class CollectionsLib
     {
         Value src = c[argIndex];
         if (src.O is LuaList list) return list.Items;
+        if (src.O is LuaSet set)
+        {
+            var arr = new Value[set.Items.Count];
+            int k = 0;
+            foreach (KeyValuePair<Value, byte> kv in set.Items) arr[k++] = kv.Key;
+            return arr;
+        }
         if (src.O is FloatArray fa)
         {
             var arr = new Value[fa.Data.Length];
@@ -952,6 +1249,20 @@ public static class CollectionsLib
             }, "cameo_iter");
             return c.Return(iter, Value.Nil, Value.Nil);
         }
+        if (src.O is LuaSet set)
+        {
+            int startVersion = set.Version;
+            var vals = new Value[set.Items.Count];
+            int k = 0;
+            foreach (KeyValuePair<Value, byte> kv in set.Items) vals[k++] = kv.Key;
+            int idx = 0;
+            Value iter = Value.FromFunction((ref CallContext ic) =>
+            {
+                if (set.Version != startVersion) throw new LuaException("Set was modified during iteration");
+                return idx < vals.Length ? ic.Return(vals[idx++]) : ic.Return(Value.Nil);
+            }, "cameo_iter");
+            return c.Return(iter, Value.Nil, Value.Nil);
+        }
         if (src.O is FloatArray fa)
         {
             int idx = 0;
@@ -996,7 +1307,7 @@ public static class CollectionsLib
         throw new LuaException($"cannot iterate over {LuaState.TypeNameOf(src)}");
     }
 
-    // __cameo_iter2(iterable): 2-variable `for k, v in iterable` — yields (i, v) for List/Array/FloatArray/Query, (k, v) for Dict/Table, or passes through a function.
+    // __cameo_iter2(iterable): 2-variable `for k, v in iterable` — yields (i, v) for List/Set/Array/FloatArray/Query, (k, v) for Dict/Table, or passes through a function.
     private static int Iter2(ref CallContext c)
     {
         Value src = c[0];
@@ -1028,6 +1339,22 @@ public static class CollectionsLib
                 if (idx >= snap.Length) return ic.Return(Value.Nil);
                 var kv = snap[idx++];
                 return ic.Return(kv.Key, kv.Value);
+            }, "cameo_iter");
+            return c.Return(iter, Value.Nil, Value.Nil);
+        }
+        if (src.O is LuaSet set)
+        {
+            int startVersion = set.Version;
+            var vals = new Value[set.Items.Count];
+            int k = 0;
+            foreach (KeyValuePair<Value, byte> kv in set.Items) vals[k++] = kv.Key;
+            int idx = 0;
+            Value iter = Value.FromFunction((ref CallContext ic) =>
+            {
+                if (set.Version != startVersion) throw new LuaException("Set was modified during iteration");
+                if (idx >= vals.Length) return ic.Return(Value.Nil);
+                int cur = idx++;
+                return ic.Return(Value.FromInt(cur + 1), vals[cur]);
             }, "cameo_iter");
             return c.Return(iter, Value.Nil, Value.Nil);
         }
@@ -1068,6 +1395,92 @@ public static class CollectionsLib
             return c.Return(iter, Value.Nil, Value.Nil);
         }
         throw new LuaException($"cannot iterate over {LuaState.TypeNameOf(src)}");
+    }
+
+    // __cameo_in(elem, container): Cameo `elem in container` membership check.
+    private static int ContainsOp(ref CallContext c)
+    {
+        Value elem = c[0];
+        Value container = c[1];
+        if (container.O is LuaSet set)
+        {
+            if (elem.IsNil || (elem.Kind == ValueKind.Float && double.IsNaN(elem.N))) return c.Return(false);
+            return c.Return(set.Items.ContainsKey(LuaDict.NormalizeKey(elem)));
+        }
+        if (container.O is LuaDict dict)
+        {
+            if (elem.IsNil || (elem.Kind == ValueKind.Float && double.IsNaN(elem.N))) return c.Return(false);
+            return c.Return(dict.Entries.ContainsKey(LuaDict.NormalizeKey(elem)));
+        }
+        if (container.O is LuaList list)
+        {
+            for (int i = 0; i < list.Items.Count; i++)
+                if (c.L.Equals(list.Items[i], elem)) return c.Return(true);
+            return c.Return(false);
+        }
+        if (container.IsString)
+        {
+            if (!elem.IsString) throw new LuaException($"'in' on string requires a string needle, got {LuaState.TypeNameOf(elem)}");
+            return c.Return(container.AsString.Contains(elem.AsString, StringComparison.Ordinal));
+        }
+        if (container.Kind == ValueKind.Table)
+        {
+            Table t = container.AsTable;
+            if (!elem.IsNil && !t.Get(elem).IsNil) return c.Return(true);
+            // For sequence tables, also check element membership if not found as key.
+            int n = t.Length;
+            for (int i = 1; i <= n; i++)
+                if (c.L.Equals(t.GetInt(i), elem)) return c.Return(true);
+            return c.Return(false);
+        }
+        throw new LuaException($"cannot test membership ('in') on {LuaState.TypeNameOf(container)}");
+    }
+
+    // __cameo_slice(obj, start, end): Cameo 1-based inclusive slice `obj[start:end]`.
+    private static int SliceOp(ref CallContext c)
+    {
+        Value obj = c[0];
+        if (obj.O is LuaList list)
+        {
+            int n = list.Items.Count;
+            long a = c.IsNoneOrNil(1) ? 1 : c.CheckInt(1);
+            long b = c.IsNoneOrNil(2) ? n : c.CheckInt(2);
+            if (a < 0) a = n + a + 1;
+            if (b < 0) b = n + b + 1;
+            int from = (int)Math.Clamp(a, 1, n + 1);
+            int to = (int)Math.Clamp(b, 0, n);
+            var res = new LuaList(c.L, Math.Max(0, to - from + 1));
+            for (int i = from; i <= to; i++) res.Items.Add(list.Items[i - 1]);
+            return c.Return(Value.FromUserdata(res));
+        }
+        if (obj.IsString)
+        {
+            string s = obj.AsString;
+            int n = s.Length;
+            long a = c.IsNoneOrNil(1) ? 1 : c.CheckInt(1);
+            long b = c.IsNoneOrNil(2) ? n : c.CheckInt(2);
+            if (a < 0) a = n + a + 1;
+            if (b < 0) b = n + b + 1;
+            int from = (int)Math.Clamp(a, 1, n + 1);
+            int to = (int)Math.Clamp(b, 0, n);
+            if (from > to) return c.Return("");
+            return c.Return(s.Substring(from - 1, to - from + 1));
+        }
+        if (obj.Kind == ValueKind.Table)
+        {
+            Table t = obj.AsTable;
+            int n = t.Length;
+            long a = c.IsNoneOrNil(1) ? 1 : c.CheckInt(1);
+            long b = c.IsNoneOrNil(2) ? n : c.CheckInt(2);
+            if (a < 0) a = n + a + 1;
+            if (b < 0) b = n + b + 1;
+            int from = (int)Math.Clamp(a, 1, n + 1);
+            int to = (int)Math.Clamp(b, 0, n);
+            var res = new Table(Math.Max(0, to - from + 1), 0);
+            for (int i = from; i <= to; i++) res.Append(t.GetInt(i));
+            return c.Return(Value.FromTable(res));
+        }
+        throw new LuaException($"cannot slice {LuaState.TypeNameOf(obj)}");
     }
 
     // Stable merge sort matching TableLib semantics.

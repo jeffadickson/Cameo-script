@@ -806,6 +806,7 @@ global record List<T>
 
    metamethod __len: function(List<T>): integer
    metamethod __eq: function(List<T>, List<T>): boolean
+   metamethod __add: function(List<T>, List<T>): List<T>
 end
 
 global record Dict<K, V>
@@ -833,13 +834,46 @@ global record Dict<K, V>
 
    metamethod __len: function(Dict<K, V>): integer
    metamethod __eq: function(Dict<K, V>, Dict<K, V>): boolean
+   metamethod __bor: function(Dict<K, V>, Dict<K, V>): Dict<K, V>
+end
+
+global record Set<T>
+   userdata
+
+   new: function<U>(? integer): Set<U>
+   of: function<U>(U...): Set<U>
+   from: function<U>({U} | List<U> | Set<U>): Set<U>
+
+   add: function(self, T...): Set<T>
+   delete: function(self, T): boolean
+   has: function(self, T): boolean
+   len: function(self): integer
+   isEmpty: function(self): boolean
+   clear: function(self)
+   clone: function(self): Set<T>
+   union: function(self, Set<T>): Set<T>
+   intersect: function(self, Set<T>): Set<T>
+   diff: function(self, Set<T>): Set<T>
+   isSubset: function(self, Set<T>): boolean
+   toList: function(self): List<T>
+   toTable: function(self): {T}
+   freeze: function(self): Set<T>
+   isFrozen: function(self): boolean
+
+   metamethod __len: function(Set<T>): integer
+   metamethod __eq: function(Set<T>, Set<T>): boolean
+   metamethod __bor: function(Set<T>, Set<T>): Set<T>
+   metamethod __band: function(Set<T>, Set<T>): Set<T>
+   metamethod __sub: function(Set<T>, Set<T>): Set<T>
 end
 
 global record parallel
-   map: function<T, U>(List<T> | {T}, function(T): U): List<U>
+   map: function<T, U>(List<T> | Set<T> | {T}, function(T): U): List<U>
 end
 
 global freeze: function<T>(T): T
 global isFrozen: function(any): boolean
 global __cameo_iter1: function(any): function(): any
 global __cameo_iter2: function(any): function(): any, any
+global __cameo_in: function(any, any): boolean
+global __cameo_slice: function(any, ? integer, ? integer): any

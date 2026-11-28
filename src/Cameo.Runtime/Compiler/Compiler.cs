@@ -232,6 +232,14 @@ public sealed class BytecodeCompiler
         foreach (Param prm in body.Params)
         {
             var sym = (LocalSym)prm.Symbol!;
+            if (prm.Default != null)
+            {
+                SetLine(prm.Default);
+                Emit(OpCode.Eq, 0, sym.Reg, ~KNil()); // if param ~= nil, skip default
+                int skipDef = EmitJump();
+                ExprTo(prm.Default, sym.Reg);
+                PatchJump(skipDef, Pc);
+            }
             if (sym.Captured) Emit(OpCode.NewBox, sym.Reg);
             fs.LocVars.Add((sym.Name, sym.Reg, 0, -1));
         }
@@ -750,7 +758,15 @@ public sealed class BytecodeCompiler
             case MethodCallExpr m: return FindUse(m.Object, syms) ?? m.Args.Select(a => FindUse(a, syms)).FirstOrDefault(x => x != null);
             case TableExpr t: return t.Items.Select(it => FindUse(it.Key, syms) ?? FindUse(it.Value, syms)).FirstOrDefault(x => x != null);
             case CameoListExpr l: return l.Items.Select(it => FindUse(it, syms)).FirstOrDefault(x => x != null);
-            case CameoListCompExpr c: return FindUse(c.Iterable, syms) ?? FindUse(c.Filter, syms) ?? FindUse(c.Body, syms);
+            case CameoListCompExpr c:
+                return c.Clauses.Select(cl => FindUse(cl.Iterable, syms) ?? FindUse(cl.Filter, syms)).FirstOrDefault(x => x != null) ?? FindUse(c.Body, syms);
+            case CameoSetExpr se: return se.Items.Select(it => FindUse(it, syms)).FirstOrDefault(x => x != null);
+            case CameoSetCompExpr sc:
+                return sc.Clauses.Select(cl => FindUse(cl.Iterable, syms) ?? FindUse(cl.Filter, syms)).FirstOrDefault(x => x != null) ?? FindUse(sc.Body, syms);
+            case CameoDictExpr d: return d.Entries.Select(kv => FindUse(kv.Key, syms) ?? FindUse(kv.Value, syms)).FirstOrDefault(x => x != null);
+            case CameoDictCompExpr dc:
+                return dc.Clauses.Select(cl => FindUse(cl.Iterable, syms) ?? FindUse(cl.Filter, syms)).FirstOrDefault(x => x != null) ?? FindUse(dc.Key, syms) ?? FindUse(dc.Value, syms);
+            case CameoSliceExpr sl: return FindUse(sl.Object, syms) ?? FindUse(sl.Start, syms) ?? FindUse(sl.End, syms);
             case CameoMatchExpr m:
                 return FindUse(m.Scrutinee, syms) ?? m.Arms.Select(a => FindUse(a.ExprBody, syms)).FirstOrDefault(x => x != null);
             case BinaryExpr b: return FindUse(b.Left, syms) ?? FindUse(b.Right, syms);
@@ -1153,6 +1169,21 @@ public sealed class BytecodeCompiler
             case CameoListCompExpr c:
                 CompileCameoListComp(c, dst);
                 break;
+            case CameoSetExpr s:
+                CompileCameoSet(s, dst);
+                break;
+            case CameoSetCompExpr sc:
+                CompileCameoSetComp(sc, dst);
+                break;
+            case CameoDictExpr d:
+                CompileCameoDict(d, dst);
+                break;
+            case CameoDictCompExpr dc:
+                CompileCameoDictComp(dc, dst);
+                break;
+            case CameoSliceExpr sl:
+                CompileCameoSlice(sl, dst);
+                break;
             case CameoMatchExpr m:
                 CompileCameoMatch(m, dst);
                 break;
@@ -1301,6 +1332,65 @@ public sealed class BytecodeCompiler
         if (resReg != dst) Emit(OpCode.Move, dst, resReg);
     }
 
+    private void CompileCompLoop(List<CompClause> clauses, int clauseIndex, Action emitBody)
+    {
+        if (clauseIndex >= clauses.Count)
+        {
+            emitBody();
+            return;
+        }
+        CompClause cl = clauses[clauseIndex];
+        int savedActive = _fs.ActiveTop;
+        int @base = _fs.FreeReg;
+        int arity = cl.IterCount > 0 ? cl.IterCount : (cl.Vars.Count == 1 ? 1 : 2);
+        int fnReg = Alloc(); // == @base
+        Emit(OpCode.GetGlobal, fnReg, KString(arity == 1 ? "__cameo_iter1" : "__cameo_iter2"));
+        if (IsMulti(cl.Iterable))
+        {
+            Multi(cl.Iterable, -1);
+            Emit(OpCode.Call, @base, 0, 4);
+        }
+        else
+        {
+            int argReg = Alloc(); // == @base + 1
+            ExprTo(cl.Iterable, argReg);
+            Emit(OpCode.Call, @base, 2, 4);
+        }
+        _fs.FreeReg = @base + 3;
+        int nvars = cl.Vars.Count;
+        Alloc(nvars);
+        Touch(@base + 3 + Math.Max(nvars, 3) + 2);
+        _fs.ActiveTop = _fs.FreeReg;
+
+        SetLine(cl);
+        int toCall = EmitJump();
+        int bodyStart = Pc;
+        EnterBlock(false);
+        for (int i = 0; i < nvars; i++)
+            DeclareLocal((LocalSym)cl.Vars[i].Symbol!, @base + 3 + i);
+
+        var skip = new List<int>();
+        if (cl.Filter != null)
+        {
+            SetLine(cl.Filter);
+            CondJump(cl.Filter, false, skip);
+        }
+
+        CompileCompLoop(clauses, clauseIndex + 1, emitBody);
+
+        PatchHere(skip);
+        LeaveBlock();
+        _fs.ActiveTop = @base + 3 + nvars;
+        PatchJump(toCall, Pc);
+        SetLine(cl);
+        Emit(OpCode.TForCall, @base, 0, nvars);
+        int loop = Emit(OpCode.TForLoop, @base);
+        PatchJump(loop, bodyStart);
+
+        _fs.ActiveTop = savedActive;
+        _fs.FreeReg = @base;
+    }
+
     private void CompileCameoListComp(CameoListCompExpr c, int dst)
     {
         int savedActive = _fs.ActiveTop;
@@ -1308,61 +1398,151 @@ public sealed class BytecodeCompiler
         Emit(OpCode.GetGlobal, resReg, KString("List"));
         Emit(OpCode.GetField, resReg, resReg, KString("new"));
         Emit(OpCode.Call, resReg, 1, 2);
+        _fs.ActiveTop = Math.Max(_fs.ActiveTop, resReg + 1);
 
-        int @base = _fs.FreeReg;
-        int arity = c.IterCount > 0 ? c.IterCount : (c.Vars.Count == 1 ? 1 : 2);
-        int fnReg = Alloc(); // == @base
-        Emit(OpCode.GetGlobal, fnReg, KString(arity == 1 ? "__cameo_iter1" : "__cameo_iter2"));
-        if (IsMulti(c.Iterable))
+        CompileCompLoop(c.Clauses, 0, () =>
         {
-            Multi(c.Iterable, -1);
-            Emit(OpCode.Call, @base, 0, 4);
-        }
-        else
-        {
-            int argReg = Alloc(); // == @base + 1
-            ExprTo(c.Iterable, argReg);
-            Emit(OpCode.Call, @base, 2, 4);
-        }
-        _fs.FreeReg = @base + 3;
-        int nvars = c.Vars.Count;
-        Alloc(nvars);
-        Touch(@base + 3 + Math.Max(nvars, 3) + 2);
-        _fs.ActiveTop = _fs.FreeReg;
-
-        SetLine(c);
-        int toCall = EmitJump();
-        int bodyStart = Pc;
-        EnterBlock(false);
-        for (int i = 0; i < nvars; i++)
-            DeclareLocal((LocalSym)c.Vars[i].Symbol!, @base + 3 + i);
-
-        var skip = new List<int>();
-        if (c.Filter != null)
-        {
-            SetLine(c.Filter);
-            CondJump(c.Filter, false, skip);
-        }
-
-        int callBase = _fs.FreeReg;
-        Alloc(3);
-        Emit(OpCode.Self, callBase, resReg, KString("push"));
-        ExprTo(c.Body, callBase + 2);
-        SetLine(c.Body);
-        Emit(OpCode.Call, callBase, 3, 1);
-        _fs.FreeReg = callBase;
-
-        PatchHere(skip);
-        LeaveBlock();
-        _fs.ActiveTop = @base + 3 + nvars;
-        PatchJump(toCall, Pc);
-        SetLine(c);
-        Emit(OpCode.TForCall, @base, 0, nvars);
-        int loop = Emit(OpCode.TForLoop, @base);
-        PatchJump(loop, bodyStart);
+            int callBase = _fs.FreeReg;
+            Alloc(3);
+            Emit(OpCode.Self, callBase, resReg, KString("push"));
+            ExprTo(c.Body, callBase + 2);
+            SetLine(c.Body);
+            Emit(OpCode.Call, callBase, 3, 1);
+            _fs.FreeReg = callBase;
+        });
 
         _fs.ActiveTop = savedActive;
         if (resReg != dst) Emit(OpCode.Move, dst, resReg);
+    }
+
+    private void CompileCameoSet(CameoSetExpr s, int dst)
+    {
+        if (s.Items.Count == 0)
+        {
+            int fnReg = Alloc();
+            Emit(OpCode.GetGlobal, fnReg, KString("Set"));
+            Emit(OpCode.GetField, fnReg, fnReg, KString("new"));
+            Emit(OpCode.Call, fnReg, 1, 2);
+            if (fnReg != dst) Emit(OpCode.Move, dst, fnReg);
+            return;
+        }
+        if (s.Items.Count <= 50)
+        {
+            int fnReg = Alloc();
+            Emit(OpCode.GetGlobal, fnReg, KString("Set"));
+            Emit(OpCode.GetField, fnReg, fnReg, KString("of"));
+            for (int i = 0; i < s.Items.Count; i++)
+                ExprTo(s.Items[i], Alloc());
+            SetLine(s);
+            Emit(OpCode.Call, fnReg, s.Items.Count + 1, 2);
+            if (fnReg != dst) Emit(OpCode.Move, dst, fnReg);
+            return;
+        }
+        int savedActive = _fs.ActiveTop;
+        int resReg = Alloc();
+        Emit(OpCode.GetGlobal, resReg, KString("Set"));
+        Emit(OpCode.GetField, resReg, resReg, KString("new"));
+        Emit(OpCode.Call, resReg, 1, 2);
+        _fs.ActiveTop = Math.Max(_fs.ActiveTop, resReg + 1);
+        foreach (Expr item in s.Items)
+        {
+            int callBase = _fs.FreeReg;
+            Alloc(3);
+            Emit(OpCode.Self, callBase, resReg, KString("add"));
+            ExprTo(item, callBase + 2);
+            Emit(OpCode.Call, callBase, 3, 1);
+            _fs.FreeReg = callBase;
+        }
+        _fs.ActiveTop = savedActive;
+        if (resReg != dst) Emit(OpCode.Move, dst, resReg);
+    }
+
+    private void CompileCameoSetComp(CameoSetCompExpr sc, int dst)
+    {
+        int savedActive = _fs.ActiveTop;
+        int resReg = Alloc();
+        Emit(OpCode.GetGlobal, resReg, KString("Set"));
+        Emit(OpCode.GetField, resReg, resReg, KString("new"));
+        Emit(OpCode.Call, resReg, 1, 2);
+        _fs.ActiveTop = Math.Max(_fs.ActiveTop, resReg + 1);
+
+        CompileCompLoop(sc.Clauses, 0, () =>
+        {
+            int callBase = _fs.FreeReg;
+            Alloc(3);
+            Emit(OpCode.Self, callBase, resReg, KString("add"));
+            ExprTo(sc.Body, callBase + 2);
+            SetLine(sc.Body);
+            Emit(OpCode.Call, callBase, 3, 1);
+            _fs.FreeReg = callBase;
+        });
+
+        _fs.ActiveTop = savedActive;
+        if (resReg != dst) Emit(OpCode.Move, dst, resReg);
+    }
+
+    private void CompileCameoDict(CameoDictExpr d, int dst)
+    {
+        int savedActive = _fs.ActiveTop;
+        int resReg = Alloc();
+        Emit(OpCode.GetGlobal, resReg, KString("Dict"));
+        Emit(OpCode.GetField, resReg, resReg, KString("new"));
+        Emit(OpCode.Call, resReg, 1, 2);
+        _fs.ActiveTop = Math.Max(_fs.ActiveTop, resReg + 1);
+        foreach (var (k, v) in d.Entries)
+        {
+            int callBase = _fs.FreeReg;
+            Alloc(4);
+            Emit(OpCode.Self, callBase, resReg, KString("set"));
+            ExprTo(k, callBase + 2);
+            ExprTo(v, callBase + 3);
+            SetLine(k);
+            Emit(OpCode.Call, callBase, 4, 1);
+            _fs.FreeReg = callBase;
+        }
+        _fs.ActiveTop = savedActive;
+        if (resReg != dst) Emit(OpCode.Move, dst, resReg);
+    }
+
+    private void CompileCameoDictComp(CameoDictCompExpr dc, int dst)
+    {
+        int savedActive = _fs.ActiveTop;
+        int resReg = Alloc();
+        Emit(OpCode.GetGlobal, resReg, KString("Dict"));
+        Emit(OpCode.GetField, resReg, resReg, KString("new"));
+        Emit(OpCode.Call, resReg, 1, 2);
+        _fs.ActiveTop = Math.Max(_fs.ActiveTop, resReg + 1);
+
+        CompileCompLoop(dc.Clauses, 0, () =>
+        {
+            int callBase = _fs.FreeReg;
+            Alloc(4);
+            Emit(OpCode.Self, callBase, resReg, KString("set"));
+            ExprTo(dc.Key, callBase + 2);
+            ExprTo(dc.Value, callBase + 3);
+            SetLine(dc.Key);
+            Emit(OpCode.Call, callBase, 4, 1);
+            _fs.FreeReg = callBase;
+        });
+
+        _fs.ActiveTop = savedActive;
+        if (resReg != dst) Emit(OpCode.Move, dst, resReg);
+    }
+
+    private void CompileCameoSlice(CameoSliceExpr sl, int dst)
+    {
+        int callBase = Alloc();
+        Alloc(3);
+        Emit(OpCode.GetGlobal, callBase, KString("__cameo_slice"));
+        ExprTo(sl.Object, callBase + 1);
+        if (sl.Start != null) ExprTo(sl.Start, callBase + 2);
+        else Emit(OpCode.LoadNil, callBase + 2, 0);
+        if (sl.End != null) ExprTo(sl.End, callBase + 3);
+        else Emit(OpCode.LoadNil, callBase + 3, 0);
+        SetLine(sl);
+        Emit(OpCode.Call, callBase, 4, 2);
+        if (callBase != dst) Emit(OpCode.Move, dst, callBase);
+        _fs.FreeReg = callBase;
     }
 
     private void CompileCameoMatch(CameoMatchExpr m, int dst)
@@ -1464,6 +1644,21 @@ public sealed class BytecodeCompiler
     {
         switch (b.Op)
         {
+            case BinaryOp.In:
+            case BinaryOp.NotIn:
+                {
+                    int callBase = Alloc();
+                    Alloc(2);
+                    Emit(OpCode.GetGlobal, callBase, KString("__cameo_in"));
+                    ExprTo(b.Left, callBase + 1);
+                    ExprTo(b.Right, callBase + 2);
+                    SetLine(b);
+                    Emit(OpCode.Call, callBase, 3, 2);
+                    if (b.Op == BinaryOp.NotIn) Emit(OpCode.Not, dst, callBase);
+                    else if (callBase != dst) Emit(OpCode.Move, dst, callBase);
+                    _fs.FreeReg = callBase;
+                    return;
+                }
             case BinaryOp.Coalesce:
                 {
                     ExprTo(b.Left, dst);

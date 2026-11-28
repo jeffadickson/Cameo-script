@@ -405,6 +405,7 @@ public static class JsonLib
                 case ValueKind.Table: WriteTable(v.AsTable, depth); break;
                 case ValueKind.Userdata when v.O is LuaList list: WriteList(list, depth); break;
                 case ValueKind.Userdata when v.O is LuaDict dict: WriteDict(dict, depth); break;
+                case ValueKind.Userdata when v.O is LuaSet set: WriteSet(set, depth); break;
                 default:
                     throw new JsonException(JsonErrorKind.Unsupported, $"cannot encode a {LuaState.TypeNameOf(v)} as JSON");
             }
@@ -429,6 +430,27 @@ public static class JsonLib
                 _sb.Append(']');
             }
             finally { _active.Remove(list); }
+        }
+
+        private void WriteSet(LuaSet set, int depth)
+        {
+            if (depth >= MaxDepth) throw new JsonException(JsonErrorKind.TooDeep, "value is nested too deeply");
+            RuntimeHelpers.EnsureSufficientExecutionStack();
+            if (!_active.Add(set)) throw new JsonException(JsonErrorKind.Cycle, "cannot encode a Set that contains itself");
+            try
+            {
+                _sb.Append('[');
+                int i = 0;
+                foreach (KeyValuePair<Value, byte> kv in set.Items)
+                {
+                    if (i++ > 0) _sb.Append(',');
+                    NewLine(depth + 1);
+                    Write(kv.Key, depth + 1);
+                }
+                if (set.Items.Count > 0) NewLine(depth);
+                _sb.Append(']');
+            }
+            finally { _active.Remove(set); }
         }
 
         private void WriteDict(LuaDict dict, int depth)

@@ -810,15 +810,12 @@ public sealed partial class Parser
         finally { _headerExpressionDepth = previous; }
     }
 
-    private Expr ParseCameoListExpr()
+    private List<CompClause> ParseCompClauses()
     {
-        Token open = ExpectOp("[");
-        if (AcceptOp("]"))
-            return At(new CameoListExpr(), open);
-        Expr first = ParseExpr();
-        if (IsKw("for"))
+        var clauses = new List<CompClause>();
+        while (IsKw("for"))
         {
-            _p++; // consume 'for'
+            Token forTok = _toks[_p++]; // consume 'for'
             var vars = new List<AttribName>();
             Token n1 = ExpectName();
             vars.Add(At(new AttribName { Name = n1.Text }, n1));
@@ -835,13 +832,30 @@ public sealed partial class Parser
                 _p++;
                 filter = ParseExpr();
             }
+            clauses.Add(At(new CompClause
+            {
+                Vars = vars,
+                Iterable = iterable,
+                Filter = filter,
+            }, forTok));
+        }
+        return clauses;
+    }
+
+    private Expr ParseCameoListExpr()
+    {
+        Token open = ExpectOp("[");
+        if (AcceptOp("]"))
+            return At(new CameoListExpr(), open);
+        Expr first = ParseExpr();
+        if (IsKw("for"))
+        {
+            List<CompClause> clauses = ParseCompClauses();
             ExpectClose("]", "[", open);
             return At(new CameoListCompExpr
             {
                 Body = first,
-                Vars = vars,
-                Iterable = iterable,
-                Filter = filter,
+                Clauses = clauses,
             }, open);
         }
         var list = At(new CameoListExpr(), open);
@@ -853,6 +867,78 @@ public sealed partial class Parser
         }
         ExpectClose("]", "[", open);
         return list;
+    }
+
+    private Expr ParseCameoSetExpr()
+    {
+        Token hash = ExpectOp("#");
+        Token open = ExpectOp("[");
+        if (AcceptOp("]"))
+            return At(new CameoSetExpr(), hash);
+        Expr first = ParseExpr();
+        if (IsKw("for"))
+        {
+            List<CompClause> clauses = ParseCompClauses();
+            ExpectClose("]", "[", open);
+            return At(new CameoSetCompExpr
+            {
+                Body = first,
+                Clauses = clauses,
+            }, hash);
+        }
+        var set = At(new CameoSetExpr(), hash);
+        set.Items.Add(first);
+        while (AcceptOp(","))
+        {
+            if (IsOp("]")) break;
+            set.Items.Add(ParseExpr());
+        }
+        ExpectClose("]", "[", open);
+        return set;
+    }
+
+    private bool _stopColon;
+
+    private Expr ParseCameoNoColonExpr()
+    {
+        bool prev = _stopColon;
+        _stopColon = true;
+        try { return ParseExpr(); }
+        finally { _stopColon = prev; }
+    }
+
+    private Expr ParseCameoDictExpr()
+    {
+        Token hash = ExpectOp("#");
+        Token open = ExpectOp("{");
+        if (AcceptOp("}"))
+            return At(new CameoDictExpr(), hash);
+        Expr firstKey = ParseCameoNoColonExpr();
+        ExpectOp(":");
+        Expr firstVal = ParseExpr();
+        if (IsKw("for"))
+        {
+            List<CompClause> clauses = ParseCompClauses();
+            ExpectClose("}", "{", open);
+            return At(new CameoDictCompExpr
+            {
+                Key = firstKey,
+                Value = firstVal,
+                Clauses = clauses,
+            }, hash);
+        }
+        var dict = At(new CameoDictExpr(), hash);
+        dict.Entries.Add((firstKey, firstVal));
+        while (AcceptOp(","))
+        {
+            if (IsOp("}")) break;
+            Expr k = ParseCameoNoColonExpr();
+            ExpectOp(":");
+            Expr v = ParseExpr();
+            dict.Entries.Add((k, v));
+        }
+        ExpectClose("}", "{", open);
+        return dict;
     }
 
     private bool _inChunkTopLevel;

@@ -82,6 +82,8 @@ public sealed class FuncType : TType
     public List<TypeVar>? TypeParams;
     public List<TType> Params = new();
     public List<bool> Optional = new();
+    /// <summary>Optional parameter names parallel to <see cref="Params"/> for named argument resolution.</summary>
+    public List<string?>? ParamNames;
     public TType? VarArg;
     public List<TType> Returns = new();
     public bool RetVarArg;

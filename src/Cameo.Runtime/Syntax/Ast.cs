@@ -231,6 +231,8 @@ public sealed class CallExpr : Expr
     public CameoDotDispatch DotDispatch;
     public Expr Callee = null!;
     public List<Expr> Args = new();
+    /// <summary>Optional parallel parameter names for Cameo named arguments (<c>f(a = 1, b = 2)</c>); null if all positional.</summary>
+    public List<string?>? ArgNames;
 }
 
 /// <summary><c>obj:name(args)</c></summary>
@@ -239,6 +241,8 @@ public sealed class MethodCallExpr : Expr
     public Expr Object = null!;
     public string Name = "";
     public List<Expr> Args = new();
+    /// <summary>Optional parallel parameter names for Cameo named arguments.</summary>
+    public List<string?>? ArgNames;
 }
 
 public sealed class FunctionExpr : Expr
@@ -275,15 +279,56 @@ public sealed class CameoListExpr : Expr
     public List<Expr> Items = new();
 }
 
-/// <summary>Cameo list comprehension: <c>[body for v1[, v2] in iterable [if filter]]</c>.</summary>
-public sealed class CameoListCompExpr : Expr
+/// <summary>Single <c>for v1[, v2] in iterable [if filter]</c> clause inside a Cameo comprehension.</summary>
+public sealed class CompClause : Node
 {
-    public Expr Body = null!;
     public List<AttribName> Vars = new();
     public Expr Iterable = null!;
     public Expr? Filter;
     /// <summary>Set by the type checker: 1 for <c>__cameo_iter1</c>, 2 for <c>__cameo_iter2</c>, 0 if unchecked.</summary>
     public int IterCount;
+}
+
+/// <summary>Cameo list comprehension: <c>[body for v1[, v2] in iterable [if filter] ...]</c>.</summary>
+public sealed class CameoListCompExpr : Expr
+{
+    public Expr Body = null!;
+    public List<CompClause> Clauses = new();
+}
+
+/// <summary>Cameo set literal: <c>#[e1, e2, ...]</c> (creates a C#-backed <c>Set&lt;T&gt;</c>).</summary>
+public sealed class CameoSetExpr : Expr
+{
+    public List<Expr> Items = new();
+}
+
+/// <summary>Cameo set comprehension: <c>#[body for v1[, v2] in iterable [if filter] ...]</c>.</summary>
+public sealed class CameoSetCompExpr : Expr
+{
+    public Expr Body = null!;
+    public List<CompClause> Clauses = new();
+}
+
+/// <summary>Cameo dict literal: <c>#{ k1: v1, k2: v2, ... }</c> (creates a C#-backed <c>Dict&lt;K, V&gt;</c>).</summary>
+public sealed class CameoDictExpr : Expr
+{
+    public List<(Expr Key, Expr Value)> Entries = new();
+}
+
+/// <summary>Cameo dict comprehension: <c>#{ k: v for v1[, v2] in iterable [if filter] ... }</c>.</summary>
+public sealed class CameoDictCompExpr : Expr
+{
+    public Expr Key = null!;
+    public Expr Value = null!;
+    public List<CompClause> Clauses = new();
+}
+
+/// <summary>Cameo 1-based inclusive slice expression: <c>obj[start:end]</c>.</summary>
+public sealed class CameoSliceExpr : Expr
+{
+    public Expr Object = null!;
+    public Expr? Start;
+    public Expr? End;
 }
 
 /// <summary>Single pattern inside a Cameo <c>match</c> arm (<c>_</c>, literal, or <c>is Type[(binding)]</c>).</summary>
@@ -317,7 +362,7 @@ public sealed class CameoMatchExpr : Expr
 public enum BinaryOp
 {
     Add, Sub, Mul, Div, IDiv, Mod, Pow, Concat,
-    Eq, Ne, Lt, Le, Gt, Ge,
+    Eq, Ne, Lt, Le, Gt, Ge, In, NotIn,
     And, Or, Coalesce,
     BAnd, BOr, BXor, Shl, Shr,
 }
@@ -365,6 +410,8 @@ public sealed class Param : Node
     public string Name = "";
     public TypeNode? Type;
     public bool Optional;
+    /// <summary>Optional default value expression (<c>fn f(x: integer = 10)</c>), evaluated when caller omits or passes nil.</summary>
+    public Expr? Default;
     /// <summary>The implicit <c>self</c> of <c>function R:method()</c>.</summary>
     public bool IsImplicitSelf;
     public object? Symbol;

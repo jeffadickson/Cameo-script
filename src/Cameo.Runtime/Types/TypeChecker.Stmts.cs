@@ -714,6 +714,11 @@ public sealed partial class TypeChecker
             varTypes = varCount <= 1 ? [di.Args[0]] : [di.Args[0], di.Args[1]];
             return true;
         }
+        if (w is InstType si && ReferenceEquals(si.Def, _setDefinition) && si.Args.Count == 1)
+        {
+            varTypes = varCount <= 1 ? [si.Args[0]] : [PrimType.Integer, si.Args[0]];
+            return true;
+        }
         if (w is InstType qi && ReferenceEquals(qi.Def, _queryDefinition) && qi.Args.Count == 1)
         {
             varTypes = varCount <= 1 ? [qi.Args[0]] : [PrimType.Integer, qi.Args[0]];
@@ -985,6 +990,7 @@ public sealed partial class TypeChecker
         fs.FuncBoundary = true;
         var sig = new FuncType();
         sig.TypeParams = DeclareTypeParams(fb.TypeParams, fs);
+        sig.ParamNames = new List<string?>(fb.Params.Count);
         int ei = 0; // index into the expected parameter list
         if (expected != null && selfType != null && fb.Params.Count > 0 && fb.Params[0].IsImplicitSelf) ei = 0;
         for (int i = 0; i < fb.Params.Count; i++)
@@ -1004,17 +1010,29 @@ public sealed partial class TypeChecker
             else pt = PrimType.Unknown;
             if (i == 0 && p.Name == "self") sig.SelfNamed = true;
             ei++;
+
+            if (p.Default != null)
+            {
+                Scope saved = _scope;
+                _scope = fs;
+                TType defT;
+                try { defT = CheckExpr(p.Default, IsUnknown(pt) ? null : pt); }
+                finally { _scope = saved; }
+                if (IsUnknown(pt))
+                    pt = Widen(defT);
+                else
+                    AssignCheck(p.Default, defT, pt, $"default value for parameter '{p.Name}'");
+            }
+
             if (fb.IsExpressionFunction && (IsUnknown(pt) || IsAny(pt)))
                 Err(p, $"CAMEO001: expression parameter needs a concrete annotation or a known callback context; for '{p.Name}', replace {p.Name} with {p.Name}: <concrete type> (placeholder: supply the actual type), or pass the expression directly to a callback with known parameter types; use function ... end for unchecked parameters");
             sig.Params.Add(pt);
             sig.Optional.Add(p.Optional);
+            sig.ParamNames.Add(p.Name);
             p.NumericHint = Widen(pt) == PrimType.Integer ? Vm.ValueKind.Integer
                 : Widen(pt) == PrimType.Number ? Vm.ValueKind.Float : null;
-        }
-        for (int i = 0; i < fb.Params.Count; i++)
-        {
-            var pv = new VarInfo { Name = fb.Params[i].Name, Type = sig.Params[i], LooseUnion = fb.Params[i].Type == null && sig.Params[i] is UnionType };
-            if (!fb.Params[i].IsImplicitSelf) Track(fs, pv, fb.Params[i], "argument");
+            var pv = new VarInfo { Name = p.Name, Type = pt, LooseUnion = p.Type == null && pt is UnionType };
+            if (!p.IsImplicitSelf) Track(fs, pv, p, "argument");
             fs.Declare(pv);
         }
         if (ArityOff(fb.Line)) sig.LaxArity = true;

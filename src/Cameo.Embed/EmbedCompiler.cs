@@ -46,7 +46,7 @@ public static class EmbedCompiler
 
     private static readonly HashSet<string> DisallowedEmbedGlobals = new(StringComparer.Ordinal)
     {
-        "Dict", "List", "units", "SharpUnits", "safenum", "FloatArray",
+        "Dict", "List", "Set", "units", "SharpUnits", "safenum", "FloatArray",
         "io", "os", "fs", "aio", "db", "print", "require", "Future",
         "sandbox", "jit", "parallel", "json", "csv", "xml", "regex",
         "crypto", "utf16", "cli", "debug", "dofile", "loadfile", "load",
@@ -1032,8 +1032,42 @@ public static class EmbedCompiler
                         "List comprehensions allocate dynamic heap lists and are excluded from Cameo.Embed; use numeric 'for' loops",
                         fileName, lce.Line, lce.Col));
                     CheckExpr(lce.Body);
-                    CheckExpr(lce.Iterable);
-                    CheckExpr(lce.Filter);
+                    foreach (CompClause cl in lce.Clauses) { CheckExpr(cl.Iterable); CheckExpr(cl.Filter); }
+                    break;
+                case CameoSetExpr se:
+                    diags.Add(new("CAMEOEMB001",
+                        "Dynamic Set literal '#[...]' is excluded from Cameo.Embed",
+                        fileName, se.Line, se.Col));
+                    foreach (Expr item in se.Items) CheckExpr(item);
+                    break;
+                case CameoSetCompExpr sce:
+                    diags.Add(new("CAMEOEMB001",
+                        "Set comprehensions allocate dynamic heap sets and are excluded from Cameo.Embed",
+                        fileName, sce.Line, sce.Col));
+                    CheckExpr(sce.Body);
+                    foreach (CompClause cl in sce.Clauses) { CheckExpr(cl.Iterable); CheckExpr(cl.Filter); }
+                    break;
+                case CameoDictExpr de:
+                    diags.Add(new("CAMEOEMB001",
+                        "Dynamic Dict literal '#{...}' is excluded from Cameo.Embed; use fixed braced records",
+                        fileName, de.Line, de.Col));
+                    foreach (var (k, v) in de.Entries) { CheckExpr(k); CheckExpr(v); }
+                    break;
+                case CameoDictCompExpr dce:
+                    diags.Add(new("CAMEOEMB001",
+                        "Dict comprehensions allocate dynamic heap dictionaries and are excluded from Cameo.Embed",
+                        fileName, dce.Line, dce.Col));
+                    CheckExpr(dce.Key);
+                    CheckExpr(dce.Value);
+                    foreach (CompClause cl in dce.Clauses) { CheckExpr(cl.Iterable); CheckExpr(cl.Filter); }
+                    break;
+                case CameoSliceExpr sle:
+                    diags.Add(new("CAMEOEMB001",
+                        "Dynamic slice expression 'x[a:b]' allocates on the heap and is excluded from Cameo.Embed",
+                        fileName, sle.Line, sle.Col));
+                    CheckExpr(sle.Object);
+                    CheckExpr(sle.Start);
+                    CheckExpr(sle.End);
                     break;
                 case TableExpr te:
                     foreach (TableItem item in te.Items)

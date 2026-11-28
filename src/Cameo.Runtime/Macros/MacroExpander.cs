@@ -279,9 +279,41 @@ internal sealed class MacroExpander
                 MapList(l.Items, expr);
                 break;
             case CameoListCompExpr c:
-                c.Iterable = expr(c.Iterable);
-                if (c.Filter != null) c.Filter = expr(c.Filter);
+                foreach (CompClause cl in c.Clauses)
+                {
+                    cl.Iterable = expr(cl.Iterable);
+                    if (cl.Filter != null) cl.Filter = expr(cl.Filter);
+                }
                 c.Body = expr(c.Body);
+                break;
+            case CameoSetExpr s:
+                MapList(s.Items, expr);
+                break;
+            case CameoSetCompExpr sc:
+                foreach (CompClause cl in sc.Clauses)
+                {
+                    cl.Iterable = expr(cl.Iterable);
+                    if (cl.Filter != null) cl.Filter = expr(cl.Filter);
+                }
+                sc.Body = expr(sc.Body);
+                break;
+            case CameoDictExpr d:
+                for (int i = 0; i < d.Entries.Count; i++)
+                    d.Entries[i] = (expr(d.Entries[i].Key), expr(d.Entries[i].Value));
+                break;
+            case CameoDictCompExpr dc:
+                foreach (CompClause cl in dc.Clauses)
+                {
+                    cl.Iterable = expr(cl.Iterable);
+                    if (cl.Filter != null) cl.Filter = expr(cl.Filter);
+                }
+                dc.Key = expr(dc.Key);
+                dc.Value = expr(dc.Value);
+                break;
+            case CameoSliceExpr sl:
+                sl.Object = expr(sl.Object);
+                if (sl.Start != null) sl.Start = expr(sl.Start);
+                if (sl.End != null) sl.End = expr(sl.End);
                 break;
             case CameoMatchExpr m:
                 m.Scrutinee = expr(m.Scrutinee);

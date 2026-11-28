@@ -30,9 +30,40 @@ internal static class AstWalk
                 foreach (Expr item in l.Items) yield return item;
                 break;
             case CameoListCompExpr c:
-                yield return c.Iterable;
-                if (c.Filter != null) yield return c.Filter;
+                foreach (CompClause cl in c.Clauses)
+                {
+                    yield return cl.Iterable;
+                    if (cl.Filter != null) yield return cl.Filter;
+                }
                 yield return c.Body;
+                break;
+            case CameoSetExpr s:
+                foreach (Expr item in s.Items) yield return item;
+                break;
+            case CameoSetCompExpr sc:
+                foreach (CompClause cl in sc.Clauses)
+                {
+                    yield return cl.Iterable;
+                    if (cl.Filter != null) yield return cl.Filter;
+                }
+                yield return sc.Body;
+                break;
+            case CameoDictExpr d:
+                foreach (var (k, v) in d.Entries) { yield return k; yield return v; }
+                break;
+            case CameoDictCompExpr dc:
+                foreach (CompClause cl in dc.Clauses)
+                {
+                    yield return cl.Iterable;
+                    if (cl.Filter != null) yield return cl.Filter;
+                }
+                yield return dc.Key;
+                yield return dc.Value;
+                break;
+            case CameoSliceExpr sl:
+                yield return sl.Object;
+                if (sl.Start != null) yield return sl.Start;
+                if (sl.End != null) yield return sl.End;
                 break;
             case CameoMatchExpr m:
                 yield return m.Scrutinee;

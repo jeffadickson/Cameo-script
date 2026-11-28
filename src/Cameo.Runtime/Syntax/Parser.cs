@@ -834,6 +834,11 @@ public sealed partial class Parser
                 var prm = At(new Param { Name = n.Text }, n);
                 if (AcceptOp("?")) prm.Optional = true;
                 if (AcceptOp(":")) prm.Type = ParseType();
+                if (_allowExpressionFunctions && AcceptOp("="))
+                {
+                    prm.Default = ParseExpr();
+                    prm.Optional = true;
+                }
                 fb.Params.Add(prm);
             } while (AcceptOp(","));
         }
@@ -918,6 +923,7 @@ public sealed partial class Parser
             {
                 if (t.Text == "and") throw Error("use '&&' instead of 'and' in Cameo", t);
                 if (t.Text == "or") throw Error("use '||' instead of 'or' in Cameo", t);
+                if (t.Text == "in") { op = BinaryOp.In; left = right = CameoComparePriority; return true; }
                 return false;
             }
             if (t.Kind != TokenKind.Op) return false;
@@ -1031,7 +1037,7 @@ public sealed partial class Parser
         {
             if (_allowExpressionFunctions && t.Text == "!") uop = UnaryOp.Not;
             else if (t.Text == "-") uop = UnaryOp.Neg;
-            else if (t.Text == "#") uop = UnaryOp.Len;
+            else if (t.Text == "#" && !(_allowExpressionFunctions && t.End == PeekTok().Pos && (TokIsOp(PeekTok(), "{") || TokIsOp(PeekTok(), "[")))) uop = UnaryOp.Len;
             else if (t.Text == "~") uop = UnaryOp.BNot;
         }
         if (uop != null)
@@ -1074,6 +1080,15 @@ public sealed partial class Parser
                 uop = null;
                 continue;
             }
+            if (_allowExpressionFunctions && CameoComparePriority > limit && ot.Kind == TokenKind.Op
+                && ot.Text == "!" && PeekTok().Kind == TokenKind.Keyword && PeekTok().Text == "in")
+            {
+                _p += 2;
+                Expr right = ParseSubExpr(CameoComparePriority);
+                left = At(new BinaryExpr { Op = BinaryOp.NotIn, Left = left, Right = right }, ot);
+                uop = null;
+                continue;
+            }
             if (!BinaryInfo(ot, out BinaryOp op, out int lp, out int rp) || lp <= limit) break;
             _p++;
             bool prevHoist = _allowTryHoist;
@@ -1100,12 +1115,12 @@ public sealed partial class Parser
             case TokenKind.String:
                 _p++;
                 e = At(new StringExpr { Value = t.Text }, t);
-                if (_allowExpressionFunctions && (IsOp(".") || IsOp(":") || IsOp("?."))) e = ParseSuffixedRest(e);
+                if (_allowExpressionFunctions && (IsOp(".") || (!_stopColon && IsOp(":")) || IsOp("?.") || IsOp("["))) e = ParseSuffixedRest(e);
                 break;
             case TokenKind.Interp:
                 _p++;
                 e = ParseInterpolated(t);
-                if (_allowExpressionFunctions && (IsOp(".") || IsOp(":") || IsOp("?."))) e = ParseSuffixedRest(e);
+                if (_allowExpressionFunctions && (IsOp(".") || (!_stopColon && IsOp(":")) || IsOp("?.") || IsOp("["))) e = ParseSuffixedRest(e);
                 break;
             case TokenKind.Keyword when t.Text == "nil":
                 _p++;
@@ -1196,6 +1211,11 @@ public sealed partial class Parser
         }
         if (_allowExpressionFunctions && IsOp("["))
             return ParseCameoListExpr();
+        if (_allowExpressionFunctions && IsOp("#") && t.End == PeekTok().Pos)
+        {
+            if (TokIsOp(PeekTok(), "{")) return ParseCameoDictExpr();
+            if (TokIsOp(PeekTok(), "[")) return ParseCameoSetExpr();
+        }
         if (AtCameoMatch())
             return ParseCameoMatch(isStatement: false);
         if (t.Kind == TokenKind.Name)
@@ -1207,7 +1227,11 @@ public sealed partial class Parser
         if (IsOp("("))
         {
             _p++;
-            Expr inner = ParseExpr();
+            bool prevStop = _stopColon;
+            _stopColon = false;
+            Expr inner;
+            try { inner = ParseExpr(); }
+            finally { _stopColon = prevStop; }
             ExpectClose(")", "(", t);
             return At(new ParenExpr { Inner = inner }, t);
         }
@@ -1254,7 +1278,11 @@ public sealed partial class Parser
                         if (IsOp("["))
                         {
                             Token open = _toks[_p++];
-                            Expr key = ParseExpr();
+                            bool prevStop = _stopColon;
+                            _stopColon = false;
+                            Expr key;
+                            try { key = ParseExpr(); }
+                            finally { _stopColon = prevStop; }
                             ExpectClose("]", "[", open);
                             e = At(new IndexExpr { Object = e, Key = key, IsOptional = true }, t);
                             continue;
@@ -1262,7 +1290,10 @@ public sealed partial class Parser
                         if (IsOp("("))
                         {
                             var optCall = At(new CallExpr { Callee = e, IsOptional = true }, t);
-                            optCall.Args = ParseArgs();
+                            bool prevStop = _stopColon;
+                            _stopColon = false;
+                            try { optCall.Args = ParseArgs(out optCall.ArgNames); }
+                            finally { _stopColon = prevStop; }
                             e = optCall;
                             continue;
                         }
@@ -1275,17 +1306,39 @@ public sealed partial class Parser
                 case "[":
                     {
                         _p++;
-                        Expr key = ParseExpr();
+                        if (_allowExpressionFunctions && AcceptOp(":"))
+                        {
+                            bool prevStop = _stopColon;
+                            _stopColon = false;
+                            Expr? end;
+                            try { end = IsOp("]") ? null : ParseExpr(); }
+                            finally { _stopColon = prevStop; }
+                            ExpectClose("]", "[", t);
+                            e = At(new CameoSliceExpr { Object = e, Start = null, End = end }, t);
+                            continue;
+                        }
+                        Expr key = _allowExpressionFunctions ? ParseCameoNoColonExpr() : ParseExpr();
+                        if (_allowExpressionFunctions && AcceptOp(":"))
+                        {
+                            bool prevStop = _stopColon;
+                            _stopColon = false;
+                            Expr? end;
+                            try { end = IsOp("]") ? null : ParseExpr(); }
+                            finally { _stopColon = prevStop; }
+                            ExpectClose("]", "[", t);
+                            e = At(new CameoSliceExpr { Object = e, Start = key, End = end }, t);
+                            continue;
+                        }
                         ExpectClose("]", "[", t);
                         e = At(new IndexExpr { Object = e, Key = key }, t);
                         continue;
                     }
-                case ":":
+                case ":" when !_stopColon:
                     {
                         _p++;
                         Token n = ExpectName();
                         var mc = At(new MethodCallExpr { Object = e, Name = n.Text }, n);
-                        mc.Args = ParseArgs();
+                        mc.Args = ParseArgs(out mc.ArgNames);
                         e = mc;
                         continue;
                     }
@@ -1300,10 +1353,15 @@ public sealed partial class Parser
                             CameoDotCall = _allowExpressionFunctions && e is IndexExpr { IsDot: true },
                             IsOptional = e is IndexExpr { IsOptional: true },
                         }, t);
-                        call.Args = call.CameoDotCall && e is IndexExpr { Key: StringExpr { Value: "await" } }
-                            && PeekTok().Text == "timeout" && TokIsName(PeekTok()) && TokIsOp(PeekTok(2), ":")
-                            ? ParseCameoAwaitArgs()
-                            : ParseArgs();
+                        if (call.CameoDotCall && e is IndexExpr { Key: StringExpr { Value: "await" } }
+                            && PeekTok().Text == "timeout" && TokIsName(PeekTok()) && TokIsOp(PeekTok(2), ":"))
+                        {
+                            call.Args = ParseCameoAwaitArgs();
+                        }
+                        else
+                        {
+                            call.Args = ParseArgs(out call.ArgNames);
+                        }
                         e = call;
                         continue;
                     }
@@ -1343,8 +1401,11 @@ public sealed partial class Parser
         return args;
     }
 
-    private List<Expr> ParseArgs()
+    private List<Expr> ParseArgs() => ParseArgs(out _);
+
+    private List<Expr> ParseArgs(out List<string?>? argNames)
     {
+        argNames = null;
         Token t = Cur;
         if (t.Kind == TokenKind.String)
         {
@@ -1354,7 +1415,32 @@ public sealed partial class Parser
         if (IsOp("{") && !AtControlHeaderTop()) return new List<Expr> { ParseTable() };
         ExpectOp("(");
         var args = new List<Expr>();
-        if (!IsOp(")")) args = ParseExprList();
+        if (!IsOp(")"))
+        {
+            bool seenNamed = false;
+            do
+            {
+                if (_allowExpressionFunctions && Cur.Kind == TokenKind.Name && TokIsOp(PeekTok(), "="))
+                {
+                    if (argNames == null)
+                    {
+                        argNames = new List<string?>(args.Count + 2);
+                        for (int i = 0; i < args.Count; i++) argNames.Add(null);
+                    }
+                    Token nameTok = _toks[_p++];
+                    _p++; // '='
+                    argNames.Add(nameTok.Text);
+                    args.Add(ParseExpr());
+                    seenNamed = true;
+                }
+                else
+                {
+                    if (seenNamed)
+                        throw Error("positional argument cannot follow a named argument");
+                    args.Add(ParseExpr());
+                }
+            } while (AcceptOp(","));
+        }
         ExpectClose(")", "(", t);
         return args;
     }
