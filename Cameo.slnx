@@ -9,6 +9,9 @@
     <Project Path="src/Cameo.Hdf5/Cameo.Hdf5.csproj" />
     <Project Path="src/Cameo.Units/Cameo.Units.csproj" />
     <Project Path="src/Cameo.SafeNumerics/Cameo.SafeNumerics.csproj" />
+    <Project Path="src/Cameo.Netlist/Cameo.Netlist.csproj" />
+    <Project Path="src/Cameo.Cosim/Cameo.Cosim.csproj" />
+    <Project Path="src/Cameo.Netlist.Scripting/Cameo.Netlist.Scripting.csproj" />
   </Folder>
   <Folder Name="/examples/">
     <Project Path="examples/host/CameoHost.csproj" />

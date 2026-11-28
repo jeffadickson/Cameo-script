@@ -31,6 +31,9 @@
 | `src/Cameo.Hdf5` | HDF5 scientific data I/O |
 | `src/Cameo.Units` | Physical units bridge (`external/SharpUnits`) |
 | `src/Cameo.SafeNumerics` | Safe integers, `Fixed64`, `Decimal64`/`128` bridge (`external/SharpSafeNumerics`) |
+| `src/Cameo.Netlist` | Zero-dependency hierarchical `.spicenet` (`spice.netlist.v3`) IR, dual SHA-256 provenance, polyglot `.spice.svg`, `velosim.netlist.v1`/`rtl.v1`, Circuit JSON & PCB DRC |
+| `src/Cameo.Cosim` | Target-agnostic co-simulation contracts (`ICosimModel`, `CosimHub`, checkpoint/rollback, TCP/NDJSON listeners, DRAM/SPI/I2C/AXI4 behavioral mocks) |
+| `src/Cameo.Netlist.Scripting` | Hermetic Cameo 1.0 + ISO 80000 `SharpUnits` netlist scripting frontend (`net.*`) and `CameoScriptMockModel` |
 | `embed/cameo_embed` | Standalone freestanding C++20 `StaticVm` + NexRT adapter (`cameo_embed_vm.hpp`, `cameo_embed_nexrt.hpp`) |
 | `examples/` | 24 runnable Cameo 1.0 programs (all `fmt --check` verified) + managed `CameoHost` sample |
 | `editors/vscode/` | VS Code syntax highlighting (`source.cameo`), save-time diagnostics, and built-in `cameo lsp` integration |

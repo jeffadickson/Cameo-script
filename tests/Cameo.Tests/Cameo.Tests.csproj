@@ -24,5 +24,8 @@
     <ProjectReference Include="../../src/Cameo.Jit/Cameo.Jit.csproj" />
     <ProjectReference Include="../../src/Cameo.Units/Cameo.Units.csproj" />
     <ProjectReference Include="../../src/Cameo.SafeNumerics/Cameo.SafeNumerics.csproj" />
+    <ProjectReference Include="../../src/Cameo.Netlist/Cameo.Netlist.csproj" />
+    <ProjectReference Include="../../src/Cameo.Cosim/Cameo.Cosim.csproj" />
+    <ProjectReference Include="../../src/Cameo.Netlist.Scripting/Cameo.Netlist.Scripting.csproj" />
   </ItemGroup>
 </Project>
