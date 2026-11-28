@@ -1,8 +1,8 @@
 {
   "name": "cameo-lang",
   "displayName": "Cameo",
-  "description": "Cameo syntax highlighting and save-time static diagnostics.",
-  "version": "0.1.0",
+  "description": "Cameo 1.0 syntax highlighting, static diagnostics, and Language Server (cameo lsp).",
+  "version": "1.0.0",
   "publisher": "jeffadickson",
   "license": "MIT",
   "engines": { "vscode": "^1.80.0" },
@@ -20,7 +20,8 @@
       "title": "Cameo",
       "properties": {
         "cameo.path": { "type": "string", "default": "cameo", "scope": "machine", "description": "Path to the cameo executable." },
-        "cameo.checkOnSave": { "type": "boolean", "default": true, "description": "Type-check Cameo files when they are opened or saved." }
+        "cameo.checkOnSave": { "type": "boolean", "default": true, "description": "Type-check Cameo files when they are opened or saved." },
+        "cameo.enableLsp": { "type": "boolean", "default": true, "description": "Enable the built-in cameo lsp server for hover, definition, completion, signature help, and formatting." }
       }
     }
   }

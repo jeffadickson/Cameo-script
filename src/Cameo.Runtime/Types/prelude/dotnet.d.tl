@@ -530,7 +530,8 @@ end
 global record Query<T>
    userdata
 
-   from: function<U>({U} | List<U> | Query<U>): Query<U>
+   from: function<U>({U} | List<U>): Query<U>
+   from: function<U>(Query<U>): Query<U>
    range: function(integer, integer, ? integer): Query<integer>
 
    where: function(self, function(T): boolean): Query<T>
@@ -543,7 +544,8 @@ global record Query<T>
    take: function(self, integer): Query<T>
    skip: function(self, integer): Query<T>
    reverse: function(self): Query<T>
-   concat: function(self, {T} | List<T> | Query<T>): Query<T>
+   concat: function(self, {T} | List<T>): Query<T>
+   concat: function(self, Query<T>): Query<T>
 
    toList: function(self): {T}
    toCameoList: function(self): List<T>
@@ -869,7 +871,8 @@ global record Set<T>
 
    new: function<U>(? integer): Set<U>
    of: function<U>(U...): Set<U>
-   from: function<U>({U} | List<U> | Set<U>): Set<U>
+   from: function<U>({U} | List<U>): Set<U>
+   from: function<U>(Set<U>): Set<U>
 
    add: function(self, T...): Set<T>
    delete: function(self, T): boolean
@@ -895,7 +898,8 @@ global record Set<T>
 end
 
 global record parallel
-   map: function<T, U>(List<T> | Set<T> | {T}, function(T): U): List<U>
+   map: function<T, U>(List<T> | {T}, function(T): U): List<U>
+   map: function<T, U>(Set<T>, function(T): U): List<U>
 end
 
 global freeze: function<T>(T): T

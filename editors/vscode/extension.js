@@ -84,11 +84,116 @@ function registerCameoDiagnostics(context, vscode, run = execFile) {
   vscode.workspace.textDocuments.forEach(check);
 }
 
+/** Lightweight zero-dependency JSON-RPC 2.0 client over stdio for `cameo lsp`. */
+function registerCameoLsp(context, vscode, spawnFn = require('child_process').spawn) {
+  const config = vscode.workspace.getConfiguration('cameo');
+  if (!vscode.workspace.isTrusted || config.get('enableLsp') === false) return null;
+  const executable = config.get('path') || 'cameo';
+  const child = spawnFn(executable, ['lsp'], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  let nextId = 1;
+  const pending = new Map();
+  let buffer = Buffer.alloc(0);
+
+  const send = (payload) => {
+    if (!child.stdin || child.stdin.destroyed) return;
+    const body = Buffer.from(JSON.stringify(payload), 'utf8');
+    child.stdin.write(`Content-Length: ${body.length}\r\n\r\n`);
+    child.stdin.write(body);
+  };
+  const request = (method, params) => new Promise((resolve) => {
+    const id = nextId++;
+    pending.set(id, resolve);
+    send({ jsonrpc: '2.0', id, method, params });
+  });
+  const notify = (method, params) => send({ jsonrpc: '2.0', method, params });
+
+  child.stdout.on('data', (chunk) => {
+    buffer = Buffer.concat([buffer, chunk]);
+    while (true) {
+      const headerEnd = buffer.indexOf('\r\n\r\n');
+      if (headerEnd < 0) break;
+      const header = buffer.slice(0, headerEnd).toString('ascii');
+      const m = /Content-Length:\s*(\d+)/i.exec(header);
+      if (!m) { buffer = buffer.slice(headerEnd + 4); continue; }
+      const len = Number(m[1]);
+      if (buffer.length < headerEnd + 4 + len) break;
+      const body = buffer.slice(headerEnd + 4, headerEnd + 4 + len).toString('utf8');
+      buffer = buffer.slice(headerEnd + 4 + len);
+      try {
+        const msg = JSON.parse(body);
+        if (msg.id != null && pending.has(msg.id)) {
+          const fn = pending.get(msg.id);
+          pending.delete(msg.id);
+          fn(msg.result ?? null);
+        }
+      } catch { /* ignore malformed frame */ }
+    }
+  });
+  child.on('error', () => { for (const fn of pending.values()) fn(null); pending.clear(); });
+
+  request('initialize', { processId: process.pid, rootUri: null, capabilities: {} })
+    .then(() => notify('initialized', {}));
+
+  const selector = { language: 'cameo', scheme: 'file' };
+  const syncDoc = (doc) => {
+    if (doc.languageId !== 'cameo' || doc.uri.scheme !== 'file') return;
+    notify('textDocument/didOpen', { textDocument: { uri: doc.uri.toString(), languageId: 'cameo', version: doc.version, text: doc.getText() } });
+  };
+  context.subscriptions.push(
+    vscode.workspace.onDidOpenTextDocument(syncDoc),
+    vscode.workspace.onDidChangeTextDocument(({ document }) => {
+      if (document.languageId !== 'cameo' || document.uri.scheme !== 'file') return;
+      notify('textDocument/didChange', { textDocument: { uri: document.uri.toString(), version: document.version }, contentChanges: [{ text: document.getText() }] });
+    }),
+    vscode.workspace.onDidCloseTextDocument((document) => {
+      if (document.languageId !== 'cameo' || document.uri.scheme !== 'file') return;
+      notify('textDocument/didClose', { textDocument: { uri: document.uri.toString() } });
+    }),
+    vscode.languages.registerHoverProvider(selector, {
+      async provideHover(doc, pos) {
+        const res = await request('textDocument/hover', { textDocument: { uri: doc.uri.toString() }, position: { line: pos.line, character: pos.character } });
+        return res?.contents?.value ? new vscode.Hover(new vscode.MarkdownString(res.contents.value)) : null;
+      }
+    }),
+    vscode.languages.registerDefinitionProvider(selector, {
+      async provideDefinition(doc, pos) {
+        const res = await request('textDocument/definition', { textDocument: { uri: doc.uri.toString() }, position: { line: pos.line, character: pos.character } });
+        if (!res?.range) return null;
+        return new vscode.Location(vscode.Uri.parse(res.uri), new vscode.Range(res.range.start.line, res.range.start.character, res.range.end.line, res.range.end.character));
+      }
+    }),
+    vscode.languages.registerCompletionItemProvider(selector, {
+      async provideCompletionItems(doc, pos) {
+        const res = await request('textDocument/completion', { textDocument: { uri: doc.uri.toString() }, position: { line: pos.line, character: pos.character } });
+        if (!Array.isArray(res)) return [];
+        return res.map((it) => {
+          const item = new vscode.CompletionItem(it.label, it.kind);
+          if (it.detail) item.detail = it.detail;
+          return item;
+        });
+      }
+    }, '.'),
+    vscode.languages.registerDocumentFormattingEditProvider(selector, {
+      async provideDocumentFormattingEdits(doc) {
+        const res = await request('textDocument/formatting', { textDocument: { uri: doc.uri.toString() } });
+        if (!Array.isArray(res)) return [];
+        return res.map((ed) => vscode.TextEdit.replace(
+          new vscode.Range(ed.range.start.line, ed.range.start.character, ed.range.end.line, ed.range.end.character),
+          ed.newText));
+      }
+    }),
+    { dispose: () => { try { notify('exit', {}); child.kill(); } catch {} } }
+  );
+  vscode.workspace.textDocuments.forEach(syncDoc);
+  return child;
+}
+
 function activate(context) {
   const vscode = require('vscode');
   registerCameoDiagnostics(context, vscode);
+  registerCameoLsp(context, vscode);
 }
 
 function deactivate() {}
 
-module.exports = { activate, deactivate, registerCameoDiagnostics, utf16Column };
+module.exports = { activate, deactivate, registerCameoDiagnostics, registerCameoLsp, utf16Column };

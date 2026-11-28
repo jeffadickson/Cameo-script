@@ -14,6 +14,7 @@ public sealed class CameoEngine : IDisposable
     public CameoEngine(CameoRuntimeOptions options)
     {
         Runtime = new ScriptEngine(options, CameoLanguage.Instance);
+        Runtime.State.Globals.SetStr("_VERSION", "Cameo 1.0");
         Cameo.Units.UnitsLibrary.Enable(Runtime);
         Cameo.SafeNumerics.SafeNumericsLibrary.Enable(Runtime);
         if (options.Libraries is not (Cameo.Runtime.Stdlib.CameoLibraries.Sandboxed or Cameo.Runtime.Stdlib.CameoLibraries.Hermetic))
@@ -55,6 +56,9 @@ public sealed class CameoEngine : IDisposable
     public IReadOnlyList<Diagnostic> Check(string source, string fileName = "chunk.cameo") => Runtime.Check(source, fileName);
     /// <summary>Checks a source file using Cameo module resolution.</summary>
     public IReadOnlyList<Diagnostic> CheckFile(string path) => Runtime.CheckFile(path);
+    /// <summary>Parses and checks UTF-16 host source with full symbol and type capture for LSP/IDE tooling.</summary>
+    public (Chunk? Ast, Cameo.Runtime.Types.CheckResult Result) Analyze(string source, string fileName = "chunk.cameo") =>
+        Runtime.Analyze(source, fileName);
     /// <summary>Compiles host source with Cameo syntax.</summary>
     public Proto Compile(string source, string fileName = "chunk.cameo") => Runtime.Compile(source, fileName);
     /// <summary>Runs source; throwing convenience API over the shared engine.</summary>

@@ -14,6 +14,7 @@ public static partial class CameoCommands
         new("cameo.repl", "repl [--sandboxed|--hermetic]", nameof(CameoReplCommand), CameoUndoPolicy.ScriptOwned),
         new("cameo.fmt", "fmt [--check] [--migrate] <file.cameo>...", nameof(CameoFmtCommand), CameoUndoPolicy.ScriptOwned),
         new("cameo.embed", "embed [--out-bin <file.cemb>] [--out-header <file.hpp>] [--out-hex <file.hex>] [--symbol <name>] [--namespace <ns>] [--host-fn <name>]... [--floats|--no-floats] [--no-records] [--no-math] [--read-only] [--boot-only-closures] [--no-check] [--json] <file.cameo>", nameof(CameoEmbedCommand), CameoUndoPolicy.ScriptOwned),
+        new("cameo.lsp", "lsp", nameof(CameoLspCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.test", "test [--json] [--timeout <seconds>] <file.cameo>...", nameof(CameoTestCommand), CameoUndoPolicy.ScriptOwned),
         new("cameo.help", "--help", nameof(CameoHelpCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.describe", "commands", nameof(CameoDescribeCommand), CameoUndoPolicy.NotApplicable)
@@ -27,6 +28,7 @@ public static partial class CameoCommands
         if(args == null || args.Any(a=>a==null)) return Invalid("An argument list with non-null strings is required");
         if(args.Count==0 || args[0] is "--help" or "-h" or "help") return new(new CameoHelpCommand(),null);
         if(args[0]=="commands") return args.Count==1 ? new(new CameoDescribeCommand(),null) : Invalid("commands takes no arguments");
+        if(args[0]=="lsp") return args.Count==1 ? new(new CameoLspCommand(),null) : Invalid("lsp takes no arguments");
         if(args[0]=="test") return ParseTest(args);
         if(args[0]=="dump") return ParseDump(args);
         if(args[0]=="repl") return ParseRepl(args);

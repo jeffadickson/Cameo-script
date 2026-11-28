@@ -288,6 +288,9 @@ public sealed class ModuleSource
     public bool IsUntyped;
 }
 
+/// <summary>One declared symbol captured by the type checker for IDE/LSP hover, completion, and go-to-definition.</summary>
+public sealed record SymbolDecl(string Name, string Kind, TType? Type, TType? TypeDef, string File, int Line, int Col);
+
 public sealed class CheckResult
 {
     public List<Diagnostic> Errors = new();
@@ -295,4 +298,8 @@ public sealed class CheckResult
     public bool Ok => Errors.Count == 0;
     /// <summary>The type of the value returned by the chunk (module type), if any.</summary>
     public TType? ModuleType;
+    /// <summary>Declared symbols in the checked chunk (populated when <see cref="TypeChecker.CollectSymbols"/> is true).</summary>
+    public List<SymbolDecl>? Symbols;
+    /// <summary>Global symbols and types visible to the chunk (populated when <see cref="TypeChecker.CollectSymbols"/> is true).</summary>
+    public Dictionary<string, (TType? Type, TType? TypeDef)>? Globals;
 }

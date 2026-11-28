@@ -297,6 +297,9 @@ public sealed partial class TypeChecker
 
     // ------------------------------------------------------------------ public API
 
+    /// <summary>When true, <see cref="Check"/> populates <see cref="CheckResult.Symbols"/> and <see cref="CheckResult.Globals"/> for IDE/LSP tools.</summary>
+    public bool CollectSymbols { get; set; }
+
     public CheckResult Check(Chunk chunk)
     {
         // save state (Check may be re-entered through require)
@@ -369,6 +372,17 @@ public sealed partial class TypeChecker
         catch (Exception e) when (e is not CameoSyntaxException)
         {
             result.Warnings.Add(new Diagnostic(_file, 1, 1, "internal type checker error: " + e.GetType().Name + ": " + e.Message, true));
+        }
+        if (CollectSymbols)
+        {
+            var syms = new List<SymbolDecl>(_trackedOrder.Count);
+            foreach (Tracked t in _trackedOrder)
+                syms.Add(new SymbolDecl(t.Var.Name, t.Kind, t.Var.Declared ?? t.Var.Type, t.Var.TypeDef, t.File, t.At.Line, t.At.Col));
+            result.Symbols = syms;
+            var globs = new Dictionary<string, (TType? Type, TType? TypeDef)>(_globals.Vars.Count, StringComparer.Ordinal);
+            foreach (var kv in _globals.Vars)
+                globs[kv.Key] = (kv.Value.Declared ?? kv.Value.Type, kv.Value.TypeDef);
+            result.Globals = globs;
         }
         _tracked = sTracked;
         _trackedOrder = sTrackedOrder;

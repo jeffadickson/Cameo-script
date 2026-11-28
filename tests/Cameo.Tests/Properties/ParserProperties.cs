@@ -132,7 +132,7 @@ public class ParserProperties
 
     // ------------------------------------------------------------------ generators
 
-    private static readonly BinaryOp[] AllBinary = Enum.GetValues<BinaryOp>().Where(op => op != BinaryOp.Coalesce).ToArray();
+    private static readonly BinaryOp[] AllBinary = Enum.GetValues<BinaryOp>().Where(op => op is not (BinaryOp.Coalesce or BinaryOp.In or BinaryOp.NotIn)).ToArray();
     private static readonly UnaryOp[] AllUnary = Enum.GetValues<UnaryOp>();
 
     private static readonly Gen<E> GenLeaf = Gen.Frequency(

@@ -1,14 +1,15 @@
-# Cameo: readable tools on a shared engine
+# Cameo 1.0 Language Guide
 
-Cameo is an experimental scripting language alongside Teal. Both front ends use the
-same checked AST, bytecode compiler, interpreter, libraries and optional IL target.
-Teal keeps its `.tl` syntax and `tlvm` entry point. Cameo uses `.cameo`, `cameo`, and
-the managed `Cameo.CameoEngine` API in assembly `Cameo.Language`.
+**Cameo 1.0** (`_VERSION == "Cameo 1.0"`) is a statically typed, deterministic, embeddable
+scripting language on the `Cameo.Runtime` VM, bytecode compiler, optional IL JIT target,
+and freestanding C++20 `Cameo.Embed` toolchain. Cameo uses `.cameo` files, the `cameo` CLI
+(including `cameo fmt` and `cameo lsp`), and the managed `Cameo.CameoEngine` API in assembly
+`Cameo.Language`.
 
-The name is provisional. The existing Cameo Systems Modeler product means this is
-not a claim of public name clearance. No repository or existing package is renamed.
+See [docs/spec-v1.md](spec-v1.md) for the formal Cameo 1.0 specification (EBNF grammar,
+operator precedence, static type rules, hermeticity contract, and `Cameo.Embed` matrix).
 
-## First working slice
+## Core Surface
 
 The [example gallery](proposed-gallery.md) distinguishes the brace-style slice from
 remaining proposals. See the [authoring guide](authoring.md) for declaration scope,

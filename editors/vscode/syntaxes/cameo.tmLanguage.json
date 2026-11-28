@@ -83,8 +83,8 @@
     },
     "keywords": {
       "patterns": [
-        { "name": "keyword.control.cameo", "match": "\\b(?:if|else|for|in|do|while|return|break|continue|goto|match|try|catch|using|import|export|from)\\b" },
-        { "name": "keyword.declaration.cameo", "match": "\\b(?:fn|let|var|global|function|record|interface|enum|type|implements|extends|static|where|is|as|require)\\b" },
+        { "name": "keyword.control.cameo", "match": "\\b(?:if|else|for|in|do|while|return|break|continue|goto|match|try|catch|using|import|export|from|with)\\b" },
+        { "name": "keyword.declaration.cameo", "match": "\\b(?:fn|let|var|global|function|readonly|record|union|interface|enum|type|implements|extends|static|where|is|as|require)\\b" },
         { "name": "constant.language.cameo", "match": "\\b(?:nil|true|false)\\b" },
         { "name": "variable.language.self.cameo", "match": "\\bself\\b" }
       ]
@@ -92,7 +92,7 @@
     "types": {
       "patterns": [
         { "name": "support.type.primitive.cameo", "match": "\\b(?:any|boolean|integer|number|string|thread|userdata|metatable)\\b" },
-        { "name": "support.type.builtin.cameo", "match": "\\b(?:List|Dict|Result|Future|Query|FloatArray|Rng|FstWriter|Regex|Stream|Sink|Process|Watcher|HttpSession|Connection|SharpUnits|SymbolicUnit|Quantity|QuantityPoint|QuantitySeries|Fixed64|Decimal64|Decimal128)\\b" },
+        { "name": "support.type.builtin.cameo", "match": "\\b(?:List|Dict|Set|Result|Future|Query|FloatArray|Rng|FstWriter|Regex|Stream|Sink|Process|Watcher|HttpSession|Connection|SharpUnits|SymbolicUnit|Quantity|QuantityPoint|QuantitySeries|Fixed64|Decimal64|Decimal128)\\b" },
         { "name": "entity.name.type.cameo", "match": "\\b[A-Z][A-Za-z0-9_]*\\b" }
       ]
     },
@@ -106,13 +106,13 @@
           }
         },
         { "name": "support.function.cameo", "match": "\\b(?:print|assert|error|pcall|xpcall|ipairs|pairs|next|select|tostring|tonumber|type|ok|err|unwrap|freeze|isFrozen|instanceof|setmetatable|getmetatable|rawget|rawset|rawequal|rawlen)\\b(?=\\s*[({\"'])" },
-        { "name": "support.variable.module.cameo", "match": "\\b(?:units|safenum|parallel|hdf5|fst|json|csv|fs|path|re|math|table|crypto|db|net|os|time|sandbox|jit)\\b(?=\\s*\\.)" },
+        { "name": "support.variable.module.cameo", "match": "\\b(?:units|safenum|parallel|hdf5|fst|json|csv|fs|path|re|math|table|crypto|db|net|os|time|sandbox|jit|axi|dbg|rtos)\\b(?=\\s*\\.)" },
         { "name": "entity.name.function.call.cameo", "match": "\\b[a-z_]\\w*(?=\\s*[({\"'])" }
       ]
     },
     "operators": {
       "name": "keyword.operator.cameo",
-      "match": "=>|->|\\|>|\\?\\?|\\?\\.|=~|!~|!=|&&|\\|\\||\\.\\.=|~/=|\\*\\*=|<<=|>>=|[-+*/%^&|]=|\\.\\.\\.|\\.\\.|==|<=|>=|<<|>>|~/|\\*\\*|[-+*/%^#&|~!<>=?]"
+      "match": "=>|->|\\|>|\\?\\?|\\?\\.|=~|!~|!in\\b|!=|&&|\\|\\||#\\{|#\\[|\\.\\.=|~/=|\\*\\*=|<<=|>>=|[-+*/%^&|]=|\\.\\.\\.|\\.\\.|==|<=|>=|<<|>>|~/|\\*\\*|[-+*/%^#&|~!<>=?]"
     }
   }
 }

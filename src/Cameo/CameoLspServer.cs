@@ -1,0 +1,735 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Cameo.Runtime;
+using Cameo.Runtime.Syntax;
+using Cameo.Runtime.Types;
+using Cameo.Runtime.Vm;
+
+namespace Cameo;
+
+/// <summary>
+/// Lightweight JSON-RPC 2.0 Language Server Protocol (<c>cameo lsp</c>) over stdio streams,
+/// backed directly by <see cref="CameoEngine"/> static analysis and <see cref="CameoFormatter"/>.
+/// </summary>
+public sealed class CameoLspServer
+{
+    private sealed class DocumentState
+    {
+        public required string Uri { get; init; }
+        public required string FilePath { get; init; }
+        public string Text { get; set; } = "";
+        public Chunk? Ast { get; set; }
+        public CheckResult? Check { get; set; }
+    }
+
+    private static readonly string[] CameoKeywords =
+    [
+        "fn", "let", "var", "global", "readonly", "record", "union", "interface", "enum",
+        "implements", "extends", "static", "match", "if", "else", "for", "in", "while",
+        "return", "break", "continue", "try", "catch", "using", "import", "export", "from",
+        "with", "is", "as", "true", "false", "nil", "self"
+    ];
+
+    private readonly Stream _input;
+    private readonly Stream _output;
+    private readonly Dictionary<string, DocumentState> _docs = new(StringComparer.Ordinal);
+    private bool _shutdown;
+
+    /// <summary>Creates a Language Server instance reading JSON-RPC frames from <paramref name="input"/> and writing responses to <paramref name="output"/>.</summary>
+    public CameoLspServer(Stream input, Stream output)
+    {
+        _input = input ?? throw new ArgumentNullException(nameof(input));
+        _output = output ?? throw new ArgumentNullException(nameof(output));
+    }
+
+    /// <summary>Runs the JSON-RPC message loop until <c>exit</c> or EOF. Returns 0 on clean shutdown.</summary>
+    public int Run()
+    {
+        while (TryReadMessage(out string? body))
+        {
+            if (string.IsNullOrWhiteSpace(body)) continue;
+            JsonNode? root;
+            try { root = JsonNode.Parse(body); }
+            catch (JsonException) { continue; }
+            if (root is not JsonObject msg) continue;
+
+            string? method = msg["method"]?.GetValue<string>();
+            JsonNode? id = msg["id"];
+            JsonObject? @params = msg["params"] as JsonObject;
+
+            if (method == null) continue;
+
+            if (method == "exit")
+                return _shutdown ? 0 : 1;
+
+            try
+            {
+                if (id != null)
+                {
+                    JsonNode? result = HandleRequest(method, @params);
+                    SendResponse(id, result);
+                }
+                else
+                {
+                    HandleNotification(method, @params);
+                }
+            }
+            catch (Exception ex) when (id != null)
+            {
+                SendError(id, -32603, ex.Message);
+            }
+        }
+        return _shutdown ? 0 : 0;
+    }
+
+    private JsonNode? HandleRequest(string method, JsonObject? p) => method switch
+    {
+        "initialize" => HandleInitialize(),
+        "shutdown" => HandleShutdown(),
+        "textDocument/hover" => HandleHover(p),
+        "textDocument/definition" => HandleDefinition(p),
+        "textDocument/completion" => HandleCompletion(p),
+        "textDocument/signatureHelp" => HandleSignatureHelp(p),
+        "textDocument/formatting" => HandleFormatting(p),
+        _ => null,
+    };
+
+    private void HandleNotification(string method, JsonObject? p)
+    {
+        switch (method)
+        {
+            case "initialized":
+                break;
+            case "textDocument/didOpen":
+                if (p?["textDocument"] is JsonObject td)
+                {
+                    string? uri = td["uri"]?.GetValue<string>();
+                    string text = td["text"]?.GetValue<string>() ?? "";
+                    if (uri != null) UpdateAndPublish(uri, text);
+                }
+                break;
+            case "textDocument/didChange":
+                if (p?["textDocument"] is JsonObject ctd && p["contentChanges"] is JsonArray changes && changes.Count > 0)
+                {
+                    string? uri = ctd["uri"]?.GetValue<string>();
+                    string? text = changes[^1]?["text"]?.GetValue<string>();
+                    if (uri != null && text != null) UpdateAndPublish(uri, text);
+                }
+                break;
+            case "textDocument/didSave":
+                if (p?["textDocument"] is JsonObject std)
+                {
+                    string? uri = std["uri"]?.GetValue<string>();
+                    if (uri != null)
+                    {
+                        string? text = p["text"]?.GetValue<string>();
+                        if (text != null) UpdateAndPublish(uri, text);
+                        else if (_docs.TryGetValue(uri, out DocumentState? existing)) UpdateAndPublish(uri, existing.Text);
+                    }
+                }
+                break;
+            case "textDocument/didClose":
+                if (p?["textDocument"] is JsonObject xtd)
+                {
+                    string? uri = xtd["uri"]?.GetValue<string>();
+                    if (uri != null)
+                    {
+                        _docs.Remove(uri);
+                        PublishDiagnostics(uri, []);
+                    }
+                }
+                break;
+        }
+    }
+
+    private static JsonObject HandleInitialize() => new()
+    {
+        ["capabilities"] = new JsonObject
+        {
+            ["textDocumentSync"] = 1,
+            ["hoverProvider"] = true,
+            ["definitionProvider"] = true,
+            ["documentFormattingProvider"] = true,
+            ["completionProvider"] = new JsonObject
+            {
+                ["triggerCharacters"] = new JsonArray(".")
+            },
+            ["signatureHelpProvider"] = new JsonObject
+            {
+                ["triggerCharacters"] = new JsonArray("(", ",")
+            }
+        },
+        ["serverInfo"] = new JsonObject
+        {
+            ["name"] = "cameo-lsp",
+            ["version"] = "1.0.0"
+        }
+    };
+
+    private JsonNode? HandleShutdown()
+    {
+        _shutdown = true;
+        return null;
+    }
+
+    private void UpdateAndPublish(string uri, string text)
+    {
+        string filePath = UriToPath(uri);
+        var opts = new CameoRuntimeOptions { TypeCheck = true };
+        string? dir = Path.GetDirectoryName(filePath);
+        if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+            opts.ModulePaths.Add(dir);
+
+        using var engine = new CameoEngine(opts);
+        var (ast, check) = engine.Analyze(text, filePath);
+
+        _docs[uri] = new DocumentState
+        {
+            Uri = uri,
+            FilePath = filePath,
+            Text = text,
+            Ast = ast,
+            Check = check
+        };
+
+        string[] lines = SplitLines(text);
+        var diags = new JsonArray();
+        foreach (Diagnostic d in check.Errors)
+            diags.Add(ToLspDiagnostic(d, lines, severity: 1));
+        foreach (Diagnostic w in check.Warnings)
+            diags.Add(ToLspDiagnostic(w, lines, severity: 2));
+        PublishDiagnostics(uri, diags);
+    }
+
+    private static JsonObject ToLspDiagnostic(Diagnostic d, string[] lines, int severity)
+    {
+        int line = Math.Clamp(d.Line - 1, 0, Math.Max(0, lines.Length - 1));
+        string lineText = line < lines.Length ? lines[line] : "";
+        int startCol = Utf16Column(lineText, d.Col);
+        int endCol = startCol;
+        while (endCol < lineText.Length && IsIdentChar(lineText[endCol])) endCol++;
+        if (endCol == startCol) endCol = Math.Min(lineText.Length, startCol + 1);
+
+        string msg = LuaText.Decode(d.Message);
+        string code = d.IsWarning ? "CAMEOWARNING" : "CAMEOTYPE";
+        int colon = msg.IndexOf(':');
+        if (msg.StartsWith("CAMEO", StringComparison.Ordinal) && colon > 0)
+        {
+            code = msg[..colon];
+            msg = msg[(colon + 1)..].TrimStart();
+        }
+
+        return new JsonObject
+        {
+            ["range"] = new JsonObject
+            {
+                ["start"] = new JsonObject { ["line"] = line, ["character"] = startCol },
+                ["end"] = new JsonObject { ["line"] = line, ["character"] = endCol }
+            },
+            ["severity"] = severity,
+            ["code"] = code,
+            ["source"] = "cameo",
+            ["message"] = msg
+        };
+    }
+
+    private void PublishDiagnostics(string uri, JsonArray diagnostics)
+    {
+        SendNotification("textDocument/publishDiagnostics", new JsonObject
+        {
+            ["uri"] = uri,
+            ["diagnostics"] = diagnostics
+        });
+    }
+
+    private JsonNode? HandleHover(JsonObject? p)
+    {
+        if (!TryGetDocPos(p, out DocumentState? doc, out int line, out int ch)) return null;
+        string[] lines = SplitLines(doc!.Text);
+        if (line < 0 || line >= lines.Length) return null;
+        string lineText = lines[line];
+        if (!TryExtractIdent(lineText, ch, out string ident, out int start, out _)) return null;
+
+        string? detail = null;
+        // Member access hover: receiver.member
+        if (start > 0 && lineText[start - 1] == '.' && TryExtractIdentBefore(lineText, start - 1, out string receiver))
+        {
+            TType? recvType = ResolveIdentifierType(doc, receiver, line + 1);
+            if (recvType != null)
+            {
+                TType? memberType = LookupMemberType(recvType, ident);
+                if (memberType != null)
+                    detail = $"{receiver}.{ident}: {FormatType(memberType)}";
+            }
+        }
+
+        if (detail == null)
+        {
+            SymbolDecl? sym = FindSymbol(doc, ident, line + 1);
+            if (sym != null)
+                detail = FormatSymbolHover(sym);
+            else if (doc.Check?.Globals != null && doc.Check.Globals.TryGetValue(ident, out var g))
+                detail = FormatGlobalHover(ident, g.Type, g.TypeDef);
+        }
+
+        if (detail == null) return null;
+        return new JsonObject
+        {
+            ["contents"] = new JsonObject
+            {
+                ["kind"] = "markdown",
+                ["value"] = $"```cameo\n{detail}\n```"
+            }
+        };
+    }
+
+    private JsonNode? HandleDefinition(JsonObject? p)
+    {
+        if (!TryGetDocPos(p, out DocumentState? doc, out int line, out int ch)) return null;
+        string[] lines = SplitLines(doc!.Text);
+        if (line < 0 || line >= lines.Length) return null;
+        if (!TryExtractIdent(lines[line], ch, out string ident, out _, out _)) return null;
+
+        SymbolDecl? sym = FindSymbol(doc, ident, line + 1);
+        if (sym == null) return null;
+        int defLine = Math.Max(0, sym.Line - 1);
+        string defLineText = defLine < lines.Length ? lines[defLine] : "";
+        int defCol = Utf16Column(defLineText, sym.Col);
+        return new JsonObject
+        {
+            ["uri"] = doc.Uri,
+            ["range"] = new JsonObject
+            {
+                ["start"] = new JsonObject { ["line"] = defLine, ["character"] = defCol },
+                ["end"] = new JsonObject { ["line"] = defLine, ["character"] = defCol + sym.Name.Length }
+            }
+        };
+    }
+
+    private JsonNode? HandleCompletion(JsonObject? p)
+    {
+        if (!TryGetDocPos(p, out DocumentState? doc, out int line, out int ch)) return new JsonArray();
+        string[] lines = SplitLines(doc!.Text);
+        string lineText = line >= 0 && line < lines.Length ? lines[line] : "";
+        int cursor = Math.Clamp(ch, 0, lineText.Length);
+
+        var items = new JsonArray();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        // Check if completing after `receiver.` (optionally with partial prefix).
+        int scan = cursor;
+        while (scan > 0 && IsIdentChar(lineText[scan - 1])) scan--;
+        string prefix = lineText[scan..cursor];
+        if (scan > 0 && lineText[scan - 1] == '.' && TryExtractIdentBefore(lineText, scan - 1, out string receiver))
+        {
+            TType? recvType = ResolveIdentifierType(doc, receiver, line + 1);
+            if (recvType != null)
+            {
+                foreach (var (name, memberType, kind) in EnumerateMembers(recvType))
+                {
+                    if (!name.StartsWith(prefix, StringComparison.Ordinal) || !seen.Add(name)) continue;
+                    items.Add(new JsonObject
+                    {
+                        ["label"] = name,
+                        ["kind"] = kind,
+                        ["detail"] = FormatType(memberType)
+                    });
+                }
+            }
+            return items;
+        }
+
+        if (doc.Check?.Symbols != null)
+        {
+            foreach (SymbolDecl sym in doc.Check.Symbols)
+            {
+                if (sym.Name.StartsWith("__", StringComparison.Ordinal) || !sym.Name.StartsWith(prefix, StringComparison.Ordinal))
+                    continue;
+                if (!seen.Add(sym.Name)) continue;
+                int kind = sym.Kind switch
+                {
+                    "function" => 3,
+                    "type" => 22,
+                    "argument" => 6,
+                    _ => 6
+                };
+                items.Add(new JsonObject
+                {
+                    ["label"] = sym.Name,
+                    ["kind"] = kind,
+                    ["detail"] = FormatSymbolHover(sym)
+                });
+            }
+        }
+        if (doc.Check?.Globals != null)
+        {
+            foreach (var kv in doc.Check.Globals)
+            {
+                if (kv.Key.StartsWith("__", StringComparison.Ordinal) || !kv.Key.StartsWith(prefix, StringComparison.Ordinal))
+                    continue;
+                if (!seen.Add(kv.Key)) continue;
+                TType? t = kv.Value.Type ?? kv.Value.TypeDef;
+                int kind = t is FuncType or PolyType ? 3 : kv.Value.TypeDef != null ? 22 : 9;
+                items.Add(new JsonObject
+                {
+                    ["label"] = kv.Key,
+                    ["kind"] = kind,
+                    ["detail"] = FormatGlobalHover(kv.Key, kv.Value.Type, kv.Value.TypeDef)
+                });
+            }
+        }
+        foreach (string kw in CameoKeywords)
+        {
+            if (!kw.StartsWith(prefix, StringComparison.Ordinal) || !seen.Add(kw)) continue;
+            items.Add(new JsonObject { ["label"] = kw, ["kind"] = 14 });
+        }
+        return items;
+    }
+
+    private JsonNode? HandleSignatureHelp(JsonObject? p)
+    {
+        if (!TryGetDocPos(p, out DocumentState? doc, out int line, out int ch)) return null;
+        string[] lines = SplitLines(doc!.Text);
+        if (line < 0 || line >= lines.Length) return null;
+        string lineText = lines[line];
+        int cursor = Math.Clamp(ch, 0, lineText.Length);
+
+        // Scan backward to find unmatched '(' and count top-level commas.
+        int depth = 0, commas = 0, openPos = -1;
+        for (int i = cursor - 1; i >= 0; i--)
+        {
+            char c = lineText[i];
+            if (c is ')' or ']' or '}') depth++;
+            else if (c is '[' or '{') { if (depth > 0) depth--; }
+            else if (c == '(')
+            {
+                if (depth == 0) { openPos = i; break; }
+                depth--;
+            }
+            else if (c == ',' && depth == 0) commas++;
+        }
+        if (openPos <= 0) return null;
+
+        int endName = openPos;
+        while (endName > 0 && char.IsWhiteSpace(lineText[endName - 1])) endName--;
+        if (!TryExtractIdentBefore(lineText, endName, out string calleeName)) return null;
+        int startName = endName - calleeName.Length;
+
+        TType? fnType = null;
+        if (startName > 0 && lineText[startName - 1] == '.' && TryExtractIdentBefore(lineText, startName - 1, out string receiver))
+        {
+            TType? rt = ResolveIdentifierType(doc, receiver, line + 1);
+            if (rt != null) fnType = LookupMemberType(rt, calleeName);
+        }
+        else
+        {
+            fnType = ResolveIdentifierType(doc, calleeName, line + 1);
+        }
+
+        var funcs = new List<FuncType>();
+        if (fnType is FuncType single) funcs.Add(single);
+        else if (fnType is PolyType poly) funcs.AddRange(poly.Overloads);
+        if (funcs.Count == 0) return null;
+
+        var sigs = new JsonArray();
+        foreach (FuncType ft in funcs)
+        {
+            int startIdx = ft.IsMethod && ft.Params.Count > 0 ? 1 : 0;
+            var paramLabels = new List<string>();
+            var paramObjs = new JsonArray();
+            for (int i = startIdx; i < ft.Params.Count; i++)
+            {
+                string pname = ft.ParamNames != null && i < ft.ParamNames.Count && !string.IsNullOrEmpty(ft.ParamNames[i])
+                    ? ft.ParamNames[i]!
+                    : $"arg{i - startIdx + 1}";
+                string opt = i < ft.Optional.Count && ft.Optional[i] ? "?" : "";
+                string label = $"{pname}{opt}: {FormatType(ft.Params[i])}";
+                paramLabels.Add(label);
+                paramObjs.Add(new JsonObject { ["label"] = label });
+            }
+            string ret = ft.Returns.Count > 0 ? " -> " + string.Join(", ", ft.Returns.Select(FormatType)) : "";
+            sigs.Add(new JsonObject
+            {
+                ["label"] = $"{calleeName}({string.Join(", ", paramLabels)}){ret}",
+                ["parameters"] = paramObjs
+            });
+        }
+
+        return new JsonObject
+        {
+            ["signatures"] = sigs,
+            ["activeSignature"] = 0,
+            ["activeParameter"] = commas
+        };
+    }
+
+    private JsonNode? HandleFormatting(JsonObject? p)
+    {
+        string? uri = p?["textDocument"]?["uri"]?.GetValue<string>();
+        if (uri == null || !_docs.TryGetValue(uri, out DocumentState? doc)) return new JsonArray();
+        CameoFormatOutcome outcome = CameoFormatter.TryFormat(doc.Text, doc.FilePath);
+        if (outcome.Diagnostic != null || outcome.Formatted == null || !outcome.Changed)
+            return new JsonArray();
+
+        string[] lines = SplitLines(doc.Text);
+        int endLine = Math.Max(0, lines.Length - 1);
+        int endCol = lines.Length > 0 ? lines[^1].Length : 0;
+        return new JsonArray
+        {
+            new JsonObject
+            {
+                ["range"] = new JsonObject
+                {
+                    ["start"] = new JsonObject { ["line"] = 0, ["character"] = 0 },
+                    ["end"] = new JsonObject { ["line"] = endLine, ["character"] = endCol }
+                },
+                ["newText"] = outcome.Formatted
+            }
+        };
+    }
+
+    // ------------------------------------------------------------------ symbol & type helpers
+
+    private static SymbolDecl? FindSymbol(DocumentState doc, string name, int oneBasedLine)
+    {
+        if (doc.Check?.Symbols == null) return null;
+        SymbolDecl? bestBefore = null;
+        SymbolDecl? firstAny = null;
+        foreach (SymbolDecl s in doc.Check.Symbols)
+        {
+            if (s.Name != name) continue;
+            firstAny ??= s;
+            if (s.Line <= oneBasedLine) bestBefore = s;
+        }
+        return bestBefore ?? firstAny;
+    }
+
+    private static TType? ResolveIdentifierType(DocumentState doc, string name, int oneBasedLine)
+    {
+        SymbolDecl? sym = FindSymbol(doc, name, oneBasedLine);
+        if (sym != null) return sym.Type ?? sym.TypeDef;
+        if (doc.Check?.Globals != null && doc.Check.Globals.TryGetValue(name, out var g))
+            return g.Type ?? g.TypeDef;
+        return null;
+    }
+
+    private static TType? LookupMemberType(TType owner, string member)
+    {
+        RecordType? rec = UnwrapRecord(owner);
+        if (rec == null) return null;
+        if (rec.Fields.TryGetValue(member, out TType? ft)) return ft;
+        if (rec.Nested.TryGetValue(member, out TType? nt)) return nt;
+        return null;
+    }
+
+    private static IEnumerable<(string Name, TType Type, int Kind)> EnumerateMembers(TType owner)
+    {
+        RecordType? rec = UnwrapRecord(owner);
+        if (rec == null) yield break;
+        foreach (string name in rec.FieldOrder)
+        {
+            if (name.StartsWith("__", StringComparison.Ordinal)) continue;
+            if (rec.Fields.TryGetValue(name, out TType? ft))
+            {
+                int kind = ft is FuncType or PolyType ? 2 : 5;
+                yield return (name, ft, kind);
+            }
+        }
+        foreach (var kv in rec.Fields)
+        {
+            if (kv.Key.StartsWith("__", StringComparison.Ordinal) || rec.FieldOrder.Contains(kv.Key)) continue;
+            int kind = kv.Value is FuncType or PolyType ? 2 : 5;
+            yield return (kv.Key, kv.Value, kind);
+        }
+        foreach (var kv in rec.Nested)
+            yield return (kv.Key, kv.Value, 22);
+    }
+
+    private static RecordType? UnwrapRecord(TType t) => t switch
+    {
+        RecordType r => r,
+        InstType i => i.Def,
+        QuantityType q => q.Def,
+        _ => null
+    };
+
+    private static string FormatSymbolHover(SymbolDecl sym)
+    {
+        if (sym.Kind == "type" && sym.TypeDef != null)
+        {
+            if (sym.TypeDef is RecordType rec)
+            {
+                if (rec.IsAlgebraicUnion && rec.UnionCases != null)
+                    return $"union {rec.Name} {{ {string.Join(", ", rec.UnionCases.Select(c => c.FieldTypes.Count == 0 ? c.Name : $"{c.Name}({string.Join(", ", c.FieldTypes.Select(FormatType))})"))} }}";
+                string kw = rec.IsInterface ? "interface" : rec.IsReadonly ? "readonly record" : "record";
+                return $"{kw} {rec.Name}";
+            }
+            if (sym.TypeDef is EnumType en)
+                return $"enum {en.Name} {{ {string.Join(", ", en.Values.Select(v => $"\"{v}\""))} }}";
+            return $"type {sym.Name} = {FormatType(sym.TypeDef)}";
+        }
+        string prefix = sym.Kind == "function" ? "fn" : sym.Kind == "argument" ? "param" : "let";
+        return $"{prefix} {sym.Name}: {FormatType(sym.Type)}";
+    }
+
+    private static string FormatGlobalHover(string name, TType? type, TType? typeDef)
+    {
+        if (type != null) return $"{name}: {FormatType(type)}";
+        if (typeDef != null) return $"type {name} = {FormatType(typeDef)}";
+        return name;
+    }
+
+    private static string FormatType(TType? t) => t == null ? "any" : t.Show();
+
+    // ------------------------------------------------------------------ text & framing helpers
+
+    private bool TryGetDocPos(JsonObject? p, out DocumentState? doc, out int line, out int ch)
+    {
+        doc = null; line = 0; ch = 0;
+        string? uri = p?["textDocument"]?["uri"]?.GetValue<string>();
+        JsonObject? pos = p?["position"] as JsonObject;
+        if (uri == null || pos == null || !_docs.TryGetValue(uri, out doc)) return false;
+        line = pos["line"]?.GetValue<int>() ?? 0;
+        ch = pos["character"]?.GetValue<int>() ?? 0;
+        return true;
+    }
+
+    private static bool TryExtractIdent(string line, int col, out string ident, out int start, out int end)
+    {
+        ident = ""; start = 0; end = 0;
+        if (line.Length == 0) return false;
+        int idx = Math.Clamp(col, 0, line.Length);
+        if (idx == line.Length || !IsIdentChar(line[idx]))
+        {
+            if (idx > 0 && IsIdentChar(line[idx - 1])) idx--;
+            else return false;
+        }
+        start = idx;
+        while (start > 0 && IsIdentChar(line[start - 1])) start--;
+        end = idx + 1;
+        while (end < line.Length && IsIdentChar(line[end])) end++;
+        ident = line[start..end];
+        return ident.Length > 0 && !char.IsAsciiDigit(ident[0]);
+    }
+
+    private static bool TryExtractIdentBefore(string line, int endExclusive, out string ident)
+    {
+        ident = "";
+        int i = endExclusive;
+        while (i > 0 && IsIdentChar(line[i - 1])) i--;
+        if (i == endExclusive) return false;
+        ident = line[i..endExclusive];
+        return ident.Length > 0 && !char.IsAsciiDigit(ident[0]);
+    }
+
+    private static bool IsIdentChar(char c) => char.IsAsciiLetterOrDigit(c) || c == '_';
+
+    private static string[] SplitLines(string text) =>
+        text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
+
+    private static int Utf16Column(string line, int oneBasedByteCol)
+    {
+        int remaining = Math.Max(0, oneBasedByteCol - 1);
+        int offset = 0;
+        while (offset < line.Length && remaining > 0)
+        {
+            int width = Encoding.UTF8.GetByteCount(line.AsSpan(offset, 1));
+            if (remaining < width) break;
+            remaining -= width;
+            offset++;
+        }
+        return offset;
+    }
+
+    private static string UriToPath(string uri)
+    {
+        if (Uri.TryCreate(uri, UriKind.Absolute, out Uri? parsed) && parsed.IsFile)
+            return parsed.LocalPath;
+        return uri;
+    }
+
+    private bool TryReadMessage(out string? body)
+    {
+        body = null;
+        int contentLength = -1;
+        var headerLine = new List<byte>(64);
+        while (true)
+        {
+            headerLine.Clear();
+            while (true)
+            {
+                int b = _input.ReadByte();
+                if (b < 0) return false;
+                if (b == '\n') break;
+                if (b != '\r') headerLine.Add((byte)b);
+            }
+            if (headerLine.Count == 0) break;
+            string line = Encoding.ASCII.GetString(headerLine.ToArray());
+            if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+            {
+                string raw = line["Content-Length:".Length..].Trim();
+                if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int len))
+                    contentLength = len;
+            }
+        }
+        if (contentLength < 0) return false;
+        byte[] buf = new byte[contentLength];
+        int read = 0;
+        while (read < contentLength)
+        {
+            int n = _input.Read(buf, read, contentLength - read);
+            if (n <= 0) return false;
+            read += n;
+        }
+        body = Encoding.UTF8.GetString(buf);
+        return true;
+    }
+
+    private void SendResponse(JsonNode id, JsonNode? result)
+    {
+        var envelope = new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = id.DeepClone(),
+            ["result"] = result
+        };
+        WriteMessage(envelope);
+    }
+
+    private void SendError(JsonNode id, int code, string message)
+    {
+        var envelope = new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = id.DeepClone(),
+            ["error"] = new JsonObject
+            {
+                ["code"] = code,
+                ["message"] = message
+            }
+        };
+        WriteMessage(envelope);
+    }
+
+    private void SendNotification(string method, JsonObject @params)
+    {
+        var envelope = new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["method"] = method,
+            ["params"] = @params
+        };
+        WriteMessage(envelope);
+    }
+
+    private void WriteMessage(JsonObject obj)
+    {
+        byte[] payload = Encoding.UTF8.GetBytes(obj.ToJsonString());
+        byte[] header = Encoding.ASCII.GetBytes($"Content-Length: {payload.Length}\r\n\r\n");
+        _output.Write(header, 0, header.Length);
+        _output.Write(payload, 0, payload.Length);
+        _output.Flush();
+    }
+}

@@ -4,15 +4,15 @@
 
 ## Highlights
 
-- **Modern typed surface**: `fn`, `let`/`var`, braced blocks, `record` with required/optional (`field?: T`) fields and inline methods, structural & nominal `interface`, `enum`, `match` (OR-patterns, `is Type(binding)`, exhaustive enum checking), `Result<T, E>`, `try`/`catch`, `using`, pipelines `|>`, `??`, `?.`, `/regex/flags`, `export`/`import`, `List<T>`, `Dict<K, V>`, comprehensions, and `cameo fmt [--check]`.
-- **Deterministic & safe by design**:
-  - Strictly deterministic `--hermetic` profile (`CameoEngine.CreateHermetic`), cycle-safe deep `freeze()`, deterministic `parallel.map`, explicit-seed `math.rng(seed)`.
+- **Cameo 1.0 typed & functional surface**: `fn` (with default parameters and compile-time named arguments), `let`/`var`, braced blocks, `record` and immutable `readonly record` (with `expr with { ... }` copy-update and structural equality/hashing), algebraic discriminated `union` types, structural & nominal `interface`, `enum`, expression-position `if`, exhaustive `match` (unions, enums, `Result<T, E>`, booleans, `a..=b`/`a..b` ranges, record destructuring, OR-patterns, `is Type(binding)`, `if` guards), pipelines `|>` with `_` placeholder, forward composition `>>`, complete `Result<T, E>` and `List<T>` functional combinators, `try`/`catch`, `using`, `??`, `?.`, `/regex/flags`, `export`/`import`, `List<T>`, `Dict<K, V>` (`#{...}`), `Set<T>` (`#[...]`), multi-clause comprehensions, `in`/`!in`, slicing `x[a:b]`, `cameo fmt [--check]`, and built-in `cameo lsp`.
+- **Starlark-grade determinism & safety by design**:
+  - Strictly deterministic `--hermetic` profile (`CameoEngine.CreateHermetic`): frozen stdlib modules & global stdlib keys, zero object-hash leaks in `tostring()`, mutation-during-iteration guards, cycle-safe deep `freeze()`, deterministic `parallel.map`, and explicit-seed `math.rng(seed)`.
   - Hosted safety: `FilePolicy`, socket-level IP-validated `NetworkPolicy`, deterministic `MaxSteps` budgets, `BytecodeValidator`, and `Sandboxed` profile.
 - **Scientific & engineering standard libraries**:
   - Physical units with ISO 80000 compile-time affine safety (`Cameo.Units` / [SharpUnits](https://github.com/jeffadickson/SharpUnits)).
   - Checked/saturating/wrapping integers, SIMD batch ops, Q32.32 `Fixed64`, and IEEE 754 `Decimal64`/`Decimal128` (`Cameo.SafeNumerics` / [SharpSafeNumerics](https://github.com/jeffadickson/SharpSafeNumerics)).
   - `FloatArray` (SIMD vector math, stats, quantiles, 1D interpolation, freeze), HDF5 (`Cameo.Hdf5`), GTKWave `.fst` waveforms (`Cameo.Fst`), and IL JIT tiering (`Cameo.Jit`).
-- **Typed .NET host interop**: `Register`, `Expose` (`[Expose]`/`[Hide]`), `DefineValue`, and `DeclareGlobal` wired directly into the static type checker.
+- **Typed .NET host interop**: `Register`, `Expose` (`[Expose]`/`[Hide]`), `DefineValue`, and `DeclareGlobal` wired directly into the static type checker (including compile-time named arguments).
 - **`Cameo.Embed` — static C++20 embedded VM & hardware debugger**:
   - Compiles a strict zero-heap subset (no units, no dynamic dictionaries/maps, no heap strings, integer-only by default) to 8-byte-aligned Castagnoli CRC-32C `CEMB` v1 packages, freestanding C++20 `.rodata` headers, UART hex streams, and `.cemb.map.json` source-line debug maps.
   - Standalone zero-heap, zero-exceptions, zero-RTTI, zero-constructor C++20 `StaticVm` (`embed/cameo_embed/include/cameo_embed_vm.hpp`) with optional 8-byte `CAMEO_EMBED_COMPACT_32=1` mode (~50% SRAM reduction on 32-bit MCUs).
@@ -23,8 +23,8 @@
 | Path | Description |
 | --- | --- |
 | `src/Cameo.Runtime` | Core bytecode VM, parser, static type checker, compiler, stdlib, host interop, security policies |
-| `src/Cameo` | Managed `CameoEngine`, formatter (`CameoFormatter`), and command layer (`Cameo.Language`) |
-| `src/Cameo.Cli` | `cameo` CLI (`run`, `check`, `test`, `fmt`, `dump`, `repl`, `embed`, `-e`/`-n`/`-p`) |
+| `src/Cameo` | Managed `CameoEngine`, formatter (`CameoFormatter`), Language Server (`CameoLspServer`), and command layer (`Cameo.Language`) |
+| `src/Cameo.Cli` | `cameo` CLI (`run`, `check`, `test`, `fmt`, `lsp`, `dump`, `repl`, `embed`, `-e`/`-n`/`-p`) |
 | `src/Cameo.Embed` | Embedded profile compiler, `CEMB` v1 emitter, SVD regmap generator, FST exporter, uploader & remote debugger |
 | `src/Cameo.Jit` | .NET IL JIT compiler (`IlCompiler`, `JitLibrary`) |
 | `src/Cameo.Fst` | GTKWave `.fst` waveform reader/writer |
@@ -32,9 +32,9 @@
 | `src/Cameo.Units` | Physical units bridge (`external/SharpUnits`) |
 | `src/Cameo.SafeNumerics` | Safe integers, `Fixed64`, `Decimal64`/`128` bridge (`external/SharpSafeNumerics`) |
 | `embed/cameo_embed` | Standalone freestanding C++20 `StaticVm` + NexRT adapter (`cameo_embed_vm.hpp`, `cameo_embed_nexrt.hpp`) |
-| `examples/` | 17 runnable Cameo programs + managed `CameoHost` sample |
-| `editors/vscode/` | VS Code syntax highlighting (`source.cameo`) and save-time diagnostics |
-| `docs/` | Language guide (`language.md`), embedded VM guide (`embed.md`), authoring, embedding, JIT |
+| `examples/` | 18 runnable Cameo programs + managed `CameoHost` sample |
+| `editors/vscode/` | VS Code syntax highlighting (`source.cameo`), save-time diagnostics, and built-in `cameo lsp` integration |
+| `docs/` | Cameo 1.0 specification (`spec-v1.md`), language guide (`language.md`), embedded VM guide (`embed.md`), authoring, embedding, JIT |
 | `tests/Cameo.Tests` | xUnit, CsCheck, and Hedgehog test suite |
 
 ## Quick Start
@@ -51,7 +51,8 @@ Run a script or compile an embedded hardware diagnostic image:
 
 ```bash
 dotnet run --project src/Cameo.Cli -- run --hermetic examples/16-hermetic-engineering.cameo
+dotnet run --project src/Cameo.Cli -- run --hermetic examples/18-functional-modeling.cameo
 dotnet run --project src/Cameo.Cli -- embed --boot-only-closures --out-header diag.hpp --out-hex diag.hex --out-map diag.map.json examples/17-embed-axi-debug.cameo
 ```
 
-See [docs/language.md](docs/language.md) and [docs/embed.md](docs/embed.md) for full documentation.
+See [docs/spec-v1.md](docs/spec-v1.md), [docs/language.md](docs/language.md), and [docs/embed.md](docs/embed.md) for full documentation.

@@ -40,12 +40,19 @@ public static partial class CameoCommands
             switch(command)
             {
                 case CameoHelpCommand:
-                    return new(0,[],"Cameo0.1 - experimental language on the shared Cameo.Runtime engine\n\n"+
+                    return new(0,[],"Cameo 1.0 - statically typed, deterministic, embeddable scripting language\n\n"+
                         string.Join("\n",Descriptions.Select(d=>"  cameo "+d.Usage))+
                         "\n\nRun options: --allow-net --allow-run --allow-db --sandboxed --hermetic --jit --timeout <seconds> --max-memory <MiB> --max-steps <steps>\n"+
                         "Test execution timeout defaults to 30 seconds per file.\n");
                 case CameoDescribeCommand:
                     return new(0,[],JsonSerializer.Serialize(Descriptions,JsonOptions)+"\n");
+                case CameoLspCommand:
+                {
+                    using Stream stdin = Console.OpenStandardInput();
+                    Stream stdoutStream = outputBytes ?? Console.OpenStandardOutput();
+                    int code = new CameoLspServer(stdin, stdoutStream).Run();
+                    return new(code, []);
+                }
                 case CameoTestCommand test:
                     return ExecuteTests(test);
                 case CameoDumpCommand dump:

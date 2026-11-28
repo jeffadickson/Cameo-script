@@ -75,6 +75,8 @@ public sealed record CameoEmbedCommand(
     string? UploadEndpoint = null,
     string? RunEntry = null,
     int? SaveSlot = null) : CameoCommand;
+/// <summary>Run the JSON-RPC 2.0 Cameo Language Server Protocol (LSP) over stdio.</summary>
+public sealed record CameoLspCommand : CameoCommand;
 /// <summary>Describe the supported command-line interface.</summary>
 public sealed record CameoHelpCommand : CameoCommand;
 /// <summary>Discover stable command identifiers and typed request models.</summary>

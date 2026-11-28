@@ -80,4 +80,35 @@ public sealed partial class ScriptEngine
         Warnings.AddRange(r.Warnings);
         return r.Errors;
     }
+
+    /// <summary>Parses and type-checks source text with full symbol and type-info capture for IDE/LSP tooling.</summary>
+    public (Chunk? Ast, CheckResult Result) Analyze(string source, string fileName)
+    {
+        string bytes = Vm.LuaText.Encode(source);
+        Warnings.Clear();
+        try
+        {
+            PreloadModuleGraph(bytes);
+            Chunk chunk = _language.Parse(bytes, fileName);
+            TypeChecker checker = Checker;
+            bool prev = checker.CollectSymbols;
+            checker.CollectSymbols = true;
+            try
+            {
+                CheckResult res = checker.Check(chunk);
+                Warnings.AddRange(res.Warnings);
+                return (chunk, res);
+            }
+            finally
+            {
+                checker.CollectSymbols = prev;
+            }
+        }
+        catch (CameoSyntaxException e)
+        {
+            var res = new CheckResult();
+            res.Errors.Add(e.Diagnostic);
+            return (null, res);
+        }
+    }
 }
