@@ -1,20 +1,19 @@
+// Tagged Result<T, E> with regex literals and exhaustive Ok/Err match.
 fn parsePort(text: string) -> Result<integer, string> {
-    if !regex.test(text, """^[0-9]{1,5}$""") {
+    if !(text =~ /^[0-9]{1,5}$/) {
         return err("expected a decimal port")
     }
     let port = math.tointeger(tonumber(text))
-    if port < 1 || port > 65535 {
+    if port == nil || port < 1 || port > 65535 {
         return err("port is outside 1..65535")
     }
     return ok(port)
 }
 
 fn showPort(text: string) {
-    let result = parsePort(text)
-    if result.isOk() {
-        print($"port: {result.value()}")
-    } else {
-        print($"invalid port: {result.issue()}")
+    match parsePort(text) {
+        Ok(port) => print($"port: {port}"),
+        Err(reason) => print($"invalid port: {reason}")
     }
 }
 

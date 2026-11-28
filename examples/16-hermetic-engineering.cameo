@@ -73,18 +73,15 @@ let rails: List<RailSpec> = [
 freeze(rails)
 print($"bom frozen: {isFrozen(rails)}")
 
-// Insertion-ordered Dict + direct for-in iteration.
-let byRail: Dict<string, SharpUnits.Quantity> = Dict.new()
-for r in rails {
-    byRail.set(r.name, r.power())
-}
+// Insertion-ordered Dict comprehension + direct for-in iteration.
+let byRail = #{ r.name: r.power() for r in rails }
 for name, pwr in byRail {
     print($"rail {name}: {pwr}")
 }
 
 // List comprehension + exhaustive enum match.
 let criticalNames = [$"{r.name}({priorityLabel(r.rail)})" for r in rails if r.rail != "Aux"]
-print("critical rails: " .. table.concat(criticalNames.toTable(), ", "))
+print("critical rails: " .. criticalNames.join(", "))
 
 // Exact IEEE 754 Decimal64 BOM pricing via Priced interface (zero binary-float drift).
 var totalCost: safenum.Decimal64 = safenum.dec64("0.00")
@@ -102,7 +99,7 @@ let hourlyEnergy: List<SharpUnits.Quantity> = parallel.map(
     (pwr: SharpUnits.Quantity) -> SharpUnits.Quantity => (pwr * units.qty(24, "h")).in_unit("kJ")
 )
 let energySummary = [e.format("F2") for e in hourlyEnergy]
-print("24h energy (parallel.map): " .. table.concat(energySummary.toTable(), ", "))
+print("24h energy (parallel.map): " .. energySummary.join(", "))
 
 // ISO 80000 affine temperature & pressure safety + SIMD QuantitySeries telemetry.
 let ambient = units.point(25, "°C")

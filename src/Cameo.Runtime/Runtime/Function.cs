@@ -193,6 +193,8 @@ public sealed class NativeFunction : LuaFunction
         get => InstanceReceiverType == typeof(LuaFuture);
         init => InstanceReceiverType = value ? typeof(LuaFuture) : null;
     }
+    /// <summary>True for stateless, VM-independent native functions (e.g., Cameo record/union constructors and metamethods) safe to share across parallel workers.</summary>
+    internal bool IsTransferable { get; init; }
     public NativeFunction(string name, NativeFn fn) { _name = name; Fn = fn; }
     public override string Name => _name;
 }

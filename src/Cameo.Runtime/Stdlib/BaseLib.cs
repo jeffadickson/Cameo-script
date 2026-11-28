@@ -179,7 +179,7 @@ public static class BaseLib
             instanceMeta.SetStr("__index", Value.FromTable(rec));
             instanceMeta.IsCameoInstanceMeta = true;
             instanceMeta.IsReadonlyRecord = isReadonly;
-            instanceMeta.SetStr("__tostring", Value.FromFunction((ref CallContext cc) =>
+            instanceMeta.SetStr("__tostring", Value.FromFunction(new NativeFunction(name + ".__tostring", (ref CallContext cc) =>
             {
                 Table tbl = cc.CheckTable(0);
                 var sb = new System.Text.StringBuilder(name).Append(" {");
@@ -196,17 +196,17 @@ public static class BaseLib
                 }
                 sb.Append(i > 0 ? " }" : "}");
                 return cc.Return(sb.ToString());
-            }, name + ".__tostring"));
+            }) { IsTransferable = true }));
             if (isReadonly)
             {
-                instanceMeta.SetStr("__eq", Value.FromFunction((ref CallContext cc) =>
+                instanceMeta.SetStr("__eq", Value.FromFunction(new NativeFunction(name + ".__eq", static (ref CallContext cc) =>
                 {
                     if (cc[0].Kind != ValueKind.Table || cc[1].Kind != ValueKind.Table) return cc.Return(false);
                     Table a = cc[0].AsTable, b = cc[1].AsTable;
                     if (ReferenceEquals(a, b)) return cc.Return(true);
                     if (a.Metatable?.Class?.Id != b.Metatable?.Class?.Id) return cc.Return(false);
                     return cc.Return(CollectionsLib.ReadonlyRecordEquals(cc.L, a, b));
-                }, name + ".__eq"));
+                }) { IsTransferable = true }));
             }
             var data = new ClassData { Name = name, Id = id };
             data.Ids.Add(id);
@@ -214,14 +214,16 @@ public static class BaseLib
             var recMeta = new Table(0, 2);
             recMeta.SetStr("__instance", Value.FromTable(instanceMeta));
             recMeta.Class = data;
-            recMeta.SetStr("__call", Value.FromFunction((ref CallContext cc) =>
+            recMeta.SetStr("__call", Value.FromFunction(new NativeFunction(name, (ref CallContext cc) =>
             {
+                Table recTbl = cc.CheckTable(0);
+                Table? instMt = recTbl.Metatable?.GetStr("__instance").O as Table;
                 Table tbl = cc.Count >= 2 && !cc[1].IsNil ? cc.CheckTable(1) : new Table();
-                tbl.Metatable = instanceMeta;
+                tbl.Metatable = instMt;
                 if (isReadonly)
                     CollectionsLib.FreezeValue(Value.FromTable(tbl), new HashSet<object>(ReferenceEqualityComparer.Instance));
                 return cc.Return(Value.FromTable(tbl));
-            }, name));
+            }) { IsTransferable = true }));
             rec.Metatable = recMeta;
             (c.L.CameoRecordMetas ??= new())[id] = instanceMeta;
             return c.Return();
@@ -278,7 +280,7 @@ public static class BaseLib
                     string capturedCase = caseName;
                     int capturedArity = arity;
                     int capturedTag = tag;
-                    tbl.SetStr(caseName, Value.FromFunction((ref CallContext cc) =>
+                    tbl.SetStr(caseName, Value.FromFunction(new NativeFunction(unionName + "." + caseName, (ref CallContext cc) =>
                     {
                         var fields = new Value[capturedArity];
                         for (int k = 0; k < capturedArity; k++)
@@ -287,7 +289,7 @@ public static class BaseLib
                             CollectionsLib.FreezeValue(fields[k], new HashSet<object>(ReferenceEqualityComparer.Instance));
                         }
                         return cc.Return(Value.FromUserdata(new LuaUnionValue(cc.L, unionName, unionId, capturedCase, capturedTag, fields)));
-                    }, unionName + "." + caseName));
+                    }) { IsTransferable = true }));
                 }
             }
             return c.Return();

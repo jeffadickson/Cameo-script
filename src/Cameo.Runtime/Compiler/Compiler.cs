@@ -1659,17 +1659,34 @@ public sealed class BytecodeCompiler
                     else if (p.IsResultOk || p.IsResultErr)
                     {
                         int markP = _fs.FreeReg;
+                        var fail = new List<int>();
                         int cb = Alloc();
                         Alloc(1);
                         SetLine(p);
                         Emit(OpCode.Self, cb, scrutReg, KString(p.IsResultOk ? "isOk" : "isErr"));
                         Emit(OpCode.Call, cb, 2, 2);
-                        matched.Add(EmitJump(OpCode.JmpIf, cb));
+                        fail.Add(EmitJump(OpCode.JmpIfNot, cb));
+                        _fs.FreeReg = markP;
+                        if (p.CaseLiterals is { Count: >= 1 } && p.CaseLiterals[0] is { } rlit)
+                        {
+                            int vc = Alloc();
+                            Alloc(1);
+                            Emit(OpCode.Self, vc, scrutReg, KString(p.IsResultOk ? "value" : "issue"));
+                            Emit(OpCode.Call, vc, 2, 2);
+                            _fs.FreeReg = vc + 1;
+                            int rk = ExprToRK(rlit);
+                            Emit(OpCode.Eq, 0, vc, rk);
+                            fail.Add(EmitJump());
+                            _fs.FreeReg = markP;
+                        }
+                        matched.Add(EmitJump());
+                        PatchHere(fail);
                         _fs.FreeReg = markP;
                     }
                     else if (p.ResolvedUnionId != null && p.ResolvedCaseTag >= 0)
                     {
                         int markP = _fs.FreeReg;
+                        var fail = new List<int>();
                         int cb = Alloc();
                         Alloc(2);
                         SetLine(p);
@@ -1677,8 +1694,29 @@ public sealed class BytecodeCompiler
                         Emit(OpCode.Move, cb + 1, scrutReg);
                         Emit(OpCode.LoadK, cb + 2, KString(p.ResolvedUnionId));
                         Emit(OpCode.Call, cb, 3, 2);
-                        Emit(OpCode.Eq, 1, cb, ~KInt(p.ResolvedCaseTag));
+                        Emit(OpCode.Eq, 0, cb, ~KInt(p.ResolvedCaseTag));
+                        fail.Add(EmitJump());
+                        _fs.FreeReg = markP;
+                        if (p.CaseLiterals != null)
+                        {
+                            for (int bi = 0; bi < p.CaseLiterals.Count; bi++)
+                            {
+                                if (p.CaseLiterals[bi] is not { } clit) continue;
+                                int fc = Alloc();
+                                Alloc(2);
+                                Emit(OpCode.GetGlobal, fc, KString("__cameo_union_field"));
+                                Emit(OpCode.Move, fc + 1, scrutReg);
+                                Emit(OpCode.LoadInt, fc + 2, bi);
+                                Emit(OpCode.Call, fc, 3, 2);
+                                _fs.FreeReg = fc + 1;
+                                int rk = ExprToRK(clit);
+                                Emit(OpCode.Eq, 0, fc, rk);
+                                fail.Add(EmitJump());
+                                _fs.FreeReg = markP;
+                            }
+                        }
                         matched.Add(EmitJump());
+                        PatchHere(fail);
                         _fs.FreeReg = markP;
                     }
                     else if (p.RecordFields != null)

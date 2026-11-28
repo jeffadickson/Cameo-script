@@ -1,0 +1,94 @@
+// Pure functional event-sourced state machine (--hermetic):
+// immutable readonly records, discriminated union events & errors, `with` copy-updates,
+// guarded exhaustive match, and audit-trail replay via List.scan and Result.andThen.
+
+enum Status {
+    "draft",
+    "submitted",
+    "approved",
+    "shipped",
+    "cancelled"
+}
+
+readonly record Order {
+    id: string
+    status: Status
+    totalCents: integer
+    tracking?: string
+    history: List<string>
+}
+
+union OrderEvent {
+    AddItem(sku: string, priceCents: integer),
+    Submit,
+    Approve(approver: string),
+    Ship(tracking: string),
+    Cancel(reason: string)
+}
+
+fn step(order: Order, ev: OrderEvent) -> Result<Order, string> {
+    return match ev {
+        OrderEvent.AddItem(sku, price) if order.status == "draft" && price > 0 => ok(order with {
+            totalCents = order.totalCents + price,
+            history = order.history + [$"add:{sku}"]
+        }),
+        OrderEvent.AddItem(_, price) if price <= 0 => err("item price must be positive"),
+        OrderEvent.AddItem(_, _) => err($"cannot add items in state '{order.status}'"),
+        OrderEvent.Submit if order.status == "draft" && order.totalCents > 0 => ok(order with {
+            status = "submitted",
+            history = order.history + ["submit"]
+        }),
+        OrderEvent.Submit => err($"cannot submit from '{order.status}' (total={order.totalCents})"),
+        OrderEvent.Approve(who) if order.status == "submitted" => ok(order with {
+            status = "approved",
+            history = order.history + [$"approve:{who}"]
+        }),
+        OrderEvent.Approve(_) => err($"cannot approve from '{order.status}'"),
+        OrderEvent.Ship(code) if order.status == "approved" => ok(order with {
+            status = "shipped",
+            tracking = code,
+            history = order.history + [$"ship:{code}"]
+        }),
+        OrderEvent.Ship(_) => err($"cannot ship from '{order.status}'"),
+        OrderEvent.Cancel(reason) if order.status != "shipped" && order.status != "cancelled" => ok(order with {
+            status = "cancelled",
+            history = order.history + [$"cancel:{reason}"]
+        }),
+        OrderEvent.Cancel(_) => err($"cannot cancel from '{order.status}'")
+    }
+}
+
+let initial = Order {
+    id = "ORD-1001",
+    status = "draft",
+    totalCents = 0,
+    history = []
+}
+
+let happyEvents: List<OrderEvent> = [
+    OrderEvent.AddItem("MCU-32", 1450),
+    OrderEvent.AddItem("REG-3V3", 325),
+    OrderEvent.Submit,
+    OrderEvent.Approve("ada"),
+    OrderEvent.Ship("TRK-8842")
+]
+
+// Replay full event stream with List.scan to preserve every intermediate state.
+let states = happyEvents.scan(ok(initial) as Result<Order, string>, (acc, ev) => acc.andThen((o) => step(o, ev)))
+for entry in states.enumerate() {
+    let [idx, st] = entry
+    match st {
+        Ok(o) => print($"step {idx - 1}: status={o.status} total={o.totalCents} tracking={o.tracking ?? '-'}"),
+        Err(msg) => print($"step {idx - 1}: ERROR {msg}")
+    }
+}
+
+// Verify original initial state is untouched and invalid transition fails cleanly.
+let finalOrder = states.last().value()
+print($"initial untouched: status={initial.status}, total={initial.totalCents}")
+print("audit log: " .. finalOrder.history.join(" -> "))
+
+match step(finalOrder, OrderEvent.Cancel("too late")) {
+    Ok(_) => print("unexpected cancel"),
+    Err(msg) => print($"rejected transition: {msg}")
+}

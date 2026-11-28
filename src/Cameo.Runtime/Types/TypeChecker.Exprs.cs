@@ -149,8 +149,10 @@ public sealed partial class TypeChecker
                 {
                     if (c.IsTuple) return CheckMulti(e, expected).First;
                     TType target = ResolveType(c.Types[0], _scope);
-                    if (IsMultiExpr(c.Inner)) CheckMulti(c.Inner, null);
-                    else CheckExpr(c.Inner, _cameoMode && c.Inner is TableExpr && AsRecord(target, out var cr, out _) && cr.CameoRecordId != null ? target : null);
+                    if (IsMultiExpr(c.Inner))
+                        CheckMulti(c.Inner, c.Inner is CallExpr { Callee: NameExpr { Name: "ok" or "err" } } ? target : null);
+                    else
+                        CheckExpr(c.Inner, _cameoMode && c.Inner is TableExpr && AsRecord(target, out var cr, out _) && cr.CameoRecordId != null ? target : null);
                     return target;
                 }
             case IsExpr ie:
@@ -503,7 +505,7 @@ public sealed partial class TypeChecker
                 Err(val, $"cannot override method '{field}' in 'with' copy-update");
                 continue;
             }
-            TType vt = Widen(CheckExpr(val, ftype));
+            TType vt = CheckExpr(val, ftype);
             AssignCheck(val, vt, ftype, $"in 'with' update for field '{field}'");
         }
         return srcT;
@@ -543,6 +545,12 @@ public sealed partial class TypeChecker
                 if (p.IsWildcard)
                 {
                     if (unconditional) hasWildcard = true;
+                    if (p.Binding != null)
+                    {
+                        var bv = new VarInfo { Name = p.Binding.Name, Type = wideScrut, Attrib = "const" };
+                        Track(armScope, bv, p.Binding, "variable");
+                        armScope.Declare(bv);
+                    }
                 }
                 else if (p.TypeTest != null)
                 {
@@ -563,13 +571,14 @@ public sealed partial class TypeChecker
                 }
                 else if (p.CaseName != null)
                 {
+                    bool hasLiteralSub = p.CaseLiterals != null && p.CaseLiterals.Any(l => l != null);
                     // Result<T, E> Ok(v) / Err(e) pattern
                     if (p.CaseUnionName == null && p.CaseName is "Ok" or "Err" && isResultScrut)
                     {
                         bool isOk = p.CaseName == "Ok";
                         p.IsResultOk = isOk;
                         p.IsResultErr = !isOk;
-                        if (unconditional)
+                        if (unconditional && !hasLiteralSub)
                         {
                             if (isOk) coveredOk = true; else coveredErr = true;
                         }
@@ -583,6 +592,8 @@ public sealed partial class TypeChecker
                             Track(armScope, bv, rb, "variable");
                             armScope.Declare(bv);
                         }
+                        if (p.CaseLiterals is { Count: >= 1 } && p.CaseLiterals[0] is { } rlit)
+                            AssignCheck(rlit, CheckExpr(rlit, payloadT), payloadT, $"in '{p.CaseName}' pattern");
                     }
                     else
                     {
@@ -617,7 +628,7 @@ public sealed partial class TypeChecker
                         }
                         p.ResolvedUnionId = targetUnion.UnionId;
                         p.ResolvedCaseTag = ucase.Tag;
-                        if (unconditional && ReferenceEquals(targetUnion, unionScrut))
+                        if (unconditional && !hasLiteralSub && ReferenceEquals(targetUnion, unionScrut))
                             coveredUnionTags.Add(ucase.Tag);
 
                         int expectedArity = ucase.FieldTypes.Count;
@@ -628,9 +639,11 @@ public sealed partial class TypeChecker
                         {
                             for (int bi = 0; bi < Math.Min(givenArity, expectedArity); bi++)
                             {
+                                TType ft = targetSubst != null ? Subst(ucase.FieldTypes[bi], targetSubst) : ucase.FieldTypes[bi];
+                                if (p.CaseLiterals != null && bi < p.CaseLiterals.Count && p.CaseLiterals[bi] is { } clit)
+                                    AssignCheck(clit, CheckExpr(clit, ft), ft, $"in '{targetUnion.Name}.{ucase.Name}' pattern");
                                 AttribName? bn = p.CaseBindings[bi];
                                 if (bn == null) continue;
-                                TType ft = targetSubst != null ? Subst(ucase.FieldTypes[bi], targetSubst) : ucase.FieldTypes[bi];
                                 var bv = new VarInfo { Name = bn.Name, Type = ft, Attrib = "const" };
                                 Track(armScope, bv, bn, "variable");
                                 armScope.Declare(bv);

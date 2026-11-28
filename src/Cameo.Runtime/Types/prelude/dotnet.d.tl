@@ -110,8 +110,8 @@ global record Future<T>
    -- what it captures and its arguments are copied there, and the result is copied back
    parallel: function<U>(function(...: any): (U), ...: any): Future<U>
    processors: function(): integer
-   allOf: function<U>({Future<U>}): Future<{U}>
-   anyOf: function<U>({Future<U>}): Future<U>
+   allOf: function<U>({Future<U>} | List<Future<U>>): Future<{U}>
+   anyOf: function<U>({Future<U>} | List<Future<U>>): Future<U>
 
    -- railway style: returns the value, or nil and a typed error; never raises
    await: function(self, ? number, ? boolean): T, FutureError
@@ -781,6 +781,8 @@ global record List<T>
    new: function<U>(? integer): List<U>
    of: function<U>(U...): List<U>
    from: function<U>({U} | List<U>): List<U>
+   from: function<U>(Set<U>): List<U>
+   range: function(integer, integer, ? integer): List<integer>
 
    push: function(self, T...): integer
    pop: function(self): T
@@ -796,7 +798,12 @@ global record List<T>
    slice: function(self, ? integer, ? integer): List<T>
    join: function(self, ? string): string
    reverse: function(self): List<T>
+   reversed: function(self): List<T>
    sort: function(self, ? function(T, T): boolean): List<T>
+   sorted: function(self, ? function(T, T): boolean): List<T>
+   sum: function(self): T
+   min: function(self): T
+   max: function(self): T
    map: function<U>(self, function(T, integer): U): List<U>
    filter: function(self, function(T, integer): boolean): List<T>
    reduce: function<A>(self, A, function(A, T, integer): A): A
@@ -816,6 +823,7 @@ global record List<T>
    sortBy: function<K>(self, function(T, integer): K, ? boolean): List<T>
    minBy: function<K>(self, function(T, integer): K): T
    maxBy: function<K>(self, function(T, integer): K): T
+   sumBy: function(self, function(T, integer): integer): integer
    sumBy: function(self, function(T, integer): number): number
    find: function(self, function(T, integer): boolean): T
    first: function(self, ? function(T, integer): boolean): T

@@ -1,12 +1,11 @@
 // Existing futures compose asynchronous work; this is not structured task ownership.
-let pending = {
+let pending = [
     Future.delay(0.001, 10),
     Future.delay(0.001, 20),
     Future.delay(0.001, 30)
-}
+]
 let values = Future.allOf(pending).get()
-let total = Query.from(values)
-    .sum((value) => value)
+let total = List.from(values).sum()
 let worker = Future.parallel((value: integer) => value * value, 7).get()
 let cancelled = Future.delay(0.001)
 cancelled.cancel()

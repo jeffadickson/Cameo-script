@@ -126,6 +126,7 @@ internal sealed class ValueTransfer
         copy.Guarded = t.Guarded;
         copy.GuardTag = t.GuardTag;
         copy.IsCameoInstanceMeta = t.IsCameoInstanceMeta;
+        copy.IsReadonlyRecord = t.IsReadonlyRecord;
         copy.Frozen = t.Frozen;
         return copy;
     }
@@ -142,6 +143,7 @@ internal sealed class ValueTransfer
     private LuaFunction CopyFunction(LuaFunction f)
     {
         if (TryStandard(f, out Value std)) return std.AsFunction;
+        if (f is NativeFunction { IsTransferable: true }) return f;
         if (_memo.TryGetValue(f, out object? done)) return (LuaFunction)done;
         if (f is not Closure cl)
             throw new TransferException($"cannot send the host function '{f.Name}' to another VM");

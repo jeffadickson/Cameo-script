@@ -1,18 +1,18 @@
 // Offline by default; an explicit URL uses the permission-controlled HTTP API.
-record Profile {
+readonly record Profile {
     name: string
     visits: integer
 }
 
 fn readSource(root: string, input: string) -> string {
-    if input.match("^https?://") {
+    if input =~ /^https?:\/\// {
         let response = aio.httpGet(input).get()
         if response.status < 200 || response.status >= 300 {
             error($"HTTP {response.status}", 0)
         }
         return response.body
     }
-    return aio.readFile(root .. "/" .. input).get()
+    return aio.readFile($"{root}/{input}").get()
 }
 
 fn profileFrom(source: string) -> Profile {
@@ -24,18 +24,18 @@ fn profileFrom(source: string) -> Profile {
     if !(object.name is string) { error("$.name: expected string", 0) }
     if !(object.visits is integer) { error("$.visits: expected integer", 0) }
     // Casts follow runtime checks; missing values never become a default zero.
-    return {name = object.name as string, visits = object.visits as integer}
+    return Profile { name = object.name as string, visits = object.visits as integer }
 }
 
 fn main() {
-    let root = arg[1] || "examples/fixtures"
-    let input = arg[2] || "profile.json"
+    let root = arg[1] ?? "examples/fixtures"
+    let input = arg[2] ?? "profile.json"
     let profile = profileFrom(readSource(root, input))
     print($"Hello {profile.name}: {profile.visits} visits")
 }
 
 let ok, issue = pcall(main)
 if !ok {
-    io.stderr.write(tostring(issue) .. "\n")
+    io.stderr.write($"{issue}\n")
     os.exit(2)
 }

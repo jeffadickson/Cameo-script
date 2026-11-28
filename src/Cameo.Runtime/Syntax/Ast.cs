@@ -382,6 +382,7 @@ public sealed class MatchPattern : Node
     public string? CaseUnionName;
     public string? CaseName;
     public List<AttribName?>? CaseBindings;
+    public List<Expr?>? CaseLiterals;
     public string? ResolvedUnionId;
     public int ResolvedCaseTag = -1;
     public bool IsResultOk;

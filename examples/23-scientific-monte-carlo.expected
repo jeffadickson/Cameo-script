@@ -1,0 +1,5 @@
+ambient=25C p95=85.85C margin=19.15C [PASS]
+ambient=40C p95=95.97C margin=9.03C [PASS]
+ambient=55C p95=105.28C margin=-0.28C [WARN]
+deterministic repeat match: true
+fleet heatsink budget: $4500.00, fan gain=0.625 (none)

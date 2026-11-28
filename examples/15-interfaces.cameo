@@ -56,8 +56,8 @@ let custom: Greeter = {
     greet = (who) => $"Welcome, {who}!"
 }
 
-let greeters: {Greeter} = { r2, bb8, ada, custom }
-for _, g in ipairs(greeters) {
+let greeters: List<Greeter> = [r2, bb8, ada, custom]
+for g in greeters {
     announce(g, "Grace")
 }
 

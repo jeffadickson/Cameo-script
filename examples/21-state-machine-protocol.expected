@@ -1,0 +1,9 @@
+step 0: status=draft total=0 tracking=-
+step 1: status=draft total=1450 tracking=-
+step 2: status=draft total=1775 tracking=-
+step 3: status=submitted total=1775 tracking=-
+step 4: status=approved total=1775 tracking=-
+step 5: status=shipped total=1775 tracking=TRK-8842
+initial untouched: status=draft, total=0
+audit log: add:MCU-32 -> add:REG-3V3 -> submit -> approve:ada -> ship:TRK-8842
+rejected transition: cannot cancel from 'shipped'

@@ -587,6 +587,11 @@ public static class FutureLib
             for (int i = 1; i <= t.Length; i++)
                 list.Add(t.GetInt(i).O as LuaFuture ?? throw c.ArgError(0, $"element {i} is not a Future"));
         }
+        else if (c.Count == 1 && c[0].O is LuaList ll)
+        {
+            for (int i = 0; i < ll.Items.Count; i++)
+                list.Add(ll.Items[i].O as LuaFuture ?? throw c.ArgError(0, $"element {i + 1} is not a Future"));
+        }
         else
         {
             for (int i = 0; i < c.Count; i++) list.Add(Check(ref c, i));

@@ -1,0 +1,7 @@
+ingested: 5 valid (4 unique), 2 rejected (bad-watts:dev-bad; malformed:corrupt-row)
+region us-west:190W(med) peak=dev-c(260W)
+region us-east:340W(high) peak=dev-b(340W)
+region eu-west:450W(high) peak=dev-d(480W)
+sorted watts: 120, 260, 340, 480
+2-pt moving avg: 190, 300, 410
+batches: [120,260] [340,480]

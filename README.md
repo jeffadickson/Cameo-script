@@ -32,7 +32,7 @@
 | `src/Cameo.Units` | Physical units bridge (`external/SharpUnits`) |
 | `src/Cameo.SafeNumerics` | Safe integers, `Fixed64`, `Decimal64`/`128` bridge (`external/SharpSafeNumerics`) |
 | `embed/cameo_embed` | Standalone freestanding C++20 `StaticVm` + NexRT adapter (`cameo_embed_vm.hpp`, `cameo_embed_nexrt.hpp`) |
-| `examples/` | 18 runnable Cameo programs + managed `CameoHost` sample |
+| `examples/` | 24 runnable Cameo 1.0 programs (all `fmt --check` verified) + managed `CameoHost` sample |
 | `editors/vscode/` | VS Code syntax highlighting (`source.cameo`), save-time diagnostics, and built-in `cameo lsp` integration |
 | `docs/` | Cameo 1.0 specification (`spec-v1.md`), language guide (`language.md`), embedded VM guide (`embed.md`), authoring, embedding, JIT |
 | `tests/Cameo.Tests` | xUnit, CsCheck, and Hedgehog test suite |
@@ -47,11 +47,13 @@ cd Cameo-script
 ./check.sh
 ```
 
-Run a script or compile an embedded hardware diagnostic image:
+Run hermetic examples or compile an embedded hardware diagnostic image:
 
 ```bash
 dotnet run --project src/Cameo.Cli -- run --hermetic examples/16-hermetic-engineering.cameo
-dotnet run --project src/Cameo.Cli -- run --hermetic examples/18-functional-modeling.cameo
+dotnet run --project src/Cameo.Cli -- run --hermetic examples/19-hermetic-build-graph.cameo
+dotnet run --project src/Cameo.Cli -- run --hermetic examples/20-algebraic-expr-eval.cameo
+dotnet run --project src/Cameo.Cli -- run --hermetic examples/23-scientific-monte-carlo.cameo
 dotnet run --project src/Cameo.Cli -- embed --boot-only-closures --out-header diag.hpp --out-hex diag.hex --out-map diag.map.json examples/17-embed-axi-debug.cameo
 ```
 

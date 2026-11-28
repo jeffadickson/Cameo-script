@@ -1,5 +1,5 @@
 // Decode and validate at the boundary; the report only sees valid work items.
-record WorkItem {
+readonly record WorkItem {
     title: string
     owner: string
     hours: number
@@ -8,7 +8,7 @@ record WorkItem {
 
 fn workItem(row: {string:string}, index: integer) -> WorkItem {
     let hours = tonumber(row.hours)
-    if !hours || hours != hours || hours == math.huge || hours < 0 {
+    if !hours || !math.isfinite(hours) || hours < 0 {
         error($"row {index + 1}.hours: expected a finite nonnegative number", 0)
     }
     if !row.title || row.title == "" || !row.owner || row.owner == "" {
@@ -17,30 +17,28 @@ fn workItem(row: {string:string}, index: integer) -> WorkItem {
     if row.done != "true" && row.done != "false" {
         error($"row {index + 1}.done: expected true or false", 0)
     }
-    return {title = row.title, owner = row.owner, hours = hours, done = row.done == "true"}
+    return WorkItem { title = row.title, owner = row.owner, hours = hours, done = row.done == "true" }
 }
 
 fn main() {
-    let root = arg[1] || "examples/fixtures"
-    let path = root .. "/" .. (arg[2] || "tasks.csv")
+    let root = arg[1] ?? "examples/fixtures"
+    let path = $"{root}/{arg[2] ?? 'tasks.csv'}"
     let source = aio.readFile(path).get()
     let rows = unwrap(csv.decode(source))
-    let items: {WorkItem} = {}
-    for index, row in ipairs(rows) {
-        table.insert(items, workItem(row, index))
-    }
+    let items = List.from(rows).map((row, idx) => workItem(row, idx))
 
-    let report = Query.from(items)
-        .where((item) => !item.done)
-        .orderByDescending((item) => item.hours)
-        .select((item) => $"{item.owner}: {item.title} ({item.hours} h)")
-        .toList()
-    for _, line in ipairs(report) { print(line) }
+    let report = items
+        .filter((item) => !item.done)
+        .sortBy((item) => item.hours, true)
+        .map((item) => $"{item.owner}: {item.title} ({item.hours} h)")
+    for line in report {
+        print(line)
+    }
 }
 
 // This command aborts on failure. Present it once, retaining exit code 2.
 let ok, issue = pcall(main)
 if !ok {
-    io.stderr.write(tostring(issue) .. "\n")
+    io.stderr.write($"{issue}\n")
     os.exit(2)
 }

@@ -1,0 +1,59 @@
+// Deterministic scientific & physical engineering simulation (--hermetic):
+// explicit-seed math.rng, FloatArray stats & 1D interpolation, ISO 80000 SharpUnits,
+// SharpSafeNumerics Decimal64/Fixed64, and deterministic parallel.map parameter sweep.
+
+readonly record SweepPoint {
+    ambientC: number
+    p95JunctionC: number
+    marginC: number
+    compliant: boolean
+}
+
+let maxJunction = units.point(105.0, "°C")
+let thermalR = units.qty(2.4, "K/W")
+let nominalPower = units.qty(22.0, "W")
+
+// Deterministic thermal derating curve (ambient °C -> power scale factor).
+let curveTemp = FloatArray.from([20.0, 35.0, 50.0, 65.0])
+let curveScale = FloatArray.from([1.00, 0.96, 0.88, 0.72])
+freeze(curveTemp)
+freeze(curveScale)
+
+fn runMonteCarlo(ambientC: number, seed: integer, samples: integer = 200) -> SweepPoint {
+    let rng = math.rng(seed)
+    let scale = FloatArray.interp(ambientC, curveTemp, curveScale)
+    let basePowerW = (nominalPower * scale).in_unit("W").value
+    let rTh = thermalR.value
+
+    // Simulate +/-5% power variation and +/-8% thermal resistance tolerance.
+    let pSamples = rng.normals(samples, basePowerW, basePowerW * 0.05)
+    let rSamples = rng.normals(samples, rTh, rTh * 0.08)
+    let junctions = pSamples * rSamples + ambientC
+
+    let p95 = junctions.quantile(0.95)
+    let margin = maxJunction.value - p95
+    return SweepPoint {
+        ambientC = ambientC,
+        p95JunctionC = p95,
+        marginC = margin,
+        compliant = margin >= 5.0
+    }
+}
+
+let ambients: List<number> = [25.0, 40.0, 55.0]
+let results = parallel.map(ambients, (t: number) -> SweepPoint => runMonteCarlo(t, 20261128 + math.tointeger(t), samples = 250))
+
+for pt in results {
+    let status = if pt.compliant { "PASS" } else { "WARN" }
+    print($"ambient={string.format('%.0f', pt.ambientC)}C p95={string.format('%.2f', pt.p95JunctionC)}C margin={string.format('%.2f', pt.marginC)}C [{status}]")
+}
+
+// Verify reproducibility: identical seed gives bit-identical quantile.
+let recheck = runMonteCarlo(40.0, 20261168, samples = 250)
+print($"deterministic repeat match: {recheck == results.get(2)}")
+
+// Exact Decimal64 heatsink upgrade cost and Q32.32 Fixed64 fan gain.
+let unitUpgrade = safenum.dec64("3.75")
+let fleetCost = unitUpgrade * safenum.dec64(1200)
+let gain, gainErr = safenum.fixedFromRatio(5, 8)
+print($"fleet heatsink budget: ${fleetCost}, fan gain={gain} ({gainErr})")

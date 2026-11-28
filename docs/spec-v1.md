@@ -83,11 +83,13 @@ WithExpr      := PostfixExpr "with" "{" Ident "=" Expr { "," Ident "=" Expr } [ 
 MatchExpr     := "match" Expr "{" MatchArm { "," MatchArm } [ "," ] "}" ;
 MatchArm      := MatchPattern { "|" MatchPattern } [ "if" Expr ] "=>" ( BraceBlock | Expr ) ;
 MatchPattern  := "_"
+               | LowerIdent
                | Literal [ ("..=" | "..") Literal ]
                | "is" Type [ "(" Ident ")" ]
-               | ( "Ok" | "Err" ) "(" ( Ident | "_" ) ")"
-               | [ Ident "." ] Ident [ "(" ( Ident | "_" ) { "," ( Ident | "_" ) } ")" ]
-               | Ident "{" RecordPatField { "," RecordPatField } [ "," ] "}" ;
+               | ( "Ok" | "Err" ) "(" CaseArg ")"
+               | [ UpperIdent "." ] UpperIdent [ "(" CaseArg { "," CaseArg } ")" ]
+               | UpperIdent "{" RecordPatField { "," RecordPatField } [ "," ] "}" ;
+CaseArg       := Literal | Ident | "_" ;
 RecordPatField := Ident [ "=" Literal ] ;
 
 ListExpr      := "[" [ Expr { "," Expr } [ "," ] ] "]"
@@ -101,6 +103,8 @@ CompClauses   := { "for" Ident [ "," Ident ] "in" Expr [ "if" Expr ] }+ ;
 SliceExpr     := PostfixExpr "[" [ Expr ] ":" [ Expr ] "]" ;
 ArrowExpr     := "(" [ ParamList ] ")" [ "->" TypeList ] "=>" ( BraceBlock | Expr ) ;
 ```
+
+Note: Inside a `{ ... }` match arm block, a trailing `if ... { ... } else { ... }` expression or `match ... { ... }` expression is accepted directly as the arm's value expression, propagating expected types (such as `Result<T, E>`).
 
 ---
 
@@ -127,28 +131,44 @@ ArrowExpr     := "(" [ ParamList ] ")" [ "->" TypeList ] "=>" ( BraceBlock | Exp
 
 ---
 
-## 5. Static Type System Guarantees
+## 5. Static Type System & Collection Guarantees
 
-1. **Records:** Braced `record` declarations enforce all non-optional fields on literals; optional fields (`field?: T`) are nullable `T | nil` and omittable. `readonly record` rejects field mutation at compile time, auto-freezes instances at runtime, provides structural `==` and order-independent value hashing (usable as `Dict` keys and `Set` elements), and supports `expr with { ... }`.
-2. **Algebraic Discriminated Unions:** `union Name[<T>] { Case(f: T), Unit }` generates nominal tagged immutable values with structural `==`, value hashing, deterministic `tostring()`, generic instantiation (including polymorphic unit cases like `Option.None`), and compile-time exhaustive `match` verification.
-3. **Exhaustiveness:** `match` enforces compile-time exhaustiveness on `enum`, `union`, `Result<T, E>`, and `boolean` scrutinees. Guarded arms (`if cond`) do not count as unconditional coverage.
+1. **Records:** Braced `record` declarations enforce all non-optional fields on literals; optional fields (`field?: T`) are nullable `T | nil` and omittable. `readonly record` rejects field mutation at compile time, auto-freezes instances at runtime, provides structural `==` and order-independent value hashing (usable as `Dict` keys and `Set` elements), supports `expr with { ... }` (preserving enum literal checking), and transfers cleanly across `parallel.map` / `Future.parallel` workers.
+2. **Algebraic Discriminated Unions:** `union Name[<T>] { Case(f: T), Unit }` generates nominal tagged immutable values with structural `==`, value hashing, deterministic `tostring()`, generic instantiation (including polymorphic unit cases like `Option.None`), parallel worker transfer, and compile-time exhaustive `match` verification.
+3. **Exhaustiveness & Patterns:** `match` enforces compile-time exhaustiveness on `enum`, `union`, `Result<T, E>`, and `boolean` scrutinees. Guarded arms (`if cond`) and partial literal sub-patterns (e.g., `Expr.Lit(0)`, `Ok(0)`) do not count as unconditional coverage. Bare lowercase identifiers (`other => ...`) act as catch-all variable bindings; uppercase identifiers (`Empty => ...`) match unqualified unit union cases.
 4. **Named Arguments & Defaults:** `Param.Default` validates default expressions against declared types (or infers parameter types). Named arguments (`f(1, tag = "x")`) resolve completely at compile time with zero runtime overhead, including `.NET` `Register`/`Expose` delegates.
 5. **Forward Composition (`f >> g`):** Validates `f`'s return types against `g`'s parameter types at compile time and returns a typed composed function; integer operands retain bitwise right-shift semantics.
-6. **Physical Units & Safe Numerics:** Built-in `units` (`SharpUnits`) enforces ISO 80000 compile-time dimension and affine point safety (`QuantityPoint + QuantityPoint` rejected at compile time). `safenum` (`SharpSafeNumerics`) provides policy-checked integers, `Fixed64`, and `Decimal64`/`Decimal128`.
+6. **Collections (`List<T>`, `Dict<K, V>`, `Set<T>`):**
+   - `List<T>` separates mutating operations (`push`, `pop`, `set`, `insert`, `remove`, `clear`, `extend`, `reverse`, `sort`) from non-mutating functional operations (`reversed`, `sorted`, `slice`, `map`, `filter`, `flatMap`, `reduce`, `fold`, `scan`, `zip`, `enumerate`, `take`, `skip`, `chunk`, `windowed`, `distinct`, `distinctBy`, `groupBy`, `partition`, `sortBy`, `min`, `max`, `sum`, `minBy`, `maxBy`, `sumBy`, `find`, `first`, `last`, `count`, `any`, `all`, `toDict`, `toSet`, `parallelMap`) and `List.range(first, last [, step])`.
+   - `Dict<K, V>` and `Set<T>` remain intentionally lean: transformation is expressed via `#{ k: v for ... }` and `#[ x for ... ]` comprehensions rather than duplicating `List` combinators.
+7. **Physical Units & Safe Numerics:** Built-in `units` (`SharpUnits`) enforces ISO 80000 compile-time dimension and affine point safety (`QuantityPoint + QuantityPoint` rejected at compile time). `safenum` (`SharpSafeNumerics`) provides policy-checked integers, `Fixed64`, and `Decimal64`/`Decimal128`.
 
 ---
 
-## 6. Hermeticity Contract (`--hermetic` / `CameoEngine.CreateHermetic`)
+## 6. Design Discipline (Intentionally Excluded from Cameo 1.0)
+
+To keep Cameo 1.0 small, predictable, and embeddable without becoming a kitchen-sink language, the following are intentionally **out of scope**:
+
+- **No implicit currying or partial application** (use explicit `(x) => f(a, x)` or pipe placeholder `x |> f(a, _)`).
+- **No computation expressions, monad/typeclass syntax, or operator overloading outside record metamethods** (use `try`/`catch`, `Result.andThen`, and explicit interfaces).
+- **No custom user-defined infix operators or macro syntax inside Cameo 1.0 surface files**.
+- **No duplicate transformation method suites on `Dict`/`Set`** (use comprehensions `#{...}` / `#[...]` or `.keys()`/`.values()`/`.toList()`).
+- **No inheritance hierarchies or abstract base classes** (prefer `readonly record`, `union`, and structural/nominal `interface`).
+- **No silent null coercion or implicit global state** (explicit `??`/`?.` and explicit-seed `math.rng(seed)`).
+
+---
+
+## 7. Hermeticity Contract (`--hermetic` / `CameoEngine.CreateHermetic`)
 
 When running in `Hermetic` mode:
 - **Removed modules/functions:** `os`, `time`, `io`, `fs`, `aio`, `db`, `cli`, `debug`, `dofile`, `Future`, `jit`, `hdf5`, `fst`, `load`, `loadstring`, `setmetatable`, `collectgarbage`, `math.random`, `math.randomseed`, `crypto.random*`, `crypto.uuid`.
 - **Immutable environment:** All stdlib module tables are deep-frozen before execution; all stdlib/host keys in `_G` are immutable (`Globals.FrozenKeys`); all imported module exports are auto-frozen.
 - **Deterministic containers & formatting:** `Dict<K, V>`, `Set<T>`, and `Table` preserve insertion order. `List`, `Dict`, and `Set` guard against mutation during iteration via monotonic version counters. `tostring()` never emits CLR object hashes (`<table>`, `<function name>`, `Point { x = 1, y = 2 }`).
-- **Deterministic parallelism & PRNG:** `parallel.map` / `list.parallelMap` isolate workers with value transfer and combine chunks in deterministic order. `math.rng(seed, seed2?)` provides an explicit-seed, zero-global-state PRNG.
+- **Deterministic parallelism & PRNG:** `parallel.map` / `list.parallelMap` isolate workers with value transfer (including `readonly record`, `union`, `Result`, `List`, `Dict`, `Set`, `FloatArray`, `Quantity`, and `Decimal64`) and combine chunks in deterministic order. `math.rng(seed, seed2?)` provides an explicit-seed, zero-global-state PRNG.
 
 ---
 
-## 7. `Cameo.Embed` Subset Matrix
+## 8. `Cameo.Embed` Subset Matrix
 
 | Feature | Host / Hermetic Cameo 1.0 | `Cameo.Embed` (`CEMB` v1 / C++20 `StaticVm`) |
 | --- | --- | --- |
@@ -162,7 +182,7 @@ When running in `Hermetic` mode:
 
 ---
 
-## 8. CLI & Language Server (`cameo`)
+## 9. CLI, Language Server & Reference Examples
 
 - `cameo check [--json] <file.cameo>...` — static type check (human or JSON diagnostics).
 - `cameo run [--hermetic|--sandboxed] [--jit] [--max-steps N] [--timeout S] <file.cameo> [args...]` — execute script.
@@ -171,3 +191,19 @@ When running in `Hermetic` mode:
 - `cameo lsp` — JSON-RPC 2.0 Language Server over stdio (diagnostics, hover, go-to-definition, completion, signature help, formatting).
 - `cameo embed [...] <file.cameo>` — static `CEMB` v1 compiler, C++20 `.rodata` header/hex/map emitter, SVD regmap generator, FST trace exporter, and UART uploader.
 - `cameo repl [--sandboxed|--hermetic]` / `cameo dump` / `cameo -e|-n|-p`.
+
+### Reference Example Gallery (`examples/run.sh` — 24 programs, all `fmt --check` verified)
+
+| Range | Area | Highlights |
+| --- | --- | --- |
+| `01`–`05` | I/O, Futures & Host Embedding | File organizer, CSV/JSON validation, `Future.allOf` with `List`, managed `CameoHost` event loop |
+| `06`–`15` | Core Language & Safety | `readonly record`, range `match`, recursion, futures, `Result<T, E>`, `try`/`catch`, `using`, pipelines, interfaces |
+| `16` | Hermetic Engineering BOM | `--hermetic`, `SharpUnits` ISO 80000 affine points + SIMD series, `Decimal64`, `Fixed64`, `parallel.map` |
+| `17` | `Cameo.Embed` Bare-Metal / NexRT | Zero-heap `Ptr`, `axi.*` MMIO/burst, `dbg.*` bitfields/trace, `rtos.*` stack guards |
+| `18` | Functional Domain Modeling | Unions, `readonly record`, `with`, guards, ranges, record patterns, `\|>` with `_`, `>>` |
+| `19` | Hermetic Build Graph (Starlark) | Default/named args, `Dict`/`Set` algebra, multi-clause comprehensions, cycle detection, deep `freeze()` |
+| `20` | Algebraic Expression Evaluator | Recursive `union Expr`, literal sub-patterns (`Expr.Lit(0)`), constant folding, `Result<integer, EvalError>` |
+| `21` | Event-Sourced State Machine | Immutable `Order` transitions with `with`, guarded `match`, `List.scan` audit trail |
+| `22` | Railway ETL & Analytics Pipeline | `flatMap`, `Result.partition`, `distinct`, `groupBy`, `windowed`, `chunk`, `>>`, `\|>` with `_` |
+| `23` | Scientific Monte Carlo Simulation | Explicit-seed `math.rng`, `FloatArray` SIMD ops/quantiles/`interp`, `SharpUnits`, `parallel.map` transferring `readonly record`s |
+| `24` | Tail-Recursive Functional Algorithms | 50,000-frame O(1)-stack TCO, GCD, Collatz, binary search, `List.range`, slicing `xs[a:b]`, `>>` |

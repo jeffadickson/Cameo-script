@@ -1,0 +1,120 @@
+// F#-style algebraic data modeling (--hermetic):
+// recursive discriminated unions, exhaustive pattern matching, constant folding,
+// pretty-printing, and typed Result<integer, EvalError> evaluation.
+
+union Expr {
+    Lit(value: integer),
+    Var(name: string),
+    Neg(inner: Expr),
+    Add(left: Expr, right: Expr),
+    Mul(left: Expr, right: Expr),
+    Div(left: Expr, right: Expr)
+}
+
+union EvalError {
+    UndefinedVar(name: string),
+    DivByZero
+}
+
+fn formatExpr(e: Expr) -> string {
+    return match e {
+        Expr.Lit(v) => tostring(v),
+        Expr.Var(name) => name,
+        Expr.Neg(inner) => $"(-{formatExpr(inner)})",
+        Expr.Add(l, r) => $"({formatExpr(l)} + {formatExpr(r)})",
+        Expr.Mul(l, r) => $"({formatExpr(l)} * {formatExpr(r)})",
+        Expr.Div(l, r) => $"({formatExpr(l)} ~/ {formatExpr(r)})"
+    }
+}
+
+fn simplify(e: Expr) -> Expr {
+    return match e {
+        Expr.Lit(_) => e,
+        Expr.Var(_) => e,
+        Expr.Neg(inner) => match simplify(inner) {
+            Expr.Lit(v) => Expr.Lit(-v),
+            other => Expr.Neg(other)
+        },
+        Expr.Add(l, r) => {
+            let sl = simplify(l)
+            let sr = simplify(r)
+            match sl {
+                Expr.Lit(0) => sr,
+                Expr.Lit(a) => match sr {
+                    Expr.Lit(b) => Expr.Lit(a + b),
+                    _ => Expr.Add(sl, sr)
+                },
+                _ => match sr {
+                    Expr.Lit(0) => sl,
+                    _ => Expr.Add(sl, sr)
+                }
+            }
+        },
+        Expr.Mul(l, r) => {
+            let sl = simplify(l)
+            let sr = simplify(r)
+            match sl {
+                Expr.Lit(0) => Expr.Lit(0),
+                Expr.Lit(1) => sr,
+                Expr.Lit(a) => match sr {
+                    Expr.Lit(b) => Expr.Lit(a * b),
+                    _ => Expr.Mul(sl, sr)
+                },
+                _ => match sr {
+                    Expr.Lit(0) => Expr.Lit(0),
+                    Expr.Lit(1) => sl,
+                    _ => Expr.Mul(sl, sr)
+                }
+            }
+        },
+        Expr.Div(l, r) => Expr.Div(simplify(l), simplify(r))
+    }
+}
+
+fn eval(e: Expr, env: Dict<string, integer>) -> Result<integer, EvalError> {
+    return match e {
+        Expr.Lit(v) => ok(v),
+        Expr.Var(name) => {
+            let v = env.get(name)
+            if v == nil { err(EvalError.UndefinedVar(name)) } else { ok(v) }
+        },
+        Expr.Neg(inner) => eval(inner, env).map((v) => -v),
+        Expr.Add(l, r) => eval(l, env).andThen((a) => eval(r, env).map((b) => a + b)),
+        Expr.Mul(l, r) => eval(l, env).andThen((a) => eval(r, env).map((b) => a * b)),
+        Expr.Div(l, r) => eval(l, env).andThen((a) => eval(r, env).andThen((b) => {
+            if b == 0 {
+                return err(EvalError.DivByZero)
+            }
+            return ok(a ~/ b)
+        }))
+    }
+}
+
+fn showOutcome(label: string, r: Result<integer, EvalError>) {
+    let text = match r {
+        Ok(v) => tostring(v),
+        Err(e) => match e {
+            EvalError.UndefinedVar(name) => $"undefined variable '{name}'",
+            EvalError.DivByZero => "division by zero"
+        }
+    }
+    print($"{label}: {text}")
+}
+
+let env = freeze(#{ "x": 6, "y": 4 })
+
+// ((x * 1) + (0 + (2 * 3))) ~/ (y - 2) -> simplified to ((x + 6) ~/ 2)
+let rawExpr = Expr.Div(
+    Expr.Add(
+        Expr.Mul(Expr.Var("x"), Expr.Lit(1)),
+        Expr.Add(Expr.Lit(0), Expr.Mul(Expr.Lit(2), Expr.Lit(3)))
+    ),
+    Expr.Add(Expr.Var("y"), Expr.Neg(Expr.Lit(2)))
+)
+let folded = simplify(rawExpr)
+print($"raw:    {formatExpr(rawExpr)}")
+print($"folded: {formatExpr(folded)}")
+showOutcome("eval(raw)", eval(rawExpr, env))
+showOutcome("eval(folded)", eval(folded, env))
+showOutcome("div zero", eval(Expr.Div(Expr.Var("x"), Expr.Lit(0)), env))
+showOutcome("missing", eval(Expr.Add(Expr.Var("x"), Expr.Var("z")), env))

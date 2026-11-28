@@ -1,0 +1,6 @@
+raw:    (((x * 1) + (0 + (2 * 3))) ~/ (y + (-2)))
+folded: ((x + 6) ~/ (y + -2))
+eval(raw): 6
+eval(folded): 6
+div zero: division by zero
+missing: undefined variable 'z'

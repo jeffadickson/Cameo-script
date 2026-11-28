@@ -1,9 +1,6 @@
 // Named functions bind locally before their bodies, so recursion needs no global.
 fn factorial(n: integer) -> integer {
-    if n <= 1 {
-        return 1
-    }
-    return n * factorial(n - 1)
+    return if n <= 1 { 1 } else { n * factorial(n - 1) }
 }
 
 var processed = 0

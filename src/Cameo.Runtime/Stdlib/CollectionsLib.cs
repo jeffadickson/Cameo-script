@@ -384,6 +384,12 @@ public static class CollectionsLib
         {
             if (c[0].O is LuaList src)
                 return c.Return(Value.FromUserdata(new LuaList(c.L, new List<Value>(src.Items))));
+            if (c[0].O is LuaSet set)
+            {
+                var list = new LuaList(c.L, set.Items.Count);
+                foreach (var kv in set.Items) list.Items.Add(kv.Key);
+                return c.Return(Value.FromUserdata(list));
+            }
             if (c[0].O is FloatArray fa)
             {
                 var list = new LuaList(c.L, fa.Data.Length);
@@ -394,6 +400,20 @@ public static class CollectionsLib
             int n = t.Length;
             var res = new LuaList(c.L, n);
             for (int i = 1; i <= n; i++) res.Items.Add(t.GetInt(i));
+            return c.Return(Value.FromUserdata(res));
+        });
+        L.Register(lib, "range", static (ref CallContext c) =>
+        {
+            long first = c.CheckInt(0), last = c.CheckInt(1), step = c.OptInt(2, 1);
+            if (step == 0) throw c.ArgError(2, "step must not be zero");
+            var res = new LuaList(c.L);
+            for (long i = first; step > 0 ? i <= last : i >= last; i += step)
+            {
+                if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                res.Items.Add(Value.FromInt(i));
+                c.L.CheckArrayLength(res.Items.Count);
+                if (step > 0 ? i > long.MaxValue - step : i < long.MinValue - step) break;
+            }
             return c.Return(Value.FromUserdata(res));
         });
 
@@ -521,6 +541,13 @@ public static class CollectionsLib
             l.Version++;
             return c.Return(c[0]);
         });
+        L.RegisterInstance<LuaList>(lib, "reversed", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            var copy = new List<Value>(l.Items);
+            copy.Reverse();
+            return c.Return(Value.FromUserdata(new LuaList(c.L, copy)));
+        });
         L.RegisterInstance<LuaList>(lib, "sort", static (ref CallContext c) =>
         {
             LuaList l = CheckList(ref c, 0);
@@ -533,6 +560,60 @@ public static class CollectionsLib
             l.Items.AddRange(arr);
             l.Version++;
             return c.Return(c[0]);
+        });
+        L.RegisterInstance<LuaList>(lib, "sorted", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            Value comp = c.IsNoneOrNil(1) ? Value.Nil : c.CheckFunction(1);
+            var arr = l.Items.ToArray();
+            MergeSort(c.L, arr, comp);
+            var copy = new List<Value>(arr.Length);
+            copy.AddRange(arr);
+            return c.Return(Value.FromUserdata(new LuaList(c.L, copy)));
+        });
+        L.RegisterInstance<LuaList>(lib, "sum", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            long isum = 0;
+            double fsum = 0;
+            bool isFloat = false;
+            for (int i = 0; i < l.Items.Count; i++)
+            {
+                if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                Value v = l.Items[i];
+                if (!isFloat && v.Kind == ValueKind.Integer) isum = unchecked(isum + v.I);
+                else if (v.IsNumber)
+                {
+                    if (!isFloat) { fsum = isum; isFloat = true; }
+                    fsum += v.AsDouble;
+                }
+                else throw new LuaException($"List.sum: item {i + 1} is {LuaState.TypeNameOf(v)}, expected number");
+            }
+            return c.Return(isFloat ? Value.FromFloat(fsum) : Value.FromInt(isum));
+        });
+        L.RegisterInstance<LuaList>(lib, "min", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            if (l.Items.Count == 0) return c.Return(Value.Nil);
+            Value best = l.Items[0];
+            for (int i = 1; i < l.Items.Count; i++)
+            {
+                if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                if (c.L.LessThan(l.Items[i], best)) best = l.Items[i];
+            }
+            return c.Return(best);
+        });
+        L.RegisterInstance<LuaList>(lib, "max", static (ref CallContext c) =>
+        {
+            LuaList l = CheckList(ref c, 0);
+            if (l.Items.Count == 0) return c.Return(Value.Nil);
+            Value best = l.Items[0];
+            for (int i = 1; i < l.Items.Count; i++)
+            {
+                if (c.L.PollStep()) c.L.CheckAbortOrStep();
+                if (c.L.LessThan(best, l.Items[i])) best = l.Items[i];
+            }
+            return c.Return(best);
         });
         L.RegisterInstance<LuaList>(lib, "map", static (ref CallContext c) =>
         {

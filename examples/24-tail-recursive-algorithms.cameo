@@ -1,0 +1,59 @@
+// Functional algorithms & O(1)-stack tail-call optimization (--hermetic):
+// deep tail recursion (50,000+ frames), binary search, Euclidean GCD,
+// Collatz stopping time, slicing x[a:b], range match, and function composition >>.
+
+fn sumRange(n: integer, acc: integer = 0) -> integer {
+    if n <= 0 {
+        return acc
+    }
+    return sumRange(n - 1, acc + n)
+}
+
+fn gcd(a: integer, b: integer) -> integer {
+    if b == 0 {
+        return a
+    }
+    return gcd(b, a % b)
+}
+
+fn collatzSteps(n: integer, steps: integer = 0) -> integer {
+    if n <= 1 {
+        return steps
+    }
+    let next = if n % 2 == 0 { n ~/ 2 } else { 3 * n + 1 }
+    return collatzSteps(next, steps + 1)
+}
+
+fn binarySearch(xs: List<integer>, target: integer, lo: integer, hi: integer) -> integer {
+    if lo > hi {
+        return -1
+    }
+    let mid = (lo + hi) ~/ 2
+    let v = xs.get(mid)
+    if v == target {
+        return mid
+    }
+    if v < target {
+        return binarySearch(xs, target, mid + 1, hi)
+    }
+    return binarySearch(xs, target, lo, mid - 1)
+}
+
+print($"tco sum(50000): {sumRange(50000)}")
+print($"gcd(1071, 462): {gcd(1071, 462)}")
+print($"collatz(27): {collatzSteps(27)} steps")
+
+let sorted = [i * 3 for i in List.range(1, 10)]
+let middle = sorted[3:7]
+print("slice [3:7]: " .. middle.join(", "))
+print($"find 21 -> index {binarySearch(sorted, 21, 1, sorted.len())}")
+print($"find 20 -> index {binarySearch(sorted, 20, 1, sorted.len())}")
+
+// Compose pure transformations with >> and classify with range match.
+let transform = ((x: integer) -> integer => x * 2) >> ((x: integer) -> integer => x + 5)
+let labels = [1, 4, 12].map(transform).map((v: integer) -> string => match v {
+    0..=10 => $"{v}:small",
+    11..=20 => $"{v}:medium",
+    _ => $"{v}:large"
+})
+print("composed: " .. labels.join(", "))

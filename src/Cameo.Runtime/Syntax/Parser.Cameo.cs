@@ -1500,21 +1500,44 @@ public sealed partial class Parser
         return fields;
     }
 
-    private List<AttribName?> ParseMatchCaseBindings(Token open)
+    private void ParseMatchCaseArgs(Token open, out List<AttribName?> bindings, out List<Expr?> literals)
     {
-        var bindings = new List<AttribName?>();
+        bindings = new List<AttribName?>();
+        literals = new List<Expr?>();
         if (!IsOp(")"))
         {
             do
             {
-                Token b = ExpectName();
-                bindings.Add(b.Text == "_"
-                    ? null
-                    : At(new AttribName { Name = b.Text, Attrib = "const", IsCameoLet = true }, b));
+                Token vt = Cur;
+                if (vt.Kind == TokenKind.String)
+                {
+                    _p++;
+                    bindings.Add(null);
+                    literals.Add(At(new StringExpr { Value = vt.Text }, vt));
+                }
+                else if (vt.Kind == TokenKind.Number || (IsOp("-") && PeekTok().Kind == TokenKind.Number))
+                {
+                    bindings.Add(null);
+                    literals.Add(ParseMatchNumericLiteral());
+                }
+                else if (vt.Kind == TokenKind.Keyword && vt.Text is "true" or "false" or "nil")
+                {
+                    _p++;
+                    Expr lit = vt.Text == "nil" ? At(new NilExpr(), vt) : At(new BoolExpr { Value = vt.Text == "true" }, vt);
+                    bindings.Add(null);
+                    literals.Add(lit);
+                }
+                else
+                {
+                    Token b = ExpectName();
+                    bindings.Add(b.Text == "_"
+                        ? null
+                        : At(new AttribName { Name = b.Text, Attrib = "const", IsCameoLet = true }, b));
+                    literals.Add(null);
+                }
             } while (AcceptOp(","));
         }
         ExpectClose(")", "(", open);
-        return bindings;
     }
 
     private MatchPattern ParseMatchPattern()
@@ -1571,17 +1594,18 @@ public sealed partial class Parser
         if (t.Kind == TokenKind.Name)
         {
             _p++;
-            // Qualified union case: `Union.Case` or `Union.Case(a, b)`
+            // Qualified union case: `Union.Case` or `Union.Case(a, 0)`
             if (AcceptOp("."))
             {
                 Token caseTok = ExpectName();
                 List<AttribName?>? bindings = null;
+                List<Expr?>? literals = null;
                 if (IsOp("("))
                 {
                     Token open = _toks[_p++];
-                    bindings = ParseMatchCaseBindings(open);
+                    ParseMatchCaseArgs(open, out bindings, out literals);
                 }
-                return At(new MatchPattern { CaseUnionName = t.Text, CaseName = caseTok.Text, CaseBindings = bindings }, t);
+                return At(new MatchPattern { CaseUnionName = t.Text, CaseName = caseTok.Text, CaseBindings = bindings, CaseLiterals = literals }, t);
             }
             // Record destructuring pattern: `RecordName { field = lit, field2 }`
             if (IsOp("{"))
@@ -1589,13 +1613,20 @@ public sealed partial class Parser
                 Token open = _toks[_p++];
                 return At(new MatchPattern { RecordTypeName = t.Text, RecordFields = ParseMatchRecordFields(open) }, t);
             }
-            // Unqualified case with bindings: `Ok(v)`, `Err(e)`, `Circle(r)`
+            // Unqualified case with bindings/literals: `Ok(v)`, `Err("eof")`, `Lit(0)`
             if (IsOp("("))
             {
                 Token open = _toks[_p++];
-                return At(new MatchPattern { CaseName = t.Text, CaseBindings = ParseMatchCaseBindings(open) }, t);
+                ParseMatchCaseArgs(open, out var bindings, out var literals);
+                return At(new MatchPattern { CaseName = t.Text, CaseBindings = bindings, CaseLiterals = literals }, t);
             }
-            // Unqualified unit case: `Point`, `None`
+            // Bare lowercase identifier is a catch-all variable binding (`other => ...`);
+            // Uppercase identifier is an unqualified unit union case (`Point`, `None`).
+            if (t.Text.Length > 0 && char.IsLower(t.Text[0]))
+            {
+                var binding = At(new AttribName { Name = t.Text, Attrib = "const", IsCameoLet = true }, t);
+                return At(new MatchPattern { IsWildcard = true, Binding = binding }, t);
+            }
             return At(new MatchPattern { CaseName = t.Text }, t);
         }
         throw Error($"expected match pattern (literal, range, '_', 'is Type', union/Result case, or record pattern), got '{t}'", t);
@@ -1645,7 +1676,26 @@ public sealed partial class Parser
                 finally { _levels--; }
                 continue;
             }
-            if (IsKw("if") || IsKw("while") || IsKw("for") || IsKw("do") || IsKw("repeat") || IsKw("local")
+            if (IsKw("if"))
+            {
+                int savedIf = _p;
+                try
+                {
+                    Expr ifExpr = ParseCameoIfExpr();
+                    AcceptOp(";");
+                    if (IsOp("}"))
+                    {
+                        arm.ExprBody = ifExpr;
+                        break;
+                    }
+                }
+                catch (CameoSyntaxException) { }
+                _p = savedIf;
+                Stat? st = ParseStatement();
+                if (st != null) block.Stats.Add(st);
+                continue;
+            }
+            if (IsKw("while") || IsKw("for") || IsKw("do") || IsKw("repeat") || IsKw("local")
                 || AtCameoDeclaration("fn")
                 || (AtCameoDeclaration("enum") && TokIsOp(PeekTok(2), "{"))
                 || IsOp(";"))

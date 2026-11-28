@@ -1,0 +1,106 @@
+// Hermetic Starlark-grade build graph & dependency resolver (--hermetic):
+// readonly records, enums, default & named arguments, Dict/Set literals & comprehensions,
+// cycle detection via Result<List<string>, string>, topological ordering, and deep freeze().
+
+enum Visibility {
+    "public",
+    "internal",
+    "testonly"
+}
+
+readonly record Target {
+    name: string
+    deps: List<string>
+    tags: Set<string>
+    visibility: Visibility
+    costMs: integer
+}
+
+fn target(
+    name: string,
+    deps: List<string> = [],
+    tags: Set<string> = #[],
+    visibility: Visibility = "internal",
+    costMs: integer = 50
+) -> Target {
+    return Target {
+        name = name,
+        deps = deps,
+        tags = tags,
+        visibility = visibility,
+        costMs = costMs
+    }
+}
+
+let targets: List<Target> = [
+    target(name = "//core:math", tags = #["pure", "fast"], visibility = "public", costMs = 40),
+    target(name = "//core:units", deps = ["//core:math"], tags = #["pure", "physics"], visibility = "public", costMs = 90),
+    target(name = "//net:codec", deps = ["//core:math"], tags = #["io"], costMs = 70),
+    target(name = "//app:planner", deps = ["//core:units", "//net:codec"], tags = #["release"], visibility = "public", costMs = 120),
+    target(name = "//app:planner_test", deps = ["//app:planner"], tags = #["test", "fast"], visibility = "testonly", costMs = 30)
+]
+
+// Deep-freeze the entire build graph before analysis (Starlark-grade immutability).
+let graph = freeze(#{ t.name: t for t in targets })
+print($"graph frozen: {isFrozen(graph)}, targets: {graph.len()}")
+
+fn resolveBuildOrder(g: Dict<string, Target>, root: string) -> Result<List<string>, string> {
+    let visiting: Set<string> = #[]
+    let visited: Set<string> = #[]
+    let order: List<string> = []
+
+    fn visit(name: string) -> Result<boolean, string> {
+        if name in visited {
+            return ok(true)
+        }
+        if name in visiting {
+            return err($"dependency cycle detected at {name}")
+        }
+        let node = g.get(name)
+        if node == nil {
+            return err($"unknown target: {name}")
+        }
+        visiting.add(name)
+        for dep in node.deps {
+            let step = visit(dep)
+            if step.isErr() {
+                return step
+            }
+        }
+        visiting.delete(name)
+        visited.add(name)
+        order.push(name)
+        return ok(true)
+    }
+
+    return visit(root).map((_) => order)
+}
+
+match resolveBuildOrder(graph, "//app:planner_test") {
+    Ok(order) => {
+        let totalCost = order.sumBy((n) => graph.get(n).costMs)
+        print("build order: " .. order.join(" -> "))
+        print($"total build cost: {totalCost} ms")
+    },
+    Err(msg) => print($"error: {msg}")
+}
+
+// Multi-clause comprehension & set algebra over target tags.
+let allTags = #[tag for _, t in graph for tag in t.tags]
+let requiredTags = #["pure", "release", "signed"]
+let missingTags = requiredTags - allTags
+print("all tags: " .. allTags.toList().sorted().join(", "))
+print("missing policy tags: " .. missingTags.toList().sorted().join(", "))
+
+let publicNames = [t.name for t in targets if t.visibility == "public"]
+print("public API: " .. publicNames.join(", "))
+
+// Verify cycle detection on a cyclic overlay graph.
+let cyclic = graph | #{
+    "//cycle:a": target(name = "//cycle:a", deps = ["//cycle:b"]),
+    "//cycle:b": target(name = "//cycle:b", deps = ["//cycle:a"])
+}
+match resolveBuildOrder(cyclic, "//cycle:a") {
+    Ok(_) => print("unexpected ok"),
+    Err(msg) => print($"cycle check: {msg}")
+}

@@ -1,0 +1,68 @@
+// Railway-oriented ETL & analytics pipeline (--hermetic):
+// pipe placeholder `_`, forward function composition `>>`, Result monads,
+// and unified List<T> combinators (flatMap, distinctBy, groupBy, sortBy, windowed, chunk).
+
+readonly record Reading {
+    device: string
+    region: string
+    watts: integer
+}
+
+fn parseLine(line: string) -> Result<Reading, string> {
+    let parts = List.from(line.trim().split(","))
+    if parts.len() != 3 {
+        return err($"malformed:{line.trim()}")
+    }
+    let dev = parts.get(1).trim()
+    let reg = parts.get(2).trim()
+    let w = math.tointeger(tonumber(parts.get(3).trim()))
+    if w == nil || w < 0 {
+        return err($"bad-watts:{dev}")
+    }
+    return ok(Reading { device = dev, region = reg, watts = w })
+}
+
+fn clampPower(w: integer, maxW: integer = 500) -> integer {
+    return if w > maxW { maxW } else { w }
+}
+
+fn toKilowattMillis(w: integer) -> integer {
+    return w * 1000 ~/ 1000
+}
+
+fn formatBand(region: string, watts: integer, unit: string = "W") -> string {
+    let tier = match watts {
+        0..=100 => "low",
+        101..=300 => "med",
+        _ => "high"
+    }
+    return $"{region}:{watts}{unit}({tier})"
+}
+
+let rawBatches: List<List<string>> = [
+    [" dev-a , us-west , 120 ", "dev-b, us-east, 340", "dev-bad, us-west, -5"],
+    ["dev-c, us-west, 260", "dev-a, us-west, 120", "corrupt-row", "dev-d, eu-west, 480"]
+]
+
+let parsed = rawBatches.flatMap((batch) => batch).map(parseLine)
+let valid, errors = Result.partition(parsed)
+let unique = valid.distinct()
+print($"ingested: {valid.len()} valid ({unique.len()} unique), {errors.len()} rejected ({errors.join('; ')})")
+
+// Function composition >> and pipe placeholder _.
+let normalizeWatts = ((w: integer) -> integer => clampPower(w, maxW = 450)) >> toKilowattMillis
+let byRegion = unique.groupBy((r) => r.region)
+for region, list in byRegion {
+    let peak = list.maxBy((r) => r.watts)
+    let avg = list.sumBy((r) => r.watts) ~/ list.len()
+    let summary = normalizeWatts(avg) |> formatBand(region, _, unit = "W")
+    print($"region {summary} peak={peak.device}({peak.watts}W)")
+}
+
+// Sliding windows and batch chunks over sorted watt readings.
+let sortedWatts = unique.map((r) => r.watts).sorted()
+let movingAvg = sortedWatts.windowed(2).map((w) => w.sum() ~/ w.len())
+let batches = sortedWatts.chunk(2).map((c) => "[" .. c.join(",") .. "]")
+print("sorted watts: " .. sortedWatts.join(", "))
+print("2-pt moving avg: " .. movingAvg.join(", "))
+print("batches: " .. batches.join(" "))

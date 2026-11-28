@@ -351,5 +351,55 @@ public sealed class FunctionalCoreTests
         Assert.False(badWith.Success);
         Assert.Contains(badWith.Diagnostics, d => d.Code == "CAMEOEMB001");
     }
+
+    [Fact]
+    public void Cohesion_polish_patterns_with_enums_list_helpers_and_parallel_record_union_transfer()
+    {
+        using var engine = CameoEngine.CreateHermetic();
+        Value[] res = engine.RunString("""
+            enum Mode { "idle", "active" }
+            readonly record Box { mode: Mode, value: integer }
+            union Tok { Num(n: integer), Tag(s: string), End }
+
+            let b = Box { mode = "idle", value = 10 } with { mode = "active" }
+            let seed = ok(b) as Result<Box, string>
+            let matchedTok = match Tok.Num(0) {
+                Tok.Num(0) => "zero",
+                Tok.Num(n) => "num:" .. tostring(n),
+                other => tostring(other)
+            }
+            let matchedRes = match seed {
+                Ok(x) => {
+                    let v = x.value
+                    if v == 10 { "ten:" .. x.mode } else { "other" }
+                },
+                Err(e) => e
+            }
+
+            let rng = List.range(1, 5)
+            let rev = rng.reversed()
+            let srt = [3, 1, 2].sorted()
+            let fromSet = List.from(#[9, 4]).sorted()
+
+            let parBoxes = parallel.map([1, 2, 3], (n: integer) -> Box => Box { mode = "active", value = n * 10 })
+            let parToks = parallel.map([1, 2], (n: integer) -> Tok => Tok.Num(n))
+
+            return matchedTok, matchedRes, rng.sum(), rng.min(), rng.max(),
+                   rev.join(","), srt.join(","), fromSet.join(","),
+                   parBoxes.get(2) == Box { mode = "active", value = 20 },
+                   parToks.get(1) == Tok.Num(1)
+            """);
+
+        Assert.Equal("zero", res[0].AsString);
+        Assert.Equal("ten:active", res[1].AsString);
+        Assert.Equal(15L, res[2].I);
+        Assert.Equal(1L, res[3].I);
+        Assert.Equal(5L, res[4].I);
+        Assert.Equal("5,4,3,2,1", res[5].AsString);
+        Assert.Equal("1,2,3", res[6].AsString);
+        Assert.Equal("4,9", res[7].AsString);
+        Assert.True(res[8].AsBool);
+        Assert.True(res[9].AsBool);
+    }
 }
 

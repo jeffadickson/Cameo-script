@@ -1,0 +1,7 @@
+graph frozen: true, targets: 5
+build order: //core:math -> //core:units -> //net:codec -> //app:planner -> //app:planner_test
+total build cost: 350 ms
+all tags: fast, io, physics, pure, release, test
+missing policy tags: signed
+public API: //core:math, //core:units, //app:planner
+cycle check: dependency cycle detected at //cycle:a
