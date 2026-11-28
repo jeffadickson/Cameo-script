@@ -106,7 +106,7 @@ public sealed partial class TypeChecker
     private FuncType? _strMatch, _strFind, _strGmatch, _strUnpack, _strFormat;
     private RecordType? _sharpUnitsLib;
     private RecordType? _quantityDefinition, _symbolicUnitDefinition, _quantitySeriesDefinition;
-    private FuncType? _unitsQty, _unitsParse, _unitsUnit;
+    private FuncType? _unitsQty, _unitsParse, _unitsUnit, _unitsRange, _unitsTol;
     private PolyType? _unitsSeries;
     private FuncType? _qtyInUnit, _qtyToSi, _qtyIsEquivalent;
     private FuncType? _unitPow, _unitRoot, _unitToSi;
@@ -257,6 +257,8 @@ public sealed partial class TypeChecker
             _unitsQty = LookupField(_sharpUnitsLib, "qty") as FuncType;
             _unitsParse = LookupField(_sharpUnitsLib, "parse") as FuncType;
             _unitsUnit = LookupField(_sharpUnitsLib, "unit") as FuncType;
+            _unitsRange = LookupField(_sharpUnitsLib, "range") as FuncType;
+            _unitsTol = LookupField(_sharpUnitsLib, "tol") as FuncType;
             _unitsSeries = LookupField(_sharpUnitsLib, "series") as PolyType;
             if (_quantityDefinition != null)
             {

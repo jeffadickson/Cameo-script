@@ -87,6 +87,20 @@ global record SharpUnits
         metamethod __tostring: function(QuantitySeries): string
     end
 
+    record QuantityRange
+        userdata
+        nominal: Quantity
+        min: Quantity
+        max: Quantity
+        tolerance_pct: number
+        span: Quantity
+
+        contains: function(QuantityRange, Quantity): boolean
+        overlaps: function(QuantityRange, QuantityRange): boolean
+
+        metamethod __tostring: function(QuantityRange): string
+    end
+
     -- Named compile-time dimension aliases (all interoperable with Quantity<"unit">)
     type Resistance = Quantity<"Ohm">
     type Voltage = Quantity<"V">
@@ -113,6 +127,8 @@ global record SharpUnits
     unit: function(string): SymbolicUnit
     qty: function(number, string | SymbolicUnit): Quantity
     parse: function(string): Quantity
+    range: function(string, ? number): QuantityRange
+    tol: function(string, ? number): QuantityRange
     point: function(number, string, ? string): QuantityPoint
     series: function({number}, string, ? string): QuantitySeries
     series: function(List<number>, string, ? string): QuantitySeries

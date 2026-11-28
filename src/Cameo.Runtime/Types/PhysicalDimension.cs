@@ -224,4 +224,10 @@ public interface IUnitDimensionResolver
 {
     bool TryResolveUnitDimension(string unitExpression, out PhysicalDimension? dimension, out string? error);
     bool TryResolveQuantityLiteralDimension(string quantityLiteral, out PhysicalDimension? dimension, out string? error);
+    bool TryResolveRangeLiteralDimension(string rangeLiteral, out PhysicalDimension? dimension, out string? error)
+    {
+        dimension = null;
+        error = null;
+        return true;
+    }
 }

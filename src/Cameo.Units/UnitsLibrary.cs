@@ -23,6 +23,7 @@ public static class UnitsLibrary
     private const string MetaQuantity = "SharpUnits.Quantity";
     private const string MetaPoint = "SharpUnits.QuantityPoint";
     private const string MetaSeries = "SharpUnits.QuantitySeries";
+    private const string MetaRange = "SharpUnits.QuantityRange";
 
     /// <summary>Enables <c>units</c> and <c>SharpUnits</c> on <paramref name="engine"/> and all child workers.</summary>
     public static void Enable(ScriptEngine engine)
@@ -41,6 +42,7 @@ public static class UnitsLibrary
         CopyMeta(BuildQuantityMeta(L), L.MetaFor(MetaQuantity));
         CopyMeta(BuildPointMeta(L), L.MetaFor(MetaPoint));
         CopyMeta(BuildSeriesMeta(L), L.MetaFor(MetaSeries));
+        CopyMeta(BuildRangeMeta(L), L.MetaFor(MetaRange));
 
         var lib = new Table();
         L.Register(lib, "unit", static (ref CallContext c) =>
@@ -65,6 +67,20 @@ public static class UnitsLibrary
         {
             string lit = c.CheckText(0);
             try { return c.Return(Wrap(c.L, Bridge.Parse(lit))); }
+            catch (Exception ex) when (ex is not LuaException) { throw new LuaException($"units: {ex.Message}"); }
+        });
+        L.Register(lib, "range", static (ref CallContext c) =>
+        {
+            string lit = c.CheckText(0);
+            double defTol = c.IsNoneOrNil(1) ? 0.0 : c.CheckNumber(1);
+            try { return c.Return(Wrap(c.L, Bridge.ParseRange(lit, defTol))); }
+            catch (Exception ex) when (ex is not LuaException) { throw new LuaException($"units: {ex.Message}"); }
+        });
+        L.Register(lib, "tol", static (ref CallContext c) =>
+        {
+            string lit = c.CheckText(0);
+            double defTol = c.IsNoneOrNil(1) ? 0.0 : c.CheckNumber(1);
+            try { return c.Return(Wrap(c.L, Bridge.ParseRange(lit, defTol))); }
             catch (Exception ex) when (ex is not LuaException) { throw new LuaException($"units: {ex.Message}"); }
         });
         L.Register(lib, "point", static (ref CallContext c) =>
@@ -146,6 +162,19 @@ public static class UnitsLibrary
                 error = ex.Message;
                 return false;
             }
+        }
+
+        public bool TryResolveRangeLiteralDimension(string rangeLiteral, out PhysicalDimension? dimension, out string? error)
+        {
+            if (Bridge.Environment.TryParseRange(rangeLiteral, out var range, out string? err))
+            {
+                dimension = TryToPhysicalDimension(range.RationalDimension, out PhysicalDimension pd) ? pd : null;
+                error = null;
+                return true;
+            }
+            dimension = null;
+            error = err ?? "Invalid quantity range.";
+            return false;
         }
     }
 
@@ -346,6 +375,18 @@ public static class UnitsLibrary
         public void Freeze(HashSet<object> visited) { }
         public Value TransferTo(LuaState target, Func<Value, Value> copyChild) => Wrap(target, Series);
         public override string ToString() => $"QuantitySeries({Series.Count}, {Series.Unit.Symbol})";
+    }
+
+    private sealed class LuaRange : IUserdata, IFreezable, IValueTransferable
+    {
+        public readonly QuantityRange Range;
+        public Table? Metatable { get; set; }
+        public string TypeName => MetaRange;
+        public LuaRange(QuantityRange range, Table mt) { Range = range; Metatable = mt; }
+        public bool IsFrozen => true;
+        public void Freeze(HashSet<object> visited) { }
+        public Value TransferTo(LuaState target, Func<Value, Value> copyChild) => Wrap(target, Range);
+        public override string ToString() => Range.ToString();
     }
 
     // ------------------------------------------------------------------ metatables
@@ -688,6 +729,47 @@ public static class UnitsLibrary
         return mt;
     }
 
+    private static Table BuildRangeMeta(LuaState L)
+    {
+        var methods = new Table();
+        L.RegisterInstance<LuaRange>(methods, "contains", static (ref CallContext c) =>
+        {
+            QuantityRange r = CheckRange(ref c, 0).Range;
+            Quantity<double> q = CheckQty(ref c, 1).Qty;
+            return c.Return(r.Contains(q.ToQuantity()));
+        });
+        L.RegisterInstance<LuaRange>(methods, "overlaps", static (ref CallContext c) =>
+        {
+            QuantityRange a = CheckRange(ref c, 0).Range;
+            QuantityRange b = CheckRange(ref c, 1).Range;
+            return c.Return(a.Overlaps(b));
+        });
+
+        var mt = new Table();
+        mt.SetStr("__name", MetaRange);
+        L.Register(mt, "__index", (ref CallContext c) =>
+        {
+            LuaRange r = CheckRange(ref c, 0);
+            if (c[1].Kind == ValueKind.String)
+            {
+                switch (c[1].AsString)
+                {
+                    case "nominal": return c.Return(Wrap(c.L, r.Range.Nominal.AsGeneric<double>()));
+                    case "min": return c.Return(Wrap(c.L, r.Range.Min.AsGeneric<double>()));
+                    case "max": return c.Return(Wrap(c.L, r.Range.Max.AsGeneric<double>()));
+                    case "tolerance_pct": return c.Return(Value.FromFloat(r.Range.TolerancePercent));
+                    case "span": return c.Return(Wrap(c.L, r.Range.Span.AsGeneric<double>()));
+                }
+                Value m = methods.Get(c[1]);
+                if (!m.IsNil) return c.Return(m);
+            }
+            return c.Return(Value.Nil);
+        });
+        L.Register(mt, "__tostring", static (ref CallContext c) =>
+            c.Return(Value.FromText(CheckRange(ref c, 0).ToString())));
+        return mt;
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private static void CopyMeta(Table src, Table dst)
@@ -703,6 +785,8 @@ public static class UnitsLibrary
         Value.FromUserdata(new LuaPoint(p, GetMeta(L, MetaPoint)));
     private static Value Wrap(LuaState L, QuantitySeries<double> s) =>
         Value.FromUserdata(new LuaSeries(s, GetMeta(L, MetaSeries)));
+    private static Value Wrap(LuaState L, QuantityRange r) =>
+        Value.FromUserdata(new LuaRange(r, GetMeta(L, MetaRange)));
 
     private static Table GetMeta(LuaState L, string key)
     {
@@ -742,6 +826,8 @@ public static class UnitsLibrary
         c[i].O as LuaPoint ?? throw c.ArgError(i, "expected QuantityPoint");
     private static LuaSeries CheckSeries(ref CallContext c, int i) =>
         c[i].O as LuaSeries ?? throw c.ArgError(i, "expected QuantitySeries");
+    private static LuaRange CheckRange(ref CallContext c, int i) =>
+        c[i].O as LuaRange ?? throw c.ArgError(i, "expected QuantityRange");
 
     private static double[] ExtractDoubles(ref CallContext c, int argIndex)
     {

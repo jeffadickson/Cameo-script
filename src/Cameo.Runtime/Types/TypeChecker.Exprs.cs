@@ -2369,6 +2369,15 @@ public sealed partial class TypeChecker
             }
             return result;
         }
+        if (ReferenceEquals(f, _unitsRange) || ReferenceEquals(f, _unitsTol))
+        {
+            if (args.Count >= 1 && args[0] is StringExpr se && _unitResolver != null)
+            {
+                if (!_unitResolver.TryResolveRangeLiteralDimension(se.Value, out _, out string? rerr))
+                    Err(args[0], $"invalid quantity range '{se.Value}': {rerr}");
+            }
+            return result;
+        }
         if (ReferenceEquals(f, _unitsUnit) && _symbolicUnitDefinition != null)
         {
             if (args.Count >= 1 && args[0] is StringExpr se)

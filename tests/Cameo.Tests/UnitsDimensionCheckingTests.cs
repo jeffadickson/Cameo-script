@@ -294,4 +294,100 @@ public sealed class UnitsDimensionCheckingTests
             Assert.NotEmpty(engine.Check($"net.resistor(\"Rbad\", \"a\", \"b\", units.qty({mag}.0, \"{badUnit}\"))"));
         }, iter: 40, threads: 1);
     }
+
+    [Fact]
+    public void Native_cameo_unit_literals_and_range_tolerance_support_compile_time_checking()
+    {
+        var net = new NetlistHostFixture();
+        using var engine = CameoEngine.CreateHermetic();
+        engine.Expose("net", net);
+
+        const string script = """
+            let vcc: SharpUnits.Voltage = 2.5V
+            let ibias: SharpUnits.Current = 2.5mA
+            let r_calc: SharpUnits.Resistance = vcc / ibias
+            let r_pull = 4.7kOhm
+            let c_dec = 100nF
+            let l_choke = 4.7uH
+            let f_clk = 44MHz
+            let t_step = 10ns
+            let neg_rail = -3.3V
+
+            net.resistor("R_CALC", "in", "out", r_calc)
+            net.resistor("R_PULL", "vcc", "sda", r_pull)
+            net.capacitor("C_DEC", "vcc", "0", c_dec)
+            net.inductor("L_CHOKE", "in", "sw", l_choke)
+            net.vsrc("V_POS", "vcc", "0", vcc, 10mV)
+            net.vsrc("V_NEG", "vss", "0", neg_rail)
+            net.isrc("I_BIAS", "in", "0", ibias)
+            net.pcb_board(4in, 25.4mm)
+            net.ac(10Hz, f_clk)
+            net.tran(t_step, 1ms)
+
+            let rail = units.range("2.7V..3.3V")
+            let tol = units.tol("2.5V +/- 5%")
+            let abs_tol = units.tol("3.3V +- 100mV")
+            let v_mv = 2.5V.in_unit("mV").value
+            return r_calc.in_unit("Ohm").value, v_mv, rail.contains(3.0V), rail.contains(3.6V), tol.min.in_unit("V").value, tol.max.in_unit("V").value, abs_tol.overlaps(rail)
+            """;
+
+        IReadOnlyList<Diagnostic> diags = engine.Check(script);
+        Assert.Empty(diags);
+
+        Value[] res = engine.RunString(script);
+        Assert.Equal(1000.0, res[0].N, 9);
+        Assert.Equal(2500.0, res[1].N, 9);
+        Assert.True(res[2].AsBool);
+        Assert.False(res[3].AsBool);
+        Assert.Equal(2.375, res[4].N, 9);
+        Assert.Equal(2.625, res[5].N, 9);
+        Assert.True(res[6].AsBool);
+
+        Assert.Equal(1000.0, net.Parts[0].Value, 9);
+        Assert.Equal(4700.0, net.Parts[1].Value, 9);
+        Assert.Equal(1e-7, net.Parts[2].Value, 15);
+        Assert.Equal(4.7e-6, net.Parts[3].Value, 15);
+        Assert.Equal(2.5, net.Parts[4].Value, 9);
+        Assert.Equal(-3.3, net.Parts[5].Value, 9);
+        Assert.Equal(0.0025, net.Parts[6].Value, 12);
+
+        // Compile-time rejections for mismatched native unit literals, typos, and invalid ranges
+        Assert.NotEmpty(engine.Check("""let bad = 2.5V + 100nF"""));
+        Assert.NotEmpty(engine.Check("""net.resistor("R1", "a", "b", 100nF)"""));
+        Assert.NotEmpty(engine.Check("""net.vsrc("V1", "a", "0", 50Ohm)"""));
+        IReadOnlyList<Diagnostic> typoDiags = engine.Check("""let v = 2.5mv""");
+        Assert.NotEmpty(typoDiags);
+        Assert.Contains(typoDiags, d => d.Message.Contains("mV", StringComparison.Ordinal));
+        Assert.NotEmpty(engine.Check("""let r = units.range("2.7V..3.3A")"""));
+        Assert.NotEmpty(engine.Check("""let r = units.tol("2.5V +/- 150%")"""));
+    }
+
+    [Fact]
+    public void Fuzz_units_parse_and_range_never_crash_cameo_runtime()
+    {
+        using var engine = CameoEngine.CreateHermetic();
+        var rng = new Random(20261128);
+        const string alphabet = "0123456789.+-eE VmAOhmFHzns±%()*/\0\t";
+        var inputs = new string[1000];
+        for (int i = 0; i < inputs.Length; i++)
+        {
+            int len = rng.Next(0, 32);
+            var chars = new char[len];
+            for (int j = 0; j < len; j++) chars[j] = alphabet[rng.Next(alphabet.Length)];
+            inputs[i] = new string(chars);
+        }
+        engine.DefineValue("fuzz_inputs", inputs);
+
+        RunResult r = engine.TryRunString("""
+            var handled = 0
+            for i = 1, #fuzz_inputs {
+                let s = fuzz_inputs[i]
+                let ok1, _ = pcall(() => units.parse(s))
+                let ok2, _ = pcall(() => units.range(s))
+                handled += 1
+            }
+            return handled
+            """);
+        Assert.True(r.Value is RunCompleted rc && rc.Values[0].I == 1000, $"Unexpected fuzz outcome: {r.Value}");
+    }
 }

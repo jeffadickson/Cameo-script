@@ -2,7 +2,7 @@ using System.Text;
 
 namespace Cameo.Runtime.Syntax;
 
-public enum TokenKind { Name, Keyword, Number, String, Op, Eof, MacroQuote, Interp, Regex }
+public enum TokenKind { Name, Keyword, Number, Quantity, String, Op, Eof, MacroQuote, Interp, Regex }
 
 public sealed class Token
 {
@@ -106,8 +106,8 @@ public sealed class Lexer
         }
         else if (char.IsAsciiDigit(c) || (c == '.' && char.IsAsciiDigit(Peek())))
         {
-            t.Kind = TokenKind.Number;
-            t.Text = ReadNumber();
+            t.Text = ReadNumber(out bool isQuantity);
+            t.Kind = isQuantity ? TokenKind.Quantity : TokenKind.Number;
         }
         else if (_cameo && c == '-' && Peek() == '-')
         {
@@ -197,7 +197,7 @@ public sealed class Lexer
         if (_prev == null) return true;
         return _prev.Kind switch
         {
-            TokenKind.Number or TokenKind.String or TokenKind.Interp or TokenKind.Regex or TokenKind.Name => false,
+            TokenKind.Number or TokenKind.Quantity or TokenKind.String or TokenKind.Interp or TokenKind.Regex or TokenKind.Name => false,
             TokenKind.Keyword => _prev.Text is not ("true" or "false" or "nil" or "end"),
             TokenKind.Op => _prev.Text is not (")" or "]" or "}" or "..."),
             _ => true,
@@ -354,10 +354,18 @@ public sealed class Lexer
         }
     }
 
-    private string ReadNumber()
+    private static bool IsQuantityUnitStart(char c) =>
+        char.IsAsciiLetter(c) || c is 'Ω' or 'µ' or '°';
+
+    private static bool IsQuantityUnitPart(char c) =>
+        char.IsAsciiLetterOrDigit(c) || c is 'Ω' or 'µ' or '°';
+
+    private string ReadNumber(out bool isQuantity)
     {
+        isQuantity = false;
         int s = _pos;
-        if (Cur == '0' && (Peek() == 'x' || Peek() == 'X'))
+        bool isHex = Cur == '0' && (Peek() == 'x' || Peek() == 'X');
+        if (isHex)
         {
             _pos += 2;
             while (true)
@@ -380,12 +388,35 @@ public sealed class Lexer
                 if (char.IsAsciiDigit(c) || (c == '.' && (!_cameo || Peek() != '.'))) _pos++;
                 else if (c == 'e' || c == 'E')
                 {
-                    _pos++;
-                    if (Cur == '+' || Cur == '-') _pos++;
+                    char next = Peek();
+                    if (char.IsAsciiDigit(next) || ((next == '+' || next == '-') && char.IsAsciiDigit(Peek(2))))
+                    {
+                        _pos++;
+                        if (Cur == '+' || Cur == '-') _pos++;
+                    }
+                    else if (!_cameo || next == '+' || next == '-')
+                    {
+                        _pos++;
+                        if (Cur == '+' || Cur == '-') _pos++;
+                    }
+                    else break;
                 }
                 else break;
             }
         }
+
+        if (_cameo && !isHex && IsQuantityUnitStart(Cur))
+        {
+            while (IsQuantityUnitPart(Cur)) _pos++;
+            if (Cur == '_')
+            {
+                while (char.IsAsciiLetterOrDigit(Cur) || Cur == '_') _pos++;
+                throw Error("malformed number near '" + _src.Substring(s, _pos - s) + "'");
+            }
+            isQuantity = true;
+            return _src.Substring(s, _pos - s);
+        }
+
         if (char.IsAsciiLetter(Cur) || Cur == '_')
         {
             while (char.IsAsciiLetterOrDigit(Cur) || Cur == '_') _pos++;

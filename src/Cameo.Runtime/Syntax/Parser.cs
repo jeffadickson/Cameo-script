@@ -1141,6 +1141,11 @@ public sealed partial class Parser
                 _p++;
                 e = MakeNumber(t);
                 break;
+            case TokenKind.Quantity:
+                _p++;
+                e = MakeQuantityLiteral(t);
+                if (_allowExpressionFunctions && (IsOp(".") || (!_stopColon && IsOp(":")) || IsOp("?.") || IsOp("["))) e = ParseSuffixedRest(e);
+                break;
             case TokenKind.String:
                 _p++;
                 e = At(new StringExpr { Value = t.Text }, t);
@@ -1225,6 +1230,19 @@ public sealed partial class Parser
         if (v.IsInteger) { n.IsInteger = true; n.IntValue = v.I; }
         else n.FloatValue = v.N;
         return n;
+    }
+
+    private Expr MakeQuantityLiteral(Token t)
+    {
+        var callee = At(new IndexExpr
+        {
+            Object = At(new NameExpr { Name = "SharpUnits" }, t),
+            Key = At(new StringExpr { Value = "parse" }, t),
+            IsDot = true,
+        }, t);
+        var call = At(new CallExpr { Callee = callee }, t);
+        call.Args.Add(At(new StringExpr { Value = t.Text }, t));
+        return call;
     }
 
     private Expr ParsePrimaryExpr()
