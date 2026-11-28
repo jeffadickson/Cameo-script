@@ -21,7 +21,12 @@ for name in 16-hermetic-engineering 18-functional-modeling 19-hermetic-build-gra
   diff -u "examples/$name.expected" "$output"
 done
 
+for name in 07-recursion-and-captures 18-functional-modeling 20-algebraic-expr-eval 21-state-machine-protocol 22-railway-etl-pipeline 23-scientific-monte-carlo 24-tail-recursive-algorithms; do
+  dotnet "$cli" run --jit "examples/$name.cameo" > "$output"
+  diff -u "examples/$name.expected" "$output"
+done
+
 dotnet "$cli" embed --boot-only-closures examples/17-embed-axi-debug.cameo > /dev/null
 dotnet examples/host/bin/Release/net11.0/CameoHost.dll examples/05-embedded-events.cameo > "$output"
 diff -u examples/05-embedded-events.expected "$output"
-echo 'Cameo examples: 24 passed (fmt --check, CLI, --hermetic, Cameo.Embed static compiler, and managed host)'
+echo 'Cameo examples: 24 passed (fmt --check, CLI, --hermetic, --jit, Cameo.Embed static compiler, and managed host)'

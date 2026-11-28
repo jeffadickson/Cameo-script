@@ -61,41 +61,26 @@ public static class EmbedCompiler
         public Chunk Parse(string source, string fileName) => Parser.ParseCameo(source, fileName);
     }
 
-    /// <summary>Parses, validates the embed profile, type-checks, compiles, and lowers Cameo source to a CEMB v1 image.</summary>
-    public static EmbedCompileResult Compile(string source, string fileName = "program.cameo", EmbedCompileOptions? options = null)
+    private sealed class EmbedLoweredCameoSourceLanguage : ISourceLanguage
     {
-        ArgumentNullException.ThrowIfNull(source);
-        options ??= new EmbedCompileOptions();
-
-        var diagnostics = new List<EmbedDiagnostic>();
-
-        // 1. Parse AST first to reject dynamic dictionaries/maps, List literals, and disallowed types early.
-        try
+        public static EmbedLoweredCameoSourceLanguage Instance { get; } = new();
+        public string Name => "Cameo";
+        public string SourceExtension => ".cameo";
+        public bool UsesTaggedResults => true;
+        public Chunk Parse(string source, string fileName)
         {
-            Chunk parsed = Parser.ParseCameo(source, fileName);
-            ValidateAstProfile(parsed, fileName, diagnostics);
+            Chunk chunk = Parser.ParseCameo(source, fileName);
+            LowerReadonlyRecordsForEmbed(chunk);
+            return chunk;
         }
-        catch (CameoCompileException ex)
-        {
-            foreach (Diagnostic d in ex.Diagnostics)
-                diagnostics.Add(new("CAMEOSYNTAX", LuaText.Decode(d.Message), d.File, d.Line, d.Col));
-            if (diagnostics.Count == 0)
-                diagnostics.Add(new("CAMEOSYNTAX", ex.Message, fileName));
-            return new(null, diagnostics);
-        }
+    }
 
-        if (diagnostics.Count > 0)
-            return new(null, diagnostics);
-
-        var engineOptions = new CameoRuntimeOptions
-        {
-            TypeCheck = options.TypeCheck,
-            Libraries = CameoLibraries.Hermetic,
-            AllowDebug = false,
-            FilePolicy = FilePolicy.DenyAll,
-        };
-
-        using var engine = new ScriptEngine(engineOptions, CameoSourceLanguage.Instance);
+    private static void ConfigureEnginePreludes(
+        ScriptEngine engine,
+        EmbedCompileOptions options,
+        string fileName,
+        List<EmbedDiagnostic> diagnostics)
+    {
         if (options.IncludePtrPrelude)
             engine.DeclareGlobal(EmbedPrelude.PtrDeclarationSource, "<embed-ptr-prelude>");
         if (options.IncludeAxiPrelude)
@@ -119,6 +104,45 @@ public static class EmbedCompiler
                     : $"global {host.Name}: {host.Signature}";
             engine.DeclareGlobal(sig, $"<host:{host.Name}>");
         }
+    }
+
+    /// <summary>Parses, validates the embed profile, type-checks, compiles, and lowers Cameo source to a CEMB v1 image.</summary>
+    public static EmbedCompileResult Compile(string source, string fileName = "program.cameo", EmbedCompileOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        options ??= new EmbedCompileOptions();
+
+        var diagnostics = new List<EmbedDiagnostic>();
+        bool hasReadonlyRecords = false;
+
+        // 1. Parse AST first to reject dynamic dictionaries/maps, List literals, and disallowed types early.
+        try
+        {
+            Chunk parsed = Parser.ParseCameo(source, fileName);
+            hasReadonlyRecords = ValidateAstProfile(parsed, fileName, diagnostics);
+        }
+        catch (CameoCompileException ex)
+        {
+            foreach (Diagnostic d in ex.Diagnostics)
+                diagnostics.Add(new("CAMEOSYNTAX", LuaText.Decode(d.Message), d.File, d.Line, d.Col));
+            if (diagnostics.Count == 0)
+                diagnostics.Add(new("CAMEOSYNTAX", ex.Message, fileName));
+            return new(null, diagnostics);
+        }
+
+        if (diagnostics.Count > 0)
+            return new(null, diagnostics);
+
+        var engineOptions = new CameoRuntimeOptions
+        {
+            TypeCheck = options.TypeCheck,
+            Libraries = CameoLibraries.Hermetic,
+            AllowDebug = false,
+            FilePolicy = FilePolicy.DenyAll,
+        };
+
+        using var engine = new ScriptEngine(engineOptions, CameoSourceLanguage.Instance);
+        ConfigureEnginePreludes(engine, options, fileName, diagnostics);
 
         if (diagnostics.Count > 0)
             return new(null, diagnostics);
@@ -138,7 +162,16 @@ public static class EmbedCompiler
         Proto proto;
         try
         {
-            proto = engine.Compile(source, fileName);
+            if (hasReadonlyRecords)
+            {
+                using var compileEngine = new ScriptEngine(engineOptions, EmbedLoweredCameoSourceLanguage.Instance);
+                ConfigureEnginePreludes(compileEngine, options, fileName, diagnostics);
+                proto = compileEngine.Compile(source, fileName);
+            }
+            else
+            {
+                proto = engine.Compile(source, fileName);
+            }
         }
         catch (CameoCompileException ex)
         {
@@ -965,8 +998,39 @@ public static class EmbedCompiler
     /// and <c>units</c>/<c>SharpUnits</c>/<c>safenum</c> constructs before type-checking so diagnostics
     /// are clear and deterministic.
     /// </summary>
-    private static void ValidateAstProfile(Chunk chunk, string fileName, List<EmbedDiagnostic> diags)
+    private static bool ValidateAstProfile(Chunk chunk, string fileName, List<EmbedDiagnostic> diags)
     {
+        var readonlyRecords = new HashSet<string>(StringComparer.Ordinal);
+
+        void CollectReadonlyRecords(Block? block)
+        {
+            if (block is null) return;
+            foreach (Stat s in block.Stats)
+            {
+                switch (s)
+                {
+                    case TypeDeclStat { Def: RecordTypeNode { IsReadonly: true, IsAlgebraicUnion: false } rec } tds
+                        when rec.CameoMethodStats is not { Count: > 0 }:
+                        readonlyRecords.Add(tds.Name.Name);
+                        break;
+                    case DoStat ds: CollectReadonlyRecords(ds.Body); break;
+                    case WhileStat ws: CollectReadonlyRecords(ws.Body); break;
+                    case RepeatStat rs: CollectReadonlyRecords(rs.Body); break;
+                    case IfStat ifs:
+                        foreach (var (_, body) in ifs.Clauses) CollectReadonlyRecords(body);
+                        CollectReadonlyRecords(ifs.Else);
+                        break;
+                    case ForNumStat fns: CollectReadonlyRecords(fns.Body); break;
+                    case ForInStat fis: CollectReadonlyRecords(fis.Body); break;
+                    case FunctionStat fs: CollectReadonlyRecords(fs.Body.Body); break;
+                    case LocalFunctionStat lfs: CollectReadonlyRecords(lfs.Body.Body); break;
+                    case GlobalFunctionStat gfs: CollectReadonlyRecords(gfs.Body.Body); break;
+                }
+            }
+        }
+
+        CollectReadonlyRecords(chunk.Body);
+
         void CheckType(TypeNode? t)
         {
             if (t is null) return;
@@ -1007,6 +1071,12 @@ public static class EmbedCompiler
                     {
                         diags.Add(new("CAMEOEMB001",
                             "Discriminated 'union' types allocate userdata objects on the heap and are excluded from Cameo.Embed; use 'enum' and fixed records",
+                            fileName, rec.Line, rec.Col));
+                    }
+                    else if (rec.CameoMethodStats is { Count: > 0 })
+                    {
+                        diags.Add(new("CAMEOEMB001",
+                            "Records with inline methods require runtime metatables and are excluded from Cameo.Embed; use plain or 'readonly' records with top-level 'fn' functions",
                             fileName, rec.Line, rec.Col));
                     }
                     foreach (var f in rec.Fields) CheckType(f.Type);
@@ -1134,6 +1204,12 @@ public static class EmbedCompiler
                     foreach (TypeNode ct in cast.Types) CheckType(ct);
                     break;
                 case IsExpr ise:
+                    if (ise.Type is NameTypeNode rnt && rnt.Names.Count == 1 && readonlyRecords.Contains(rnt.Names[0]))
+                    {
+                        diags.Add(new("CAMEOEMB001",
+                            $"Runtime 'is {rnt.Names[0]}' test on 'readonly record' requires metatables and is excluded from Cameo.Embed",
+                            fileName, ise.Line, ise.Col));
+                    }
                     CheckExpr(ise.Inner);
                     CheckType(ise.Type);
                     break;
@@ -1141,6 +1217,15 @@ public static class EmbedCompiler
                     CheckExpr(me.Scrutinee);
                     foreach (var arm in me.Arms)
                     {
+                        foreach (MatchPattern pat in arm.Patterns)
+                        {
+                            if (pat.TypeTest is NameTypeNode pnt && pnt.Names.Count == 1 && readonlyRecords.Contains(pnt.Names[0]))
+                            {
+                                diags.Add(new("CAMEOEMB001",
+                                    $"Runtime 'is {pnt.Names[0]}' pattern matching on 'readonly record' requires metatables and is excluded from Cameo.Embed",
+                                    fileName, pat.Line, pat.Col));
+                            }
+                        }
                         CheckExpr(arm.Guard);
                         CheckExpr(arm.ExprBody);
                         CheckBlock(arm.BlockBody);
@@ -1217,6 +1302,218 @@ public static class EmbedCompiler
         }
 
         CheckBlock(chunk.Body);
+        return readonlyRecords.Count > 0;
+    }
+
+    /// <summary>
+    /// Strips runtime metatable boilerplate (<c>__cameo_record</c> / <c>__cameo_bless</c>) from
+    /// methodless <c>readonly record</c> declarations and rewrites <c>Rec { ... }</c> constructor calls
+    /// to zero-overhead typed table literals after <see cref="ScriptEngine.Check"/> has already enforced
+    /// full compile-time <c>readonly</c> immutability and required-field validation.
+    /// </summary>
+    private static void LowerReadonlyRecordsForEmbed(Chunk chunk)
+    {
+        var roNames = new HashSet<string>(StringComparer.Ordinal);
+        var roMtVars = new HashSet<string>(StringComparer.Ordinal);
+
+        void StripBlockDecls(Block? block)
+        {
+            if (block is null) return;
+            for (int i = 0; i < block.Stats.Count; i++)
+            {
+                Stat s = block.Stats[i];
+                if (s is TypeDeclStat { Def: RecordTypeNode { IsReadonly: true, IsAlgebraicUnion: false } rec } tds &&
+                    rec.CameoMethodStats is not { Count: > 0 })
+                {
+                    roNames.Add(tds.Name.Name);
+                    if (rec.CameoMetatableVar is not null) roMtVars.Add(rec.CameoMetatableVar);
+                    rec.CameoMetatableVar = null;
+                    rec.CameoRecordId = null;
+                    rec.Where = null;
+                    rec.WhereSource = null;
+                    rec.Fields.RemoveAll(f => f.IsMetamethod && (f.Name == "__call" || f.Name == "__eq"));
+                }
+            }
+            block.Stats.RemoveAll(s =>
+                (s is LocalStat { Names.Count: 1 } ls && roMtVars.Contains(ls.Names[0].Name)) ||
+                (s is CallStat { Call: CallExpr { Callee: NameExpr { Name: "__cameo_record" }, Args.Count: >= 1 } rc } &&
+                 rc.Args[0] is NameExpr rne && roNames.Contains(rne.Name)));
+
+            foreach (Stat s in block.Stats)
+            {
+                switch (s)
+                {
+                    case DoStat ds: StripBlockDecls(ds.Body); break;
+                    case WhileStat ws: StripBlockDecls(ws.Body); break;
+                    case RepeatStat rs: StripBlockDecls(rs.Body); break;
+                    case IfStat ifs:
+                        foreach (var (_, body) in ifs.Clauses) StripBlockDecls(body);
+                        StripBlockDecls(ifs.Else);
+                        break;
+                    case ForNumStat fns: StripBlockDecls(fns.Body); break;
+                    case ForInStat fis: StripBlockDecls(fis.Body); break;
+                    case FunctionStat fs: StripBlockDecls(fs.Body.Body); break;
+                    case LocalFunctionStat lfs: StripBlockDecls(lfs.Body.Body); break;
+                    case GlobalFunctionStat gfs: StripBlockDecls(gfs.Body.Body); break;
+                }
+            }
+        }
+
+        Expr RewriteExpr(Expr e)
+        {
+            switch (e)
+            {
+                case CallExpr { Callee: NameExpr ne, Args.Count: 1 } ce
+                    when roNames.Contains(ne.Name) && ce.Args[0] is TableExpr te:
+                    te.CameoMetatableVar = null;
+                    te.CameoMetatableSym = null;
+                    te.CameoRecordId = null;
+                    foreach (TableItem item in te.Items)
+                    {
+                        if (item.Key is not null) item.Key = RewriteExpr(item.Key);
+                        item.Value = RewriteExpr(item.Value);
+                    }
+                    return new CastExpr
+                    {
+                        Inner = te,
+                        Types = [new NameTypeNode { Names = [ne.Name], Line = ne.Line, Col = ne.Col }],
+                        Line = ce.Line,
+                        Col = ce.Col,
+                    };
+                case TableExpr te:
+                    te.CameoMetatableVar = null;
+                    te.CameoMetatableSym = null;
+                    te.CameoRecordId = null;
+                    foreach (TableItem item in te.Items)
+                    {
+                        if (item.Key is not null) item.Key = RewriteExpr(item.Key);
+                        item.Value = RewriteExpr(item.Value);
+                    }
+                    return te;
+                case CallExpr ce:
+                    ce.Callee = RewriteExpr(ce.Callee);
+                    for (int i = 0; i < ce.Args.Count; i++) ce.Args[i] = RewriteExpr(ce.Args[i]);
+                    return ce;
+                case MethodCallExpr mc:
+                    mc.Object = RewriteExpr(mc.Object);
+                    for (int i = 0; i < mc.Args.Count; i++) mc.Args[i] = RewriteExpr(mc.Args[i]);
+                    return mc;
+                case IndexExpr ix:
+                    ix.Object = RewriteExpr(ix.Object);
+                    ix.Key = RewriteExpr(ix.Key);
+                    return ix;
+                case BinaryExpr be:
+                    be.Left = RewriteExpr(be.Left);
+                    be.Right = RewriteExpr(be.Right);
+                    return be;
+                case UnaryExpr ue:
+                    ue.Operand = RewriteExpr(ue.Operand);
+                    return ue;
+                case ParenExpr pe:
+                    pe.Inner = RewriteExpr(pe.Inner);
+                    return pe;
+                case CastExpr cast:
+                    cast.Inner = RewriteExpr(cast.Inner);
+                    return cast;
+                case IsExpr ise:
+                    ise.Inner = RewriteExpr(ise.Inner);
+                    return ise;
+                case FunctionExpr fn:
+                    RewriteBlock(fn.Body.Body);
+                    return fn;
+                case CameoIfExpr ie:
+                    foreach (CameoIfBranch br in ie.Branches)
+                    {
+                        if (br.Cond is not null) br.Cond = RewriteExpr(br.Cond);
+                        if (br.BlockBody is not null) RewriteBlock(br.BlockBody);
+                        if (br.ExprBody is not null) br.ExprBody = RewriteExpr(br.ExprBody);
+                    }
+                    return ie;
+                case CameoMatchExpr me:
+                    me.Scrutinee = RewriteExpr(me.Scrutinee);
+                    foreach (MatchArm arm in me.Arms)
+                    {
+                        if (arm.Guard is not null) arm.Guard = RewriteExpr(arm.Guard);
+                        if (arm.ExprBody is not null) arm.ExprBody = RewriteExpr(arm.ExprBody);
+                        if (arm.BlockBody is not null) RewriteBlock(arm.BlockBody);
+                    }
+                    return me;
+                default:
+                    return e;
+            }
+        }
+
+        void RewriteBlock(Block? block)
+        {
+            if (block is null) return;
+            foreach (Stat s in block.Stats)
+            {
+                switch (s)
+                {
+                    case LocalStat ls:
+                        for (int i = 0; i < ls.Values.Count; i++) ls.Values[i] = RewriteExpr(ls.Values[i]);
+                        break;
+                    case GlobalStat gs:
+                        for (int i = 0; i < gs.Values.Count; i++) gs.Values[i] = RewriteExpr(gs.Values[i]);
+                        break;
+                    case AssignStat ass:
+                        for (int i = 0; i < ass.Targets.Count; i++) ass.Targets[i] = RewriteExpr(ass.Targets[i]);
+                        for (int i = 0; i < ass.Values.Count; i++) ass.Values[i] = RewriteExpr(ass.Values[i]);
+                        break;
+                    case CallStat cs:
+                        cs.Call = RewriteExpr(cs.Call);
+                        break;
+                    case DoStat ds:
+                        RewriteBlock(ds.Body);
+                        break;
+                    case WhileStat ws:
+                        ws.Cond = RewriteExpr(ws.Cond);
+                        RewriteBlock(ws.Body);
+                        break;
+                    case RepeatStat rs:
+                        RewriteBlock(rs.Body);
+                        rs.Cond = RewriteExpr(rs.Cond);
+                        break;
+                    case IfStat ifs:
+                        for (int i = 0; i < ifs.Clauses.Count; i++)
+                        {
+                            var (cond, body) = ifs.Clauses[i];
+                            ifs.Clauses[i] = (RewriteExpr(cond), body);
+                            RewriteBlock(body);
+                        }
+                        RewriteBlock(ifs.Else);
+                        break;
+                    case ForNumStat fns:
+                        fns.Start = RewriteExpr(fns.Start);
+                        fns.Limit = RewriteExpr(fns.Limit);
+                        if (fns.Step is not null) fns.Step = RewriteExpr(fns.Step);
+                        RewriteBlock(fns.Body);
+                        break;
+                    case ForInStat fis:
+                        for (int i = 0; i < fis.Exprs.Count; i++) fis.Exprs[i] = RewriteExpr(fis.Exprs[i]);
+                        RewriteBlock(fis.Body);
+                        break;
+                    case FunctionStat fs:
+                        RewriteBlock(fs.Body.Body);
+                        break;
+                    case LocalFunctionStat lfs:
+                        RewriteBlock(lfs.Body.Body);
+                        break;
+                    case GlobalFunctionStat gfs:
+                        RewriteBlock(gfs.Body.Body);
+                        break;
+                    case ReturnStat ret:
+                        for (int i = 0; i < ret.Values.Count; i++) ret.Values[i] = RewriteExpr(ret.Values[i]);
+                        break;
+                    case MatchStat ms:
+                        RewriteExpr(ms.Match);
+                        break;
+                }
+            }
+        }
+
+        StripBlockDecls(chunk.Body);
+        if (roNames.Count > 0) RewriteBlock(chunk.Body);
     }
 
     private static bool FitsInt16(int v) => v >= short.MinValue && v <= short.MaxValue;

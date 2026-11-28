@@ -24,13 +24,12 @@ public sealed record class JitError(JitErrorKind Kind, string Message);
 public delegate int CompiledBody(LuaState L, LuaThread th, int @base, int nargs, Closure cl, Value[] k);
 
 /// <summary>
-/// Translates bytecode into resumable IL. Proven same-kind numeric registers become
-/// primitive locals behind exact-kind entry guards; dynamic operations use
-/// <see cref="JitOps"/>. Numeric loops keep primitive counters and calls save continuations.
-///
-/// What it does not translate is refused, never approximated: closures, varargs, generic for
-/// loops and to-be-closed variables. Compiled callees use explicit frames; ordinary
-/// callees still use <see cref="LuaState.Call"/>, so a compiled function cannot yield.
+/// Translates all non-debugger VM bytecode instructions (including closures, upvalue boxes,
+/// varargs, generic <c>for</c> loops, tail calls, and to-be-closed variables) into resumable IL.
+/// Proven same-kind numeric registers become primitive locals behind exact-kind entry guards;
+/// dynamic operations use <see cref="JitOps"/>. Numeric loops keep primitive counters and calls
+/// save continuations. Compiled callees use explicit frames; ordinary callees still use
+/// <see cref="LuaState.Call"/>, so a compiled function cannot yield across frames.
 /// </summary>
 public static class IlCompiler
 {

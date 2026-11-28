@@ -7,6 +7,13 @@
 #   5. Optional compilation + symbol audit against real jeffadickson/rtos headers if NEXRT_DIR is set
 #   6. Optional RV32IM and ARM Cortex-M3 freestanding cross-compilation audits if toolchains exist
 set -euo pipefail
+if [ -n "${NEXRT_DIR:-}" ]; then
+    if [ ! -d "$NEXRT_DIR" ] || [ ! -f "$NEXRT_DIR/include/rtos.hpp" ]; then
+        echo "FAIL: NEXRT_DIR='$NEXRT_DIR' does not contain include/rtos.hpp" >&2
+        exit 1
+    fi
+    NEXRT_DIR="$(cd "$NEXRT_DIR" && pwd)"
+fi
 cd "$(dirname "$0")"
 
 CXX="${CXX:-g++}"

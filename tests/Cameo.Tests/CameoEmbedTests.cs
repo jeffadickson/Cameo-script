@@ -769,4 +769,94 @@ public sealed class CameoEmbedTests
             Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public void Embed_supports_readonly_record_and_rejects_inline_methods_cleanly()
+    {
+        const string source = """
+            readonly record SensorCfg {
+                base: integer
+                mask: integer
+            }
+
+            enum Mode { "idle" "run" "fault" }
+
+            fn double_it(x: integer) -> integer {
+                return x * 2
+            }
+
+            fn sum_tail(n: integer, acc: integer) -> integer {
+                if n <= 0 { return acc }
+                return sum_tail(n - 1, acc + n)
+            }
+
+            fn to_mode(id: integer) -> Mode {
+                if id == 0 { return "idle" }
+                if id == 1 { return "run" }
+                return "fault"
+            }
+
+            export fn check_v1(mode_id: integer, n: integer) -> integer {
+                let c1 = SensorCfg { base = 10, mask = 0xFF }
+                let c2: SensorCfg = { base = 5, mask = 0x0F }
+                let m = to_mode(mode_id)
+                let tag = match m {
+                    "idle" => 1,
+                    "run" => 2,
+                    "fault" => 3,
+                }
+                let bonus = if tag > 1 { (c1.base + c2.base) |> double_it } else { 0 }
+                return sum_tail(n, tag + bonus)
+            }
+            """;
+
+        var compile = EmbedCompiler.Compile(source, "ro_embed.cameo", new EmbedCompileOptions { BootOnlyClosures = true });
+        Assert.True(compile.Success, string.Join("; ", compile.Diagnostics.Select(d => d.ToString())));
+        Assert.NotNull(compile.Image);
+
+        // Execute on the real C++20 StaticVm and verify exact result:
+        // mode_id=1 ("run") => tag=2, bonus=(10+5)*2=30, sum_tail(10, 32) = 32 + 55 = 87
+        if (EnsureCppRunner() is not null)
+        {
+            string output = RunCppVm(compile.Image!.Bytes, "--call", "check_v1", "1", "10");
+            Assert.Equal("OK int:87", output.Trim());
+        }
+
+        // Mutating a readonly record field must still fail static type-checking in Cameo.Embed
+        var mutErr = EmbedCompiler.Compile("""
+            readonly record SensorCfg { base: integer }
+            export fn bad() -> integer {
+                let c = SensorCfg { base = 10 }
+                c.base = 20
+                return c.base
+            }
+            """);
+        Assert.False(mutErr.Success);
+        Assert.Contains(mutErr.Diagnostics, d => d.Code == "CAMEOTYPE");
+
+        // Inline-method records must report a clean profile error instead of leaking __cameo_record
+        var methodErr = EmbedCompiler.Compile("""
+            record Counter {
+                val: integer
+                fn inc() -> integer { return self.val + 1 }
+            }
+            export fn bad() -> integer {
+                let c = Counter { val = 1 }
+                return c.inc()
+            }
+            """);
+        Assert.False(methodErr.Success);
+        Assert.Contains(methodErr.Diagnostics, d => d.Code == "CAMEOEMB001" && d.Message.Contains("inline methods", StringComparison.OrdinalIgnoreCase));
+
+        // Runtime `is` test on a readonly record must report a clean profile error
+        var isErr = EmbedCompiler.Compile("""
+            readonly record SensorCfg { base: integer }
+            export fn bad(x: any) -> integer {
+                if x is SensorCfg { return 1 }
+                return 0
+            }
+            """);
+        Assert.False(isErr.Success);
+        Assert.Contains(isErr.Diagnostics, d => d.Code == "CAMEOEMB001" && d.Message.Contains("metatables", StringComparison.OrdinalIgnoreCase));
+    }
 }
