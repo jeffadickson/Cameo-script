@@ -22,6 +22,7 @@ public sealed class LuaList : IUserdata, IFreezable, IValueTransferable
     private readonly LuaState _state;
     internal readonly List<Value> Items;
     internal bool Frozen;
+    internal int Version;
 
     public LuaList(LuaState state, int capacity = 0)
     {
@@ -73,6 +74,7 @@ public sealed class LuaDict : IUserdata, IFreezable, IValueTransferable
     private readonly LuaState _state;
     internal readonly OrderedDictionary<Value, Value> Entries;
     internal bool Frozen;
+    internal int Version;
 
     public LuaDict(LuaState state, int capacity = 0)
     {
@@ -233,6 +235,7 @@ public static class CollectionsLib
             LuaList l = CheckList(ref c, 0);
             l.CheckMutable();
             for (int i = 1; i < c.Count; i++) l.Items.Add(c[i]);
+            if (c.Count > 1) l.Version++;
             return c.Return(Value.FromInt(l.Items.Count));
         });
         L.RegisterInstance<LuaList>(lib, "pop", static (ref CallContext c) =>
@@ -243,6 +246,7 @@ public static class CollectionsLib
             int last = l.Items.Count - 1;
             Value v = l.Items[last];
             l.Items.RemoveAt(last);
+            l.Version++;
             return c.Return(v);
         });
         L.RegisterInstance<LuaList>(lib, "len", static (ref CallContext c) =>
@@ -264,6 +268,7 @@ public static class CollectionsLib
             if ((ulong)(i - 1) >= (ulong)l.Items.Count)
                 throw c.ArgError(1, $"index {i} out of range 1..{l.Items.Count}");
             l.Items[(int)i - 1] = c[2];
+            l.Version++;
             return c.Return();
         });
         L.RegisterInstance<LuaList>(lib, "insert", static (ref CallContext c) =>
@@ -274,6 +279,7 @@ public static class CollectionsLib
             if (pos < 1 || pos > l.Items.Count + 1)
                 throw c.ArgError(1, $"position {pos} out of range 1..{l.Items.Count + 1}");
             l.Items.Insert((int)pos - 1, c[2]);
+            l.Version++;
             return c.Return();
         });
         L.RegisterInstance<LuaList>(lib, "remove", static (ref CallContext c) =>
@@ -286,6 +292,7 @@ public static class CollectionsLib
                 throw c.ArgError(1, $"position {pos} out of range 1..{l.Items.Count}");
             Value v = l.Items[(int)pos - 1];
             l.Items.RemoveAt((int)pos - 1);
+            l.Version++;
             return c.Return(v);
         });
         L.RegisterInstance<LuaList>(lib, "clear", static (ref CallContext c) =>
@@ -293,6 +300,7 @@ public static class CollectionsLib
             LuaList l = CheckList(ref c, 0);
             l.CheckMutable();
             l.Items.Clear();
+            l.Version++;
             return c.Return();
         });
         L.RegisterInstance<LuaList>(lib, "contains", static (ref CallContext c) =>
@@ -343,6 +351,7 @@ public static class CollectionsLib
             LuaList l = CheckList(ref c, 0);
             l.CheckMutable();
             l.Items.Reverse();
+            l.Version++;
             return c.Return(c[0]);
         });
         L.RegisterInstance<LuaList>(lib, "sort", static (ref CallContext c) =>
@@ -355,6 +364,7 @@ public static class CollectionsLib
             MergeSort(state, arr, comp);
             l.Items.Clear();
             l.Items.AddRange(arr);
+            l.Version++;
             return c.Return(c[0]);
         });
         L.RegisterInstance<LuaList>(lib, "map", static (ref CallContext c) =>
@@ -431,6 +441,7 @@ public static class CollectionsLib
                 int n = t.Length;
                 for (int i = 1; i <= n; i++) l.Items.Add(t.GetInt(i));
             }
+            l.Version++;
             return c.Return(c[0]);
         });
         L.RegisterInstance<LuaList>(lib, "clone", static (ref CallContext c) =>
@@ -480,16 +491,18 @@ public static class CollectionsLib
             Value k = c[1];
             if (k.IsString || !k.TryToInteger(out long i))
                 throw new LuaException($"attempt to set field '{k}' of a List");
-            if (i >= 1 && i <= l.Items.Count) { l.Items[(int)i - 1] = c[2]; return 0; }
-            if (i == l.Items.Count + 1) { l.Items.Add(c[2]); return 0; }
+            if (i >= 1 && i <= l.Items.Count) { l.Items[(int)i - 1] = c[2]; l.Version++; return 0; }
+            if (i == l.Items.Count + 1) { l.Items.Add(c[2]); l.Version++; return 0; }
             throw new LuaException($"index {i} is outside the List (length {l.Items.Count})");
         });
         L.Register(mt, "__pairs", static (ref CallContext c) =>
         {
             LuaList l = CheckList(ref c, 0);
-            Value iter = Value.FromFunction(static (ref CallContext ic) =>
+            int startVersion = l.Version;
+            Value iter = Value.FromFunction((ref CallContext ic) =>
             {
                 LuaList list = CheckList(ref ic, 0);
+                if (list.Version != startVersion) throw new LuaException("List was modified during iteration");
                 long idx = ic[1].IsNil ? 1 : ic.CheckInt(1) + 1;
                 if (idx < 1 || idx > list.Items.Count) return ic.Return(Value.Nil);
                 return ic.Return(Value.FromInt(idx), list.Items[(int)idx - 1]);
@@ -574,6 +587,7 @@ public static class CollectionsLib
             d.CheckMutable();
             Value k = LuaDict.NormalizeKey(c[1]);
             d.Entries[k] = c[2];
+            d.Version++;
             return c.Return(c[0]);
         });
         L.RegisterInstance<LuaDict>(lib, "has", static (ref CallContext c) =>
@@ -588,13 +602,16 @@ public static class CollectionsLib
             LuaDict d = CheckDict(ref c, 0);
             d.CheckMutable();
             if (c[1].IsNil) return c.Return(false);
-            return c.Return(d.Entries.Remove(LuaDict.NormalizeKey(c[1])));
+            bool removed = d.Entries.Remove(LuaDict.NormalizeKey(c[1]));
+            if (removed) d.Version++;
+            return c.Return(removed);
         });
         L.RegisterInstance<LuaDict>(lib, "clear", static (ref CallContext c) =>
         {
             LuaDict d = CheckDict(ref c, 0);
             d.CheckMutable();
             d.Entries.Clear();
+            d.Version++;
             return c.Return();
         });
         L.RegisterInstance<LuaDict>(lib, "len", static (ref CallContext c) =>
@@ -685,17 +702,20 @@ public static class CollectionsLib
             Value k = LuaDict.NormalizeKey(c[1]);
             if (c[2].IsNil) d.Entries.Remove(k);
             else d.Entries[k] = c[2];
+            d.Version++;
             return 0;
         });
         L.Register(mt, "__pairs", static (ref CallContext c) =>
         {
             LuaDict d = CheckDict(ref c, 0);
+            int startVersion = d.Version;
             var snap = new KeyValuePair<Value, Value>[d.Entries.Count];
             int idx = 0;
             foreach (KeyValuePair<Value, Value> kv in d.Entries) snap[idx++] = kv;
             int pos = 0;
             Value iter = Value.FromFunction((ref CallContext ic) =>
             {
+                if (d.Version != startVersion) throw new LuaException("Dict was modified during iteration");
                 if (pos >= snap.Length) return ic.Return(Value.Nil);
                 var kv = snap[pos++];
                 return ic.Return(kv.Key, kv.Value);
@@ -909,19 +929,27 @@ public static class CollectionsLib
             return c.Return(src, c.Count > 1 ? c[1] : Value.Nil, c.Count > 2 ? c[2] : Value.Nil);
         if (src.O is LuaList list)
         {
+            int startVersion = list.Version;
             int idx = 0;
             Value iter = Value.FromFunction((ref CallContext ic) =>
-                idx < list.Items.Count ? ic.Return(list.Items[idx++]) : ic.Return(Value.Nil), "cameo_iter");
+            {
+                if (list.Version != startVersion) throw new LuaException("List was modified during iteration");
+                return idx < list.Items.Count ? ic.Return(list.Items[idx++]) : ic.Return(Value.Nil);
+            }, "cameo_iter");
             return c.Return(iter, Value.Nil, Value.Nil);
         }
         if (src.O is LuaDict dict)
         {
+            int startVersion = dict.Version;
             var keys = new Value[dict.Entries.Count];
             int k = 0;
             foreach (KeyValuePair<Value, Value> kv in dict.Entries) keys[k++] = kv.Key;
             int idx = 0;
             Value iter = Value.FromFunction((ref CallContext ic) =>
-                idx < keys.Length ? ic.Return(keys[idx++]) : ic.Return(Value.Nil), "cameo_iter");
+            {
+                if (dict.Version != startVersion) throw new LuaException("Dict was modified during iteration");
+                return idx < keys.Length ? ic.Return(keys[idx++]) : ic.Return(Value.Nil);
+            }, "cameo_iter");
             return c.Return(iter, Value.Nil, Value.Nil);
         }
         if (src.O is FloatArray fa)
@@ -976,9 +1004,11 @@ public static class CollectionsLib
             return c.Return(src, c.Count > 1 ? c[1] : Value.Nil, c.Count > 2 ? c[2] : Value.Nil);
         if (src.O is LuaList list)
         {
+            int startVersion = list.Version;
             int idx = 0;
             Value iter = Value.FromFunction((ref CallContext ic) =>
             {
+                if (list.Version != startVersion) throw new LuaException("List was modified during iteration");
                 if (idx >= list.Items.Count) return ic.Return(Value.Nil);
                 int cur = idx++;
                 return ic.Return(Value.FromInt(cur + 1), list.Items[cur]);
@@ -987,12 +1017,14 @@ public static class CollectionsLib
         }
         if (src.O is LuaDict dict)
         {
+            int startVersion = dict.Version;
             var snap = new KeyValuePair<Value, Value>[dict.Entries.Count];
             int k = 0;
             foreach (KeyValuePair<Value, Value> kv in dict.Entries) snap[k++] = kv;
             int idx = 0;
             Value iter = Value.FromFunction((ref CallContext ic) =>
             {
+                if (dict.Version != startVersion) throw new LuaException("Dict was modified during iteration");
                 if (idx >= snap.Length) return ic.Return(Value.Nil);
                 var kv = snap[idx++];
                 return ic.Return(kv.Key, kv.Value);

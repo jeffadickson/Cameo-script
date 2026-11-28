@@ -39,7 +39,7 @@ public static class StdlibRegistry
         L.AllowDebug = openDebug;
         L.IsHermetic = hermetic;
         L.IsSandboxed = sandboxed;
-        BaseLib.Open(L, sandboxed);
+        BaseLib.Open(L, sandboxed, hermetic);
         CoroutineLib.Open(L);
         StringLib.Open(L);
         TableLib.Open(L);

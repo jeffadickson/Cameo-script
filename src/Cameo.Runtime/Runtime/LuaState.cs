@@ -547,7 +547,43 @@ public sealed partial class LuaState
     /// <summary>Metatable for Cameo <c>Result&lt;T, E&gt;</c> userdata when the Result prelude is opened.</summary>
     internal Table? ResultMeta;
 
-    public void SetGlobal(string name, Value v) => Globals.SetStr(name, v);
+    private bool _hermeticEnvFrozen;
+
+    /// <summary>Freezes all stdlib module tables and marks stdlib/host globals as read-only in hermetic mode.</summary>
+    internal void FreezeHermeticEnvironment()
+    {
+        if (!IsHermetic || _hermeticEnvFrozen) return;
+        _hermeticEnvFrozen = true;
+        var frozenKeys = new HashSet<string>(StringComparer.Ordinal);
+        var visited = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        // Never freeze _G itself or LoadedModules (require caches into LoadedModules); freeze everything else.
+        visited.Add(Globals);
+        visited.Add(LoadedModules);
+        foreach (KeyValuePair<Value, Value> kv in Globals.Pairs())
+        {
+            if (kv.Key.IsString) frozenKeys.Add(kv.Key.AsString);
+            if (kv.Key.IsString && kv.Key.AsString == "package" && kv.Value.O is Table pkg)
+            {
+                if (pkg.GetStr("searchers").O is Table searchers)
+                    Stdlib.CollectionsLib.FreezeValue(Value.FromTable(searchers), visited);
+                if (pkg.GetStr("loaders").O is Table loaders)
+                    Stdlib.CollectionsLib.FreezeValue(Value.FromTable(loaders), visited);
+                if (pkg.GetStr("preload").O is Table preload)
+                    Stdlib.CollectionsLib.FreezeValue(Value.FromTable(preload), visited);
+                pkg.Frozen = true;
+                continue;
+            }
+            if (kv.Value.Kind == ValueKind.Table || (kv.Value.Kind == ValueKind.Userdata && kv.Value.O is IFreezable))
+                Stdlib.CollectionsLib.FreezeValue(kv.Value, visited);
+        }
+        Globals.FrozenKeys = frozenKeys;
+    }
+
+    public void SetGlobal(string name, Value v)
+    {
+        Globals.SetStrUnchecked(name, v);
+        Globals.FrozenKeys?.Add(name);
+    }
     public Value GetGlobal(string name) => Globals.GetStr(name);
 
     // ------------------------------------------------------------------ calling
@@ -555,6 +591,7 @@ public sealed partial class LuaState
     /// <summary>Calls a function value from host code and returns all results.</summary>
     public Value[] Call(Value fn, params ReadOnlySpan<Value> args)
     {
+        if (IsHermetic && !_hermeticEnvFrozen) FreezeHermeticEnvironment();
         var th = CurrentThread;
         int top = th.CallTop;
         th.EnsureStack(top + args.Length + 2);
@@ -1164,8 +1201,26 @@ public sealed partial class LuaState
                     return r.AsString;
                 }
                 Value n = mt.GetStr(Meta.Name);
-                if (n.IsString) return n.AsString + ": 0x" + RuntimeHelpers.GetHashCode(v.O).ToString("x8");
+                if (n.IsString)
+                    return IsHermetic
+                        ? "<" + n.AsString + ">"
+                        : n.AsString + ": 0x" + RuntimeHelpers.GetHashCode(v.O).ToString("x8");
             }
+        }
+        if (IsHermetic)
+        {
+            return v.Kind switch
+            {
+                ValueKind.Table => "<table>",
+                ValueKind.Function => v.O is LuaFunction lf && !string.IsNullOrEmpty(lf.Name)
+                    ? "<function " + lf.Name + ">"
+                    : "<function>",
+                ValueKind.Thread => "<thread>",
+                ValueKind.Userdata => v.O is Utf16String w
+                    ? LuaText.Encode(w.Text)
+                    : "<" + (v.O is IUserdata u ? u.TypeName : "userdata") + ">",
+                _ => v.ToString(),
+            };
         }
         return v.ToString();
     }

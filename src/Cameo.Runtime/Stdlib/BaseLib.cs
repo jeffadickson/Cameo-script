@@ -5,7 +5,7 @@ namespace Cameo.Runtime.Stdlib;
 /// <summary>Basic functions: print, type, pairs, pcall, error, setmetatable, require, ...</summary>
 public static class BaseLib
 {
-    public static void Open(LuaState L, bool sandboxed = false)
+    public static void Open(LuaState L, bool sandboxed = false, bool hermetic = false)
     {
         Table g = L.Globals;
         g.SetStr("_G", g);
@@ -176,6 +176,24 @@ public static class BaseLib
             string name = c[3].IsString ? c[3].AsString : id;
             instanceMeta.SetStr("__index", Value.FromTable(rec));
             instanceMeta.IsCameoInstanceMeta = true;
+            instanceMeta.SetStr("__tostring", Value.FromFunction((ref CallContext cc) =>
+            {
+                Table tbl = cc.CheckTable(0);
+                var sb = new System.Text.StringBuilder(name).Append(" {");
+                int i = 0;
+                foreach (KeyValuePair<Value, Value> kv in tbl.Pairs())
+                {
+                    sb.Append(i++ == 0 ? " " : ", ");
+                    if (kv.Key.IsString) sb.Append(kv.Key.AsString);
+                    else sb.Append(cc.L.ToStringMeta(kv.Key));
+                    sb.Append(" = ");
+                    if (ReferenceEquals(kv.Value.O, tbl)) sb.Append("<self>");
+                    else sb.Append(cc.L.ToStringMeta(kv.Value));
+                    if (sb.Length > 4096) { sb.Append(", ..."); break; }
+                }
+                sb.Append(i > 0 ? " }" : "}");
+                return cc.Return(sb.ToString());
+            }, name + ".__tostring"));
             var data = new ClassData { Name = name, Id = id };
             data.Ids.Add(id);
             instanceMeta.Class = data;
@@ -203,16 +221,16 @@ public static class BaseLib
         });
         L.Register(g, "rawequal", RawEqual);
         L.Register(g, "rawlen", RawLen);
-        L.Register(g, "setmetatable", SetMetatable);
+        if (!hermetic) L.Register(g, "setmetatable", SetMetatable);
         L.Register(g, "getmetatable", GetMetatable);
         L.Register(g, "assert", Assert);
         L.Register(g, "unwrap", Unwrap);
         L.Register(g, "error", Error);
         g.SetStr("xpcall", Value.FromFunction(new NativeFunction("xpcall", XPCall) { Special = LuaState.SpecialXpcall }));
-        L.Register(g, "collectgarbage", CollectGarbage);
+        if (!hermetic) L.Register(g, "collectgarbage", CollectGarbage);
         L.Register(g, "require", Require);
-        L.Register(g, "load", Load);
-        L.Register(g, "loadstring", Load);
+        if (!hermetic) L.Register(g, "load", Load);
+        if (!hermetic) L.Register(g, "loadstring", Load);
         if (!sandboxed) L.Register(g, "dofile", DoFile);
         L.Register(g, "warn", Warn);
 

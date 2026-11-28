@@ -37,12 +37,20 @@ public sealed class Table
     internal bool IsCameoInstanceMeta;
     /// <summary>True once frozen via <c>freeze(v)</c>; any subsequent mutation throws a Lua error.</summary>
     public bool Frozen { get; internal set; }
+    /// <summary>Optional set of read-only string keys (used on <c>_G</c> in hermetic mode to prevent overwriting stdlib bindings).</summary>
+    internal HashSet<string>? FrozenKeys;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void CheckMutable() { if (Frozen) ThrowFrozen(); }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void CheckKeyMutable(string key) { if (FrozenKeys != null && FrozenKeys.Contains(key)) ThrowFrozenKey(key); }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void ThrowFrozen() => throw new LuaException("cannot mutate frozen table");
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowFrozenKey(string key) => throw new LuaException($"cannot overwrite frozen global '{key}' in hermetic mode");
 
     public Table() { }
     public Table(int arrayCapacity, int hashCapacity)
@@ -228,7 +236,7 @@ public sealed class Table
         switch (key.Kind)
         {
             case ValueKind.Integer: SetInt(key.I, value); return;
-            case ValueKind.String: SetHash(key, key.GetHashCode(), value); return;
+            case ValueKind.String: CheckKeyMutable((string)key.O!); SetHash(key, key.GetHashCode(), value); return;
             case ValueKind.Nil: throw new LuaException("table index is nil");
             case ValueKind.Float:
                 if (LuaNumber.FloatToInteger(key.N, out long i)) { SetInt(i, value); return; }
@@ -238,10 +246,12 @@ public sealed class Table
         SetHash(key, key.GetHashCode(), value);
     }
 
-    public void SetStr(string key, in Value value) { CheckMutable(); SetHash(Value.FromString(key), key.GetHashCode(), value); }
+    public void SetStr(string key, in Value value) { CheckMutable(); CheckKeyMutable(key); SetHash(Value.FromString(key), key.GetHashCode(), value); }
+    internal void SetStrUnchecked(string key, in Value value) { CheckMutable(); SetHash(Value.FromString(key), key.GetHashCode(), value); }
     public void SetStr(string key, int hash, in Value value)
     {
         CheckMutable();
+        CheckKeyMutable(key);
         // Fast path: overwrite an existing field found by reference-equal key.
         if (_liveCount != 0)
         {
