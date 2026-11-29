@@ -219,13 +219,19 @@ public sealed class SpiFlashMockModel : ICosimModel
 
     public byte[] SnapshotState()
     {
-        using var ms = new MemoryStream(_mem.Length + 32);
+        using var ms = new MemoryStream(_mem.Length + 64 + _frame.Count);
         using var bw = new BinaryWriter(ms);
-        bw.Write(0x53504946); // "SPIF"
+        bw.Write(0x53504947); // "SPIG" v2 (includes full bit-level shift state for SPICE rollback!)
         bw.Write(_mem.Length);
         bw.Write(_writeEnable);
         bw.Write(_csActive);
         bw.Write(_prevSclk);
+        bw.Write(_rxShift);
+        bw.Write(_txShift);
+        bw.Write(_bitCount);
+        bw.Write(_readAddr);
+        bw.Write(_frame.Count);
+        foreach (byte b in _frame) bw.Write(b);
         bw.Write(_mem);
         return ms.ToArray();
     }
@@ -234,12 +240,23 @@ public sealed class SpiFlashMockModel : ICosimModel
     {
         using var ms = new MemoryStream(state.ToArray(), writable: false);
         using var br = new BinaryReader(ms);
-        if (br.ReadInt32() != 0x53504946) throw new InvalidDataException("Invalid SPI Flash snapshot.");
+        int magic = br.ReadInt32();
+        if (magic != 0x53504947 && magic != 0x53504946) throw new InvalidDataException("Invalid SPI Flash snapshot.");
         int len = br.ReadInt32();
         if (len != _mem.Length) throw new InvalidDataException("SPI Flash size mismatch.");
         _writeEnable = br.ReadBoolean();
         _csActive = br.ReadBoolean();
         _prevSclk = br.ReadBoolean();
+        if (magic == 0x53504947)
+        {
+            _rxShift = br.ReadByte();
+            _txShift = br.ReadByte();
+            _bitCount = br.ReadInt32();
+            _readAddr = br.ReadInt32();
+            int fLen = br.ReadInt32();
+            _frame.Clear();
+            for (int i = 0; i < fLen; i++) _frame.Add(br.ReadByte());
+        }
         br.ReadExactly(_mem);
     }
 }
@@ -255,6 +272,14 @@ public sealed class I2cSensorMockModel : ICosimModel
     private readonly double _iStandby;
     private readonly double _iActive;
     private bool _active;
+    private bool _prevScl = true;
+    private bool _prevSda = true;
+    private int _fsmState; // 0=IDLE, 1=ADDR, 2=REG_PTR, 3=WRITE_DATA, 4=READ_DATA
+    private int _bitIdx;
+    private byte _shift;
+    private byte _regPtr;
+    private bool _ackDriveLow;
+    private bool _sdaOut = true;
 
     public I2cSensorMockModel(
         string instanceName,
@@ -313,11 +338,117 @@ public sealed class I2cSensorMockModel : ICosimModel
         return true;
     }
 
-    public void Reset(CosimResetContext context) => _active = false;
+    public void Reset(CosimResetContext context)
+    {
+        _active = false;
+        _prevScl = true;
+        _prevSda = true;
+        _fsmState = 0;
+        _bitIdx = 0;
+        _shift = 0;
+        _regPtr = 0;
+        _ackDriveLow = false;
+        _sdaOut = true;
+    }
 
     public void Evaluate(CosimTime time, IReadOnlyDictionary<string, CosimVector> inputs, IDictionary<string, CosimVector> outputs, ICosimEventSink events)
     {
-        outputs["sda"] = CosimVector.One(1);
+        bool scl = !inputs.TryGetValue("scl", out var sv) || sv.Value != 0;
+        bool sdaIn = !inputs.TryGetValue("sda", out var dv) || dv.Value != 0;
+
+        // Detect I2C START (SDA falls while SCL high) and STOP (SDA rises while SCL high)
+        if (scl && _prevScl && _prevSda && !sdaIn)
+        {
+            _fsmState = 1; // ADDR
+            _bitIdx = 0;
+            _shift = 0;
+            _ackDriveLow = false;
+            _sdaOut = true;
+            _active = true;
+        }
+        else if (scl && _prevScl && !_prevSda && sdaIn)
+        {
+            _fsmState = 0; // IDLE
+            _ackDriveLow = false;
+            _sdaOut = true;
+            _active = false;
+        }
+        else if (_fsmState != 0)
+        {
+            if (scl && !_prevScl) // Rising edge of SCL: sample SDA
+            {
+                if (_fsmState is 1 or 2 or 3)
+                {
+                    if (_bitIdx < 8)
+                    {
+                        _shift = (byte)((_shift << 1) | (sdaIn ? 1 : 0));
+                        _bitIdx++;
+                        if (_bitIdx == 8)
+                        {
+                            if (_fsmState == 1)
+                            {
+                                byte devAddr = (byte)(_shift >> 1);
+                                bool isRead = (_shift & 1) != 0;
+                                if (devAddr == Address7Bit)
+                                {
+                                    _ackDriveLow = true;
+                                    _fsmState = isRead ? 4 : 2;
+                                    if (isRead) _shift = _regs[_regPtr];
+                                }
+                                else
+                                {
+                                    _fsmState = 0;
+                                }
+                            }
+                            else if (_fsmState == 2)
+                            {
+                                _regPtr = _shift;
+                                _ackDriveLow = true;
+                                _fsmState = 3;
+                            }
+                            else if (_fsmState == 3)
+                            {
+                                WriteRegister(time, Address7Bit, _regPtr++, _shift, events);
+                                _ackDriveLow = true;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        // 9th clock completed (ACK phase)
+                        _bitIdx = 0;
+                        _ackDriveLow = false;
+                        if (_fsmState != 4) _shift = 0;
+                    }
+                }
+                else if (_fsmState == 4) // READ_DATA: master samples on rising edge
+                {
+                    if (_bitIdx == 8)
+                    {
+                        // Master ACK/NACK bit
+                        if (sdaIn) { _fsmState = 0; _sdaOut = true; } // NACK -> end read
+                        else { TryReadRegister(time, Address7Bit, ++_regPtr, out _shift, events); _bitIdx = 0; }
+                    }
+                    else
+                    {
+                        _bitIdx++;
+                    }
+                }
+            }
+            else if (!scl && _prevScl) // Falling edge of SCL: update SDA open-drain output
+            {
+                if (_ackDriveLow)
+                    _sdaOut = false;
+                else if (_fsmState == 4 && _bitIdx < 8)
+                    _sdaOut = ((_shift >> (7 - _bitIdx)) & 1) != 0;
+                else
+                    _sdaOut = true;
+            }
+        }
+
+        _prevScl = scl;
+        _prevSda = sdaIn;
+        outputs["sda"] = CosimVector.FromBool(_sdaOut);
     }
 
     public CosimAnalogLoad GetAnalogLoad() => new(_active ? _iActive : _iStandby, 100.0, 5e-12);
@@ -453,9 +584,38 @@ public sealed class Axi4MemorySlaveMock : ICosimModel
 
     public void Evaluate(CosimTime time, IReadOnlyDictionary<string, CosimVector> inputs, IDictionary<string, CosimVector> outputs, ICosimEventSink events)
     {
-        outputs["rdata"] = CosimVector.Zero(64);
-        outputs["rresp"] = CosimVector.Zero(2);
-        outputs["bresp"] = CosimVector.Zero(2);
+        bool awValid = inputs.TryGetValue("awvalid", out var awv) && awv.Value != 0;
+        bool wValid = inputs.TryGetValue("wvalid", out var wv) && wv.Value != 0;
+        bool arValid = inputs.TryGetValue("arvalid", out var arv) && arv.Value != 0;
+
+        ulong rdata = 0;
+        int rresp = 0;
+        int bresp = 0;
+        bool bvalid = false;
+        bool rvalid = false;
+
+        if (awValid && wValid)
+        {
+            ulong awAddr = inputs.TryGetValue("awaddr", out var aa) ? aa.Value : _baseAddress;
+            ulong wData = inputs.TryGetValue("wdata", out var wd) ? wd.Value : 0UL;
+            byte wStrb = inputs.TryGetValue("wstrb", out var ws) ? (byte)ws.Value : (byte)0xFF;
+            bresp = BurstWrite(time, awAddr, [wData], wStrb, events);
+            bvalid = true;
+        }
+        if (arValid)
+        {
+            ulong arAddr = inputs.TryGetValue("araddr", out var ra) ? ra.Value : _baseAddress;
+            Span<ulong> beat = stackalloc ulong[1];
+            rresp = BurstRead(time, arAddr, beat, events);
+            rdata = beat[0];
+            rvalid = true;
+        }
+
+        outputs["rdata"] = CosimVector.FromUInt(rdata, 64);
+        outputs["rresp"] = CosimVector.FromUInt((ulong)rresp, 2);
+        outputs["rvalid"] = CosimVector.FromBool(rvalid);
+        outputs["bresp"] = CosimVector.FromUInt((ulong)bresp, 2);
+        outputs["bvalid"] = CosimVector.FromBool(bvalid);
     }
 
     public CosimAnalogLoad GetAnalogLoad() => new(_busy ? _iActive : _iStandby, 40.0, 2e-12);

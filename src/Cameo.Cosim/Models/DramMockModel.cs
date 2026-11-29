@@ -44,17 +44,34 @@ public sealed record DramTransactionResult(
 /// alerts, bit-flip fault injection, both direct bus transactions and rising-edge pin-level
 /// <see cref="Evaluate"/>, and full binary <see cref="SnapshotState"/>/<see cref="RestoreState"/>.
 /// </summary>
-public sealed class DramMockModel : ICosimModel
+public sealed class DramMockModel : IDeltaSnapshotModel, ICosimPowerDomainModel
 {
+    private const int DirtyPageBytes = 4096;
+
+    private sealed record DramCheckpoint(
+        long Token,
+        long LastRefreshPs,
+        long RefreshingUntilPs,
+        bool PrevClkHigh,
+        ulong LastRData,
+        bool LastValid,
+        int[] OpenRow,
+        long[] BankBusyUntilPs,
+        Dictionary<int, byte[]> OriginalDirtyPages);
+
     private readonly DramMockConfig _cfg;
     private readonly byte[] _mem;
     private readonly int[] _openRow;
     private readonly long[] _bankBusyUntilPs;
+    private readonly Stack<DramCheckpoint> _checkpoints = new();
+    private long _nextCpToken = 1;
     private long _lastRefreshPs;
     private long _refreshingUntilPs;
     private bool _prevClkHigh;
     private ulong _lastRData;
     private bool _lastValid;
+    public string PowerRailNet { get; set; } = "VCC_DRAM";
+    public string GroundRailNet { get; set; } = "GND";
 
     public DramMockModel(string instanceName, DramMockConfig? config = null, string protocol = "axi4")
     {
@@ -239,6 +256,79 @@ public sealed class DramMockModel : ICosimModel
         return new CosimAnalogLoad(current, _cfg.ROutOhms, _cfg.CPinFarads);
     }
 
+    public void GetRailLoads(CosimTime time, IList<RailCurrentLoad> loads)
+    {
+        var load = GetAnalogLoad();
+        loads.Add(new RailCurrentLoad(PowerRailNet, GroundRailNet, load.SupplyCurrentAmps, 0.0, 2e-9));
+    }
+
+    public void OnRailStateChanged(CosimTime time, in CosimRailState rail, ICosimEventSink events)
+    {
+        if (string.Equals(rail.RailNet, PowerRailNet, StringComparison.OrdinalIgnoreCase) && rail.Health is RailHealth.Undervoltage or RailHealth.Unpowered)
+        {
+            Array.Fill(_openRow, -1);
+            events.Emit(new CosimEvent(time.Picoseconds, InstanceName, CosimEventCategory.PowerState, "dram_brownout_precharge",
+                $"DRAM '{InstanceName}' forced bank close on '{PowerRailNet}' brownout ({rail.VoltageV:F3}V)."));
+        }
+    }
+
+    public long CaptureCheckpoint()
+    {
+        long token = _nextCpToken++;
+        _checkpoints.Push(new DramCheckpoint(
+            token, _lastRefreshPs, _refreshingUntilPs, _prevClkHigh, _lastRData, _lastValid,
+            (int[])_openRow.Clone(), (long[])_bankBusyUntilPs.Clone(), new Dictionary<int, byte[]>()));
+        return token;
+    }
+
+    public void RollbackToCheckpoint(long token)
+    {
+        if (_checkpoints.Count == 0 || _checkpoints.Peek().Token != token)
+            throw new InvalidOperationException($"DRAM checkpoint token mismatch ({token}).");
+        var cp = _checkpoints.Pop();
+        _lastRefreshPs = cp.LastRefreshPs;
+        _refreshingUntilPs = cp.RefreshingUntilPs;
+        _prevClkHigh = cp.PrevClkHigh;
+        _lastRData = cp.LastRData;
+        _lastValid = cp.LastValid;
+        Array.Copy(cp.OpenRow, _openRow, _openRow.Length);
+        Array.Copy(cp.BankBusyUntilPs, _bankBusyUntilPs, _bankBusyUntilPs.Length);
+        foreach (var (pageIdx, origPage) in cp.OriginalDirtyPages)
+        {
+            int dst = pageIdx * DirtyPageBytes;
+            int len = Math.Min(DirtyPageBytes, _mem.Length - dst);
+            Buffer.BlockCopy(origPage, 0, _mem, dst, len);
+        }
+    }
+
+    public void CommitCheckpoint(long token)
+    {
+        if (_checkpoints.Count == 0 || _checkpoints.Peek().Token != token)
+            throw new InvalidOperationException($"DRAM checkpoint token mismatch ({token}).");
+        _checkpoints.Pop();
+    }
+
+    private void RecordDirtyRange(int byteOffset, int length)
+    {
+        if (_checkpoints.Count == 0) return;
+        int firstPage = byteOffset / DirtyPageBytes;
+        int lastPage = (byteOffset + Math.Max(1, length) - 1) / DirtyPageBytes;
+        foreach (var cp in _checkpoints)
+        {
+            for (int p = firstPage; p <= lastPage; p++)
+            {
+                if (!cp.OriginalDirtyPages.ContainsKey(p))
+                {
+                    int src = p * DirtyPageBytes;
+                    int len = Math.Min(DirtyPageBytes, _mem.Length - src);
+                    var copy = new byte[len];
+                    Buffer.BlockCopy(_mem, src, copy, 0, len);
+                    cp.OriginalDirtyPages[p] = copy;
+                }
+            }
+        }
+    }
+
     public byte[] SnapshotState()
     {
         using var ms = new MemoryStream(_mem.Length + 64 + _cfg.BankCount * 12);
@@ -342,6 +432,7 @@ public sealed class DramMockModel : ICosimModel
         int offset = (int)byteAddress;
         if (isWrite)
         {
+            RecordDirtyRange(offset, wordBytes);
             WriteLittleEndian(_mem.AsSpan(offset, wordBytes), writeData);
             data = writeData;
         }

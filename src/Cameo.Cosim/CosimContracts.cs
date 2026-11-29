@@ -429,7 +429,80 @@ public sealed class CosimHub : ICosimEventSink
     public bool RemoveListener(string listenerId) =>
         _listeners.RemoveAll(l => string.Equals(l.ListenerId, listenerId, StringComparison.Ordinal)) > 0;
 
+    private sealed record SpeculativeFrame(
+        long Token,
+        CosimTime SavedTime,
+        Dictionary<string, long> DeltaTokens,
+        Dictionary<string, byte[]> FullSnapshots,
+        int EventWatermark);
+
+    private readonly Stack<SpeculativeFrame> _speculativeFrames = new();
+    private readonly List<CosimEvent> _speculativeEvents = [];
+    private long _nextSpecToken = 1;
+
+    public bool IsSpeculative => _speculativeFrames.Count > 0;
+
+    public long BeginSpeculativeStep()
+    {
+        long token = _nextSpecToken++;
+        var deltas = new Dictionary<string, long>(StringComparer.Ordinal);
+        var fulls = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var (name, model) in _models)
+        {
+            if (model is IDeltaSnapshotModel dm)
+                deltas[name] = dm.CaptureCheckpoint();
+            else
+                fulls[name] = model.SnapshotState();
+        }
+        _speculativeFrames.Push(new SpeculativeFrame(token, CurrentTime, deltas, fulls, _speculativeEvents.Count));
+        return token;
+    }
+
+    public void CommitSpeculativeStep(long token)
+    {
+        if (_speculativeFrames.Count == 0 || _speculativeFrames.Peek().Token != token)
+            throw new InvalidOperationException($"Speculative step token mismatch ({token}).");
+        var frame = _speculativeFrames.Pop();
+        foreach (var (name, dt) in frame.DeltaTokens)
+            if (_models.TryGetValue(name, out var m) && m is IDeltaSnapshotModel dm)
+                dm.CommitCheckpoint(dt);
+
+        if (_speculativeFrames.Count == 0 && _speculativeEvents.Count > 0)
+        {
+            var toFlush = _speculativeEvents.ToList();
+            _speculativeEvents.Clear();
+            foreach (var ev in toFlush)
+                DispatchEvent(ev);
+        }
+    }
+
+    public void RollbackSpeculativeStep(long token)
+    {
+        if (_speculativeFrames.Count == 0 || _speculativeFrames.Peek().Token != token)
+            throw new InvalidOperationException($"Speculative step token mismatch ({token}).");
+        var frame = _speculativeFrames.Pop();
+        CurrentTime = frame.SavedTime;
+        foreach (var (name, dt) in frame.DeltaTokens)
+            if (_models.TryGetValue(name, out var m) && m is IDeltaSnapshotModel dm)
+                dm.RollbackToCheckpoint(dt);
+        foreach (var (name, snap) in frame.FullSnapshots)
+            if (_models.TryGetValue(name, out var m))
+                m.RestoreState(snap);
+        if (_speculativeEvents.Count > frame.EventWatermark)
+            _speculativeEvents.RemoveRange(frame.EventWatermark, _speculativeEvents.Count - frame.EventWatermark);
+    }
+
     public void Emit(CosimEvent ev)
+    {
+        if (_speculativeFrames.Count > 0)
+        {
+            _speculativeEvents.Add(ev);
+            return;
+        }
+        DispatchEvent(ev);
+    }
+
+    private void DispatchEvent(CosimEvent ev)
     {
         foreach (var listener in _listeners)
         {
