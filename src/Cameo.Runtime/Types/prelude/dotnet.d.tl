@@ -547,8 +547,8 @@ global record Query<T>
    concat: function(self, {T} | List<T>): Query<T>
    concat: function(self, Query<T>): Query<T>
 
-   toList: function(self): {T}
-   toCameoList: function(self): List<T>
+   toList: function(self): List<T>
+   toTable: function(self): {T}
    toMap: function<K>(self, function(T): K): {K:T}
    toMap: function<K, V>(self, function(T): (K), function(T): V): {K:V}
    toDict: function<K>(self, function(T): K): Dict<K, T>

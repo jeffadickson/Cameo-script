@@ -2,7 +2,7 @@
 // pipe placeholder `_`, forward function composition `>>`, Result monads,
 // and unified List<T> combinators (flatMap, distinctBy, groupBy, sortBy, windowed, chunk).
 
-readonly record Reading {
+record Reading {
     device: string
     region: string
     watts: integer

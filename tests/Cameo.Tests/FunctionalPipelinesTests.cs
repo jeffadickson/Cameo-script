@@ -167,7 +167,7 @@ public sealed class FunctionalPipelinesTests
             let byId = items.toDict((it) => it.id, (it) => it.score)
             let grpSet = items.map((it) => it.grp).toSet()
 
-            let qList = Query.from(nums).where((x) => x % 2 == 1).toCameoList()
+            let qList = Query.from(nums).where((x) => x % 2 == 1).toList()
             let qDict = Query.from(items).toDict((it) => it.id, (it) => it.grp)
 
             return folded, scanned.join(","), flat.join(","), zipped.join(","), en.join(","),

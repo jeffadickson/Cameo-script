@@ -1,5 +1,5 @@
 // Decode and validate at the boundary; the report only sees valid work items.
-readonly record WorkItem {
+record WorkItem {
     title: string
     owner: string
     hours: number

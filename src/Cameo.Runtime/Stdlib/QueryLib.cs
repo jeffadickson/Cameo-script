@@ -149,8 +149,7 @@ public static class QueryLib
             return Q(ref c, dst);
         });
 
-        L.RegisterInstance<LuaQuery>(q, "toList", static (ref CallContext c) => { Table s = Self(ref c); return Out(ref c, Take(s, s.Length)); });
-        L.RegisterInstance<LuaQuery>(q, "toCameoList", static (ref CallContext c) =>
+        L.RegisterInstance<LuaQuery>(q, "toList", static (ref CallContext c) =>
         {
             Table src = Self(ref c);
             int n = src.Length;
@@ -158,6 +157,7 @@ public static class QueryLib
             for (int i = 1; i <= n; i++) list.Items.Add(src.GetInt(i));
             return c.Return(Value.FromUserdata(list));
         });
+        L.RegisterInstance<LuaQuery>(q, "toTable", static (ref CallContext c) => { Table s = Self(ref c); return Out(ref c, Take(s, s.Length)); });
         // toMap(key [, value]): a table from key(item) to item (or to value(item)); later items win
         L.RegisterInstance<LuaQuery>(q, "toMap", static (ref CallContext c) =>
         {

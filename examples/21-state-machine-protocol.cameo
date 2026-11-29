@@ -10,7 +10,7 @@ enum Status {
     "cancelled"
 }
 
-readonly record Order {
+record Order {
     id: string
     status: Status
     totalCents: integer

@@ -4,7 +4,7 @@
 // Dict/Set literals & multi-clause comprehensions, default/named parameters,
 // pipe placeholder '_', forward composition '>>', Result monads, and List combinators.
 
-readonly record SensorSample {
+record SensorSample {
     sensor: string
     reading: integer
     zone: string

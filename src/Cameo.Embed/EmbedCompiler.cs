@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Text;
 using Cameo.Runtime;
 using Cameo.Runtime.Vm;
+using Cameo.Runtime.Compiler;
 using Cameo.Runtime.Stdlib;
 using Cameo.Runtime.Syntax;
 
@@ -61,6 +62,15 @@ public static class EmbedCompiler
         public Chunk Parse(string source, string fileName) => Parser.ParseCameo(source, fileName);
     }
 
+    private sealed class CapturingCameoSourceLanguage : ISourceLanguage
+    {
+        public Chunk? LastChunk { get; private set; }
+        public string Name => "Cameo";
+        public string SourceExtension => ".cameo";
+        public bool UsesTaggedResults => true;
+        public Chunk Parse(string source, string fileName) => LastChunk = Parser.ParseCameo(source, fileName);
+    }
+
     private sealed class EmbedLoweredCameoSourceLanguage : ISourceLanguage
     {
         public static EmbedLoweredCameoSourceLanguage Instance { get; } = new();
@@ -70,7 +80,7 @@ public static class EmbedCompiler
         public Chunk Parse(string source, string fileName)
         {
             Chunk chunk = Parser.ParseCameo(source, fileName);
-            LowerReadonlyRecordsForEmbed(chunk);
+            LowerReadonlyRecordsAndUnionsForEmbed(chunk);
             return chunk;
         }
     }
@@ -114,12 +124,13 @@ public static class EmbedCompiler
 
         var diagnostics = new List<EmbedDiagnostic>();
         bool hasReadonlyRecords = false;
+        bool hasUnions = false;
 
         // 1. Parse AST first to reject dynamic dictionaries/maps, List literals, and disallowed types early.
         try
         {
             Chunk parsed = Parser.ParseCameo(source, fileName);
-            hasReadonlyRecords = ValidateAstProfile(parsed, fileName, diagnostics);
+            (hasReadonlyRecords, hasUnions) = ValidateAstProfile(parsed, fileName, diagnostics);
         }
         catch (CameoCompileException ex)
         {
@@ -128,6 +139,13 @@ public static class EmbedCompiler
             if (diagnostics.Count == 0)
                 diagnostics.Add(new("CAMEOSYNTAX", ex.Message, fileName));
             return new(null, diagnostics);
+        }
+
+        if (hasUnions && !options.TypeCheck)
+        {
+            diagnostics.Add(new("CAMEOEMB001",
+                "Scalar-payload 'union' lowering in Cameo.Embed requires static type-checking (TypeCheck = true)",
+                fileName));
         }
 
         if (diagnostics.Count > 0)
@@ -141,7 +159,8 @@ public static class EmbedCompiler
             FilePolicy = FilePolicy.DenyAll,
         };
 
-        using var engine = new ScriptEngine(engineOptions, CameoSourceLanguage.Instance);
+        var captureLang = new CapturingCameoSourceLanguage();
+        using var engine = new ScriptEngine(engineOptions, captureLang);
         ConfigureEnginePreludes(engine, options, fileName, diagnostics);
 
         if (diagnostics.Count > 0)
@@ -162,7 +181,13 @@ public static class EmbedCompiler
         Proto proto;
         try
         {
-            if (hasReadonlyRecords)
+            if (options.TypeCheck && captureLang.LastChunk is { } checkedChunk)
+            {
+                if (hasReadonlyRecords || hasUnions)
+                    LowerReadonlyRecordsAndUnionsForEmbed(checkedChunk);
+                proto = BytecodeCompiler.Compile(checkedChunk, intrinsics: true);
+            }
+            else if (hasReadonlyRecords)
             {
                 using var compileEngine = new ScriptEngine(engineOptions, EmbedLoweredCameoSourceLanguage.Instance);
                 ConfigureEnginePreludes(compileEngine, options, fileName, diagnostics);
@@ -998,38 +1023,166 @@ public static class EmbedCompiler
     /// and <c>units</c>/<c>SharpUnits</c>/<c>safenum</c> constructs before type-checking so diagnostics
     /// are clear and deterministic.
     /// </summary>
-    private static bool ValidateAstProfile(Chunk chunk, string fileName, List<EmbedDiagnostic> diags)
+    private static (bool HasReadonlyRecords, bool HasUnions) ValidateAstProfile(Chunk chunk, string fileName, List<EmbedDiagnostic> diags)
     {
         var readonlyRecords = new HashSet<string>(StringComparer.Ordinal);
+        var unions = new Dictionary<string, RecordTypeNode>(StringComparer.Ordinal);
+        var typeDeps = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
 
-        void CollectReadonlyRecords(Block? block)
+        void AddTypeRefs(TypeNode? t, HashSet<string> refs)
+        {
+            if (t is null) return;
+            switch (t)
+            {
+                case NameTypeNode nt:
+                    if (nt.Names.Count == 1) refs.Add(nt.Names[0]);
+                    if (nt.TypeArgs is not null)
+                        foreach (TypeNode ta in nt.TypeArgs) AddTypeRefs(ta, refs);
+                    break;
+                case ArrayTypeNode arr: AddTypeRefs(arr.Element, refs); break;
+                case TupleTypeNode tup:
+                    foreach (TypeNode el in tup.Elements) AddTypeRefs(el, refs);
+                    break;
+                case UnionTypeNode un:
+                    foreach (TypeNode m in un.Members) AddTypeRefs(m, refs);
+                    break;
+                case MapTypeNode map:
+                    AddTypeRefs(map.Key, refs);
+                    AddTypeRefs(map.Value, refs);
+                    break;
+                case FunctionTypeNode fn:
+                    foreach (var p in fn.Params) AddTypeRefs(p.Type, refs);
+                    foreach (var r in fn.Returns) AddTypeRefs(r, refs);
+                    break;
+            }
+        }
+
+        void CollectTypes(Block? block)
         {
             if (block is null) return;
             foreach (Stat s in block.Stats)
             {
                 switch (s)
                 {
-                    case TypeDeclStat { Def: RecordTypeNode { IsReadonly: true, IsAlgebraicUnion: false } rec } tds
-                        when rec.CameoMethodStats is not { Count: > 0 }:
-                        readonlyRecords.Add(tds.Name.Name);
+                    case TypeDeclStat { Def: RecordTypeNode rec } tds:
+                        if (rec.IsAlgebraicUnion)
+                        {
+                            unions[tds.Name.Name] = rec;
+                            var deps = new HashSet<string>(StringComparer.Ordinal);
+                            if (rec.UnionCases is not null)
+                                foreach (UnionCaseDecl uc in rec.UnionCases)
+                                    foreach (var (_, ftype) in uc.Fields)
+                                        AddTypeRefs(ftype, deps);
+                            typeDeps[tds.Name.Name] = deps;
+                        }
+                        else
+                        {
+                            if (rec.IsReadonly && rec.CameoMethodStats is not { Count: > 0 })
+                                readonlyRecords.Add(tds.Name.Name);
+                            var deps = new HashSet<string>(StringComparer.Ordinal);
+                            foreach (var f in rec.Fields)
+                                if (!f.IsMetamethod) AddTypeRefs(f.Type, deps);
+                            typeDeps[tds.Name.Name] = deps;
+                        }
                         break;
-                    case DoStat ds: CollectReadonlyRecords(ds.Body); break;
-                    case WhileStat ws: CollectReadonlyRecords(ws.Body); break;
-                    case RepeatStat rs: CollectReadonlyRecords(rs.Body); break;
+                    case DoStat ds: CollectTypes(ds.Body); break;
+                    case WhileStat ws: CollectTypes(ws.Body); break;
+                    case RepeatStat rs: CollectTypes(rs.Body); break;
                     case IfStat ifs:
-                        foreach (var (_, body) in ifs.Clauses) CollectReadonlyRecords(body);
-                        CollectReadonlyRecords(ifs.Else);
+                        foreach (var (_, body) in ifs.Clauses) CollectTypes(body);
+                        CollectTypes(ifs.Else);
                         break;
-                    case ForNumStat fns: CollectReadonlyRecords(fns.Body); break;
-                    case ForInStat fis: CollectReadonlyRecords(fis.Body); break;
-                    case FunctionStat fs: CollectReadonlyRecords(fs.Body.Body); break;
-                    case LocalFunctionStat lfs: CollectReadonlyRecords(lfs.Body.Body); break;
-                    case GlobalFunctionStat gfs: CollectReadonlyRecords(gfs.Body.Body); break;
+                    case ForNumStat fns: CollectTypes(fns.Body); break;
+                    case ForInStat fis: CollectTypes(fis.Body); break;
+                    case FunctionStat fs: CollectTypes(fs.Body.Body); break;
+                    case LocalFunctionStat lfs: CollectTypes(lfs.Body.Body); break;
+                    case GlobalFunctionStat gfs: CollectTypes(gfs.Body.Body); break;
                 }
             }
         }
 
-        CollectReadonlyRecords(chunk.Body);
+        CollectTypes(chunk.Body);
+
+        // Detect recursive union definitions (direct or mutual through records/unions).
+        bool Reaches(string start, string target, HashSet<string> visited)
+        {
+            if (!typeDeps.TryGetValue(start, out HashSet<string>? nexts)) return false;
+            foreach (string next in nexts)
+            {
+                if (next == target) return true;
+                if (visited.Add(next) && Reaches(next, target, visited)) return true;
+            }
+            return false;
+        }
+
+        void CheckUnionPayloadType(string unionName, string caseName, TypeNode ftype)
+        {
+            switch (ftype)
+            {
+                case MapTypeNode map:
+                    diags.Add(new("CAMEOEMB001",
+                        $"Union '{unionName}.{caseName}' payload uses dynamic map type '{{K: V}}', which is excluded from Cameo.Embed",
+                        fileName, map.Line, map.Col));
+                    break;
+                case ArrayTypeNode arr:
+                    diags.Add(new("CAMEOEMB001",
+                        $"Union '{unionName}.{caseName}' payload uses array type '{{T}}'; Cameo.Embed unions only allow scalar and fixed-record payloads",
+                        fileName, arr.Line, arr.Col));
+                    break;
+                case FunctionTypeNode fn:
+                    diags.Add(new("CAMEOEMB001",
+                        $"Union '{unionName}.{caseName}' payload uses a function type; Cameo.Embed unions only allow scalar and fixed-record payloads",
+                        fileName, fn.Line, fn.Col));
+                    break;
+                case TupleTypeNode tup:
+                    diags.Add(new("CAMEOEMB001",
+                        $"Union '{unionName}.{caseName}' payload uses a tuple type; Cameo.Embed unions only allow scalar and fixed-record payloads",
+                        fileName, tup.Line, tup.Col));
+                    break;
+                case UnionTypeNode un:
+                    foreach (TypeNode m in un.Members) CheckUnionPayloadType(unionName, caseName, m);
+                    break;
+                case NameTypeNode nt:
+                    if (nt.Names.Count > 0 && DisallowedEmbedGlobals.Contains(nt.Names[0]))
+                    {
+                        diags.Add(new("CAMEOEMB001",
+                            $"Union '{unionName}.{caseName}' payload uses heap/disallowed type '{nt.FullName}', which is excluded from Cameo.Embed",
+                            fileName, nt.Line, nt.Col));
+                    }
+                    else if (nt.TypeArgs is { Count: > 0 })
+                    {
+                        diags.Add(new("CAMEOEMB001",
+                            $"Union '{unionName}.{caseName}' payload uses generic type '{nt.FullName}', which is excluded from Cameo.Embed",
+                            fileName, nt.Line, nt.Col));
+                    }
+                    break;
+                default:
+                    CheckType(ftype);
+                    break;
+            }
+        }
+
+        foreach (var (uName, uRec) in unions)
+        {
+            if (uRec.TypeParams is { Count: > 0 })
+            {
+                diags.Add(new("CAMEOEMB001",
+                    $"Generic union '{uName}' is excluded from Cameo.Embed; use concrete scalar-payload unions",
+                    fileName, uRec.Line, uRec.Col));
+            }
+            if (Reaches(uName, uName, new HashSet<string>(StringComparer.Ordinal)))
+            {
+                diags.Add(new("CAMEOEMB001",
+                    $"Recursive union '{uName}' requires unbounded heap allocation and is excluded from Cameo.Embed",
+                    fileName, uRec.Line, uRec.Col));
+            }
+            if (uRec.UnionCases is not null)
+            {
+                foreach (UnionCaseDecl uc in uRec.UnionCases)
+                    foreach (var (_, ftype) in uc.Fields)
+                        CheckUnionPayloadType(uName, uc.Name, ftype);
+            }
+        }
 
         void CheckType(TypeNode? t)
         {
@@ -1067,20 +1220,17 @@ public static class EmbedCompiler
                     foreach (var r in fn.Returns) CheckType(r);
                     break;
                 case RecordTypeNode rec:
-                    if (rec.IsAlgebraicUnion)
+                    if (!rec.IsAlgebraicUnion && rec.CameoMethodStats is { Count: > 0 })
                     {
                         diags.Add(new("CAMEOEMB001",
-                            "Discriminated 'union' types allocate userdata objects on the heap and are excluded from Cameo.Embed; use 'enum' and fixed records",
+                            "Records with inline methods require runtime metatables and are excluded from Cameo.Embed; use plain or immutable records with top-level 'fn' functions",
                             fileName, rec.Line, rec.Col));
                     }
-                    else if (rec.CameoMethodStats is { Count: > 0 })
+                    if (!rec.IsAlgebraicUnion)
                     {
-                        diags.Add(new("CAMEOEMB001",
-                            "Records with inline methods require runtime metatables and are excluded from Cameo.Embed; use plain or 'readonly' records with top-level 'fn' functions",
-                            fileName, rec.Line, rec.Col));
+                        foreach (var f in rec.Fields) CheckType(f.Type);
+                        if (rec.ArrayElement is not null) CheckType(rec.ArrayElement);
                     }
-                    foreach (var f in rec.Fields) CheckType(f.Type);
-                    if (rec.ArrayElement is not null) CheckType(rec.ArrayElement);
                     break;
             }
         }
@@ -1204,10 +1354,11 @@ public static class EmbedCompiler
                     foreach (TypeNode ct in cast.Types) CheckType(ct);
                     break;
                 case IsExpr ise:
-                    if (ise.Type is NameTypeNode rnt && rnt.Names.Count == 1 && readonlyRecords.Contains(rnt.Names[0]))
+                    if (ise.Type is NameTypeNode rnt && rnt.Names.Count == 1 &&
+                        (readonlyRecords.Contains(rnt.Names[0]) || unions.ContainsKey(rnt.Names[0])))
                     {
                         diags.Add(new("CAMEOEMB001",
-                            $"Runtime 'is {rnt.Names[0]}' test on 'readonly record' requires metatables and is excluded from Cameo.Embed",
+                            $"Runtime 'is {rnt.Names[0]}' test on record/union requires metatables and is excluded from Cameo.Embed",
                             fileName, ise.Line, ise.Col));
                     }
                     CheckExpr(ise.Inner);
@@ -1219,10 +1370,11 @@ public static class EmbedCompiler
                     {
                         foreach (MatchPattern pat in arm.Patterns)
                         {
-                            if (pat.TypeTest is NameTypeNode pnt && pnt.Names.Count == 1 && readonlyRecords.Contains(pnt.Names[0]))
+                            if (pat.TypeTest is NameTypeNode pnt && pnt.Names.Count == 1 &&
+                                (readonlyRecords.Contains(pnt.Names[0]) || unions.ContainsKey(pnt.Names[0])))
                             {
                                 diags.Add(new("CAMEOEMB001",
-                                    $"Runtime 'is {pnt.Names[0]}' pattern matching on 'readonly record' requires metatables and is excluded from Cameo.Embed",
+                                    $"Runtime 'is {pnt.Names[0]}' pattern matching on record/union requires metatables and is excluded from Cameo.Embed",
                                     fileName, pat.Line, pat.Col));
                             }
                         }
@@ -1302,19 +1454,19 @@ public static class EmbedCompiler
         }
 
         CheckBlock(chunk.Body);
-        return readonlyRecords.Count > 0;
+        return (readonlyRecords.Count > 0, unions.Count > 0);
     }
 
     /// <summary>
-    /// Strips runtime metatable boilerplate (<c>__cameo_record</c> / <c>__cameo_bless</c>) from
-    /// methodless <c>readonly record</c> declarations and rewrites <c>Rec { ... }</c> constructor calls
-    /// to zero-overhead typed table literals after <see cref="ScriptEngine.Check"/> has already enforced
-    /// full compile-time <c>readonly</c> immutability and required-field validation.
+    /// Lowers methodless immutable records and non-recursive scalar-payload <c>union</c> declarations
+    /// into zero-heap, zero-metatable static tables after <see cref="ScriptEngine.Check"/> has already
+    /// verified immutability, required fields, payload types, and exhaustive <c>match</c> coverage.
     /// </summary>
-    private static void LowerReadonlyRecordsForEmbed(Chunk chunk)
+    private static void LowerReadonlyRecordsAndUnionsForEmbed(Chunk chunk)
     {
         var roNames = new HashSet<string>(StringComparer.Ordinal);
         var roMtVars = new HashSet<string>(StringComparer.Ordinal);
+        var unionMap = new Dictionary<string, Dictionary<string, (int Tag, int Arity)>>(StringComparer.Ordinal);
 
         void StripBlockDecls(Block? block)
         {
@@ -1333,11 +1485,80 @@ public static class EmbedCompiler
                     rec.WhereSource = null;
                     rec.Fields.RemoveAll(f => f.IsMetamethod && (f.Name == "__call" || f.Name == "__eq"));
                 }
+                else if (s is TypeDeclStat { Def: RecordTypeNode { IsAlgebraicUnion: true } urec } utds &&
+                         urec.UnionCases is not null)
+                {
+                    var cases = new Dictionary<string, (int Tag, int Arity)>(StringComparer.Ordinal);
+                    for (int ci = 0; ci < urec.UnionCases.Count; ci++)
+                    {
+                        UnionCaseDecl uc = urec.UnionCases[ci];
+                        cases[uc.Name] = (ci, uc.Fields.Count);
+                    }
+                    unionMap[utds.Name.Name] = cases;
+                    urec.IsAlgebraicUnion = false;
+                    urec.IsUserdata = false;
+                    urec.Where = null;
+                    urec.WhereSource = null;
+                    urec.Fields.RemoveAll(f => f.IsMetamethod && f.Name == "__eq");
+                }
             }
-            block.Stats.RemoveAll(s =>
-                (s is LocalStat { Names.Count: 1 } ls && roMtVars.Contains(ls.Names[0].Name)) ||
-                (s is CallStat { Call: CallExpr { Callee: NameExpr { Name: "__cameo_record" }, Args.Count: >= 1 } rc } &&
-                 rc.Args[0] is NameExpr rne && roNames.Contains(rne.Name)));
+
+            var newStats = new List<Stat>(block.Stats.Count);
+            foreach (Stat s in block.Stats)
+            {
+                if (s is LocalStat { Names.Count: 1 } ls && roMtVars.Contains(ls.Names[0].Name))
+                    continue;
+                if (s is CallStat { Call: CallExpr { Callee: NameExpr { Name: "__cameo_record" }, Args.Count: >= 1 } rc } &&
+                    rc.Args[0] is NameExpr rne && roNames.Contains(rne.Name))
+                    continue;
+                if (s is CallStat { Call: CallExpr { Callee: NameExpr { Name: "__cameo_union" }, Args.Count: >= 1 } ucCall } &&
+                    ucCall.Args[0] is NameExpr une && unionMap.TryGetValue(une.Name, out var ucases))
+                {
+                    // Initialize static unit singletons on the union table (`U.UnitCase = { __tag = tag }`)
+                    foreach (var (cname, (tag, arity)) in ucases)
+                    {
+                        if (arity != 0) continue;
+                        var uRef = new NameExpr { Name = une.Name, Symbol = une.Symbol, Line = ucCall.Line, Col = ucCall.Col };
+                        var singleton = new TableExpr
+                        {
+                            Items =
+                            [
+                                new TableItem
+                                {
+                                    Kind = TableItemKind.Named,
+                                    Key = new StringExpr { Value = "__tag", Line = ucCall.Line, Col = ucCall.Col },
+                                    Value = new NumberExpr { IsInteger = true, IntValue = tag, Line = ucCall.Line, Col = ucCall.Col },
+                                    Line = ucCall.Line,
+                                    Col = ucCall.Col,
+                                }
+                            ],
+                            Line = ucCall.Line,
+                            Col = ucCall.Col,
+                        };
+                        newStats.Add(new AssignStat
+                        {
+                            Targets =
+                            [
+                                new IndexExpr
+                                {
+                                    Object = uRef,
+                                    Key = new StringExpr { Value = cname, Line = ucCall.Line, Col = ucCall.Col },
+                                    IsDot = true,
+                                    Line = ucCall.Line,
+                                    Col = ucCall.Col,
+                                }
+                            ],
+                            Values = [singleton],
+                            Line = ucCall.Line,
+                            Col = ucCall.Col,
+                        });
+                    }
+                    continue;
+                }
+                newStats.Add(s);
+            }
+            block.Stats.Clear();
+            block.Stats.AddRange(newStats);
 
             foreach (Stat s in block.Stats)
             {
@@ -1373,13 +1594,34 @@ public static class EmbedCompiler
                         if (item.Key is not null) item.Key = RewriteExpr(item.Key);
                         item.Value = RewriteExpr(item.Value);
                     }
-                    return new CastExpr
+                    return te;
+                case CallExpr { Callee: IndexExpr { Object: NameExpr uNe, Key: StringExpr cSe } } uce
+                    when unionMap.TryGetValue(uNe.Name, out var ucases)
+                         && ucases.TryGetValue(cSe.Value, out var cinfo)
+                         && cinfo.Arity > 0:
+                {
+                    var tbl = new TableExpr { Line = uce.Line, Col = uce.Col };
+                    tbl.Items.Add(new TableItem
                     {
-                        Inner = te,
-                        Types = [new NameTypeNode { Names = [ne.Name], Line = ne.Line, Col = ne.Col }],
-                        Line = ce.Line,
-                        Col = ce.Col,
-                    };
+                        Kind = TableItemKind.Named,
+                        Key = new StringExpr { Value = "__tag", Line = uce.Line, Col = uce.Col },
+                        Value = new NumberExpr { IsInteger = true, IntValue = cinfo.Tag, Line = uce.Line, Col = uce.Col },
+                        Line = uce.Line,
+                        Col = uce.Col,
+                    });
+                    for (int ai = 0; ai < uce.Args.Count; ai++)
+                    {
+                        tbl.Items.Add(new TableItem
+                        {
+                            Kind = TableItemKind.Named,
+                            Key = new StringExpr { Value = $"_{ai}", Line = uce.Args[ai].Line, Col = uce.Args[ai].Col },
+                            Value = RewriteExpr(uce.Args[ai]),
+                            Line = uce.Args[ai].Line,
+                            Col = uce.Args[ai].Col,
+                        });
+                    }
+                    return tbl;
+                }
                 case TableExpr te:
                     te.CameoMetatableVar = null;
                     te.CameoMetatableSym = null;
@@ -1433,6 +1675,34 @@ public static class EmbedCompiler
                     me.Scrutinee = RewriteExpr(me.Scrutinee);
                     foreach (MatchArm arm in me.Arms)
                     {
+                        foreach (MatchPattern pat in arm.Patterns)
+                        {
+                            if (pat.ResolvedUnionId is not null && pat.ResolvedCaseTag >= 0)
+                            {
+                                var rf = new List<(string, Expr?, AttribName?)>
+                                {
+                                    ("__tag", new NumberExpr { IsInteger = true, IntValue = pat.ResolvedCaseTag, Line = pat.Line, Col = pat.Col }, null)
+                                };
+                                int count = Math.Max(pat.CaseBindings?.Count ?? 0, pat.CaseLiterals?.Count ?? 0);
+                                for (int bi = 0; bi < count; bi++)
+                                {
+                                    Expr? lit = (pat.CaseLiterals is not null && bi < pat.CaseLiterals.Count) ? pat.CaseLiterals[bi] : null;
+                                    AttribName? bind = (pat.CaseBindings is not null && bi < pat.CaseBindings.Count) ? pat.CaseBindings[bi] : null;
+                                    if (lit is not null || bind is not null)
+                                        rf.Add(($"_{bi}", lit is not null ? RewriteExpr(lit) : null, bind));
+                                }
+                                pat.RecordFields = rf;
+                                pat.ResolvedUnionId = null;
+                                pat.ResolvedCaseTag = -1;
+                                pat.ResolvedRecordTest = null;
+                                pat.CaseBindings = null;
+                                pat.CaseLiterals = null;
+                            }
+                            else if (pat.RecordFields is not null && pat.RecordTypeName is not null && roNames.Contains(pat.RecordTypeName))
+                            {
+                                pat.ResolvedRecordTest = null;
+                            }
+                        }
                         if (arm.Guard is not null) arm.Guard = RewriteExpr(arm.Guard);
                         if (arm.ExprBody is not null) arm.ExprBody = RewriteExpr(arm.ExprBody);
                         if (arm.BlockBody is not null) RewriteBlock(arm.BlockBody);
@@ -1513,7 +1783,7 @@ public static class EmbedCompiler
         }
 
         StripBlockDecls(chunk.Body);
-        if (roNames.Count > 0) RewriteBlock(chunk.Body);
+        if (roNames.Count > 0 || unionMap.Count > 0) RewriteBlock(chunk.Body);
     }
 
     private static bool FitsInt16(int v) => v >= short.MinValue && v <= short.MaxValue;

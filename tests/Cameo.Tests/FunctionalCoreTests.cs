@@ -324,7 +324,7 @@ public sealed class FunctionalCoreTests
     }
 
     [Fact]
-    public void Embed_profile_allows_if_expression_and_rejects_union_and_with()
+    public void Embed_profile_allows_if_expression_and_scalar_union_and_rejects_heap_union_and_with()
     {
         var ok = Cameo.Embed.EmbedCompiler.Compile("""
             export fn clamp(x: integer) -> integer {
@@ -333,12 +333,31 @@ public sealed class FunctionalCoreTests
             """);
         Assert.True(ok.Success, string.Join("; ", ok.Diagnostics));
 
-        var badUnion = Cameo.Embed.EmbedCompiler.Compile("""
+        var okScalarUnion = Cameo.Embed.EmbedCompiler.Compile("""
             union State { Idle, Active(code: integer) }
+            export fn run(x: integer) -> integer {
+                let s = if x == 0 { State.Idle } else { State.Active(x) }
+                return match s {
+                    State.Idle => 0,
+                    State.Active(c) => c + 1
+                }
+            }
+            """);
+        Assert.True(okScalarUnion.Success, string.Join("; ", okScalarUnion.Diagnostics));
+
+        var badHeapUnion = Cameo.Embed.EmbedCompiler.Compile("""
+            union Box { Items(xs: List<integer>), Empty }
             export fn run() -> integer { return 1 }
             """);
-        Assert.False(badUnion.Success);
-        Assert.Contains(badUnion.Diagnostics, d => d.Code == "CAMEOEMB001");
+        Assert.False(badHeapUnion.Success);
+        Assert.Contains(badHeapUnion.Diagnostics, d => d.Code == "CAMEOEMB001");
+
+        var badRecursiveUnion = Cameo.Embed.EmbedCompiler.Compile("""
+            union Tree { Leaf(v: integer), Node(left: Tree, right: Tree) }
+            export fn run() -> integer { return 1 }
+            """);
+        Assert.False(badRecursiveUnion.Success);
+        Assert.Contains(badRecursiveUnion.Diagnostics, d => d.Code == "CAMEOEMB001");
 
         var badWith = Cameo.Embed.EmbedCompiler.Compile("""
             record Pt { x: integer, y: integer }
@@ -400,6 +419,42 @@ public sealed class FunctionalCoreTests
         Assert.Equal("4,9", res[7].AsString);
         Assert.True(res[8].AsBool);
         Assert.True(res[9].AsBool);
+    }
+
+    [Fact]
+    public void Records_are_immutable_by_default_and_mut_record_opts_into_mutation()
+    {
+        using var engine = CameoEngine.CreateHermetic();
+
+        // Plain `record` is immutable by default: structural ==, hashable, copy-update `with`, auto-frozen.
+        Value[] res = engine.RunString("""
+            record Vec2 { x: integer, y: integer }
+            mut record Counter { count: integer }
+
+            let a = Vec2 { x = 3, y = 4 }
+            let b = Vec2 { x = 3, y = 4 }
+            let c = a with { x = 10 }
+            let s = #[a, b, c]
+
+            let ctr: Counter = { count = 1 }
+            ctr.count = ctr.count + 5
+
+            return a == b, c.x, c.y, s.len(), isFrozen(a), ctr.count
+            """);
+        Assert.True(res[0].AsBool);
+        Assert.Equal(10L, res[1].I);
+        Assert.Equal(4L, res[2].I);
+        Assert.Equal(2L, res[3].I);
+        Assert.True(res[4].AsBool);
+        Assert.Equal(6L, res[5].I);
+
+        // Mutating a default `record` field fails static type checking.
+        var diags = engine.Check("""
+            record Vec2 { x: integer, y: integer }
+            let a = Vec2 { x = 1, y = 2 }
+            a.x = 9
+            """);
+        Assert.NotEmpty(diags);
     }
 }
 

@@ -1,5 +1,5 @@
-// Readonly records, List<T>, direct for-in, and range pattern matching.
-readonly record Stock {
+// Immutable records, List<T>, direct for-in, and range pattern matching.
+record Stock {
     name: string
     count: integer
 }

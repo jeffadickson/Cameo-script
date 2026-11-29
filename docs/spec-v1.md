@@ -10,10 +10,10 @@
 Cameo 1.0 is a statically typed, deterministic, embeddable scripting language combining:
 
 - **Starlark-grade hermeticity** (`--hermetic` / `CameoEngine.CreateHermetic`): frozen stdlib modules and global stdlib keys, zero wall-clock/RNG/I/O/filesystem/network/debug/dynamic-`load` exposure, deterministic insertion-ordered `Dict<K, V>` and `Set<T>`, cycle-safe deep `freeze()`, mutation-during-iteration guards, deterministic `tostring()` (zero object hash leaks), deterministic `parallel.map`, and explicit-seed `math.rng(seed)`.
-- **F#-inspired functional modeling**: algebraic discriminated `union` types, opt-in immutable `readonly record` types with structural equality/hashing and `expr with { field = val }` copy-update, expression-position `if ... { ... } else { ... }`, exhaustive `match` (unions, enums, `Result<T, E>`, booleans, ranges `a..=b`/`a..b`, record destructuring, OR-patterns, `is Type(binding)`, `if` guards), pipe `|>` with `_` placeholder, forward composition `>>`, complete `Result<T, E>` monadic combinators, complete `List<T>` functional combinators, and O(1)-stack tail-call optimization (TCO) in both Interpreter and IL JIT.
+- **F#-inspired functional modeling**: algebraic discriminated `union` types, immutable-by-default `record` types (with structural equality/hashing, auto-freeze, `expr with { field = val }` copy-update, and explicit `mut record` opt-in for mutable records), expression-position `if ... { ... } else { ... }`, exhaustive `match` (unions, enums, `Result<T, E>`, booleans, ranges `a..=b`/`a..b`, record destructuring, OR-patterns, `is Type(binding)`, `if` guards), pipe `|>` with `_` placeholder, forward composition `>>`, complete `Result<T, E>` monadic combinators, complete `List<T>` functional combinators, and O(1)-stack tail-call optimization (TCO) in both Interpreter and IL JIT.
 - **Starlark-grade ergonomics**: default parameter values, compile-time zero-overhead named arguments (including `.NET` `Register`/`Expose` delegates), `#{ k: v }` Dict literals, `#[a, b]` Set literals, multi-clause list/dict/set comprehensions, `in`/`!in` membership, and 0-based half-open slicing `x[start:end]`.
 - **Unified indexing convention:** 0-based indexing across `List<T>`, `FloatArray`, Cameo tuples (`{A, B}`), `enumerate()`, `indexOf()`, array destructuring, and half-open slicing `x[start:end]` (with negative-index support; raw Lua `table.*` / `string.sub` remain 1-based for legacy compatibility).
-- **Embedded profile (`Cameo.Embed`)**: zero-heap, zero-exceptions, zero-RTTI, integer-only-by-default static subset compiling to Castagnoli CRC-32C `CEMB` v1 packages for bare-metal and NexRT targets.
+- **Embedded profile (`Cameo.Embed`)**: zero-heap, zero-exceptions, zero-RTTI, integer-only-by-default static subset compiling to Castagnoli CRC-32C `CEMB` v1 packages for bare-metal and NexRT targets (supporting immutable/`mut` records and non-recursive scalar-payload `union`s).
 
 ---
 
@@ -21,7 +21,7 @@ Cameo 1.0 is a statically typed, deterministic, embeddable scripting language co
 
 - **Comments:** `// ...` (line), `/* ... */` (nestable block), `//#pragma ...` (checker pragma).
 - **Identifiers:** `[A-Za-z_][A-Za-z0-9_]*`.
-- **Keywords:** `and`, `as`, `break`, `catch`, `continue`, `do`, `else`, `enum`, `export`, `extends`, `false`, `fn`, `for`, `from`, `function`, `global`, `goto`, `if`, `implements`, `import`, `in`, `interface`, `is`, `let`, `local`, `match`, `nil`, `not`, `or`, `readonly`, `record`, `repeat`, `require`, `return`, `self`, `static`, `then`, `true`, `try`, `type`, `union`, `until`, `using`, `var`, `where`, `while`, `with`.
+- **Keywords:** `and`, `as`, `break`, `catch`, `continue`, `do`, `else`, `enum`, `export`, `extends`, `false`, `fn`, `for`, `from`, `function`, `global`, `goto`, `if`, `implements`, `import`, `in`, `interface`, `is`, `let`, `local`, `match`, `mut`, `nil`, `not`, `or`, `readonly`, `record`, `repeat`, `require`, `return`, `self`, `static`, `then`, `true`, `try`, `type`, `union`, `until`, `using`, `var`, `where`, `while`, `with`.
 - **Literals:**
   - Integers: decimal (`42`), hex (`0x2A`).
   - Floats: `3.14`, `1e-6`, `0x1.8p2`. (In Cameo mode, `.` followed immediately by `.` is NOT consumed by number lexing so range patterns `0..=100` and `0..10` tokenize cleanly.)
@@ -62,7 +62,7 @@ FnDecl        := [ "global" ] "fn" Ident [ TypeParams ] "(" [ ParamList ] ")" [ 
 ParamList     := Param { "," Param } ;
 Param         := Ident [ "?" ] [ ":" Type ] [ "=" Expr ] ;
 
-RecordDecl    := [ "global" ] [ "readonly" ] "record" Ident [ TypeParams ] [ "implements" TypeList ] "{" { RecordMember } "}" ;
+RecordDecl    := [ "global" ] [ "mut" | "readonly" ] "record" Ident [ TypeParams ] [ "implements" TypeList ] "{" { RecordMember } "}" ;
 RecordMember  := Ident [ "?" ] ":" Type
                | [ "static" ] "fn" Ident [ TypeParams ] "(" [ ParamList ] ")" [ "->" TypeList ] BraceBlock ;
 
@@ -133,13 +133,14 @@ Note: Inside a `{ ... }` match arm block, a trailing `if ... { ... } else { ... 
 
 ## 5. Static Type System & Collection Guarantees
 
-1. **Records:** Braced `record` declarations enforce all non-optional fields on literals; optional fields (`field?: T`) are nullable `T | nil` and omittable. `readonly record` rejects field mutation at compile time, auto-freezes instances at runtime, provides structural `==` and order-independent value hashing (usable as `Dict` keys and `Set` elements), supports `expr with { ... }` (preserving enum literal checking), and transfers cleanly across `parallel.map` / `Future.parallel` workers.
+1. **Records:** Braced `record` declarations enforce all non-optional fields on literals (optional fields `field?: T` are nullable `T | nil` and omittable) and are **immutable by default**: field mutation is rejected at compile time, instances are auto-frozen at runtime, structural `==` and order-independent value hashing (usable as `Dict` keys and `Set` elements) are synthesized automatically, `expr with { ... }` copy-update preserves enum literal checking, and instances transfer cleanly across `parallel.map` / `Future.parallel` workers. Use `mut record` to opt in to mutable fields (`readonly record` is accepted as an alias for `record`).
 2. **Algebraic Discriminated Unions:** `union Name[<T>] { Case(f: T), Unit }` generates nominal tagged immutable values with structural `==`, value hashing, deterministic `tostring()`, generic instantiation (including polymorphic unit cases like `Option.None`), parallel worker transfer, and compile-time exhaustive `match` verification.
 3. **Exhaustiveness & Patterns:** `match` enforces compile-time exhaustiveness on `enum`, `union`, `Result<T, E>`, and `boolean` scrutinees. Guarded arms (`if cond`) and partial literal sub-patterns (e.g., `Expr.Lit(0)`, `Ok(0)`) do not count as unconditional coverage. Bare lowercase identifiers (`other => ...`) act as catch-all variable bindings; uppercase identifiers (`Empty => ...`) match unqualified unit union cases.
 4. **Named Arguments & Defaults:** `Param.Default` validates default expressions against declared types (or infers parameter types). Named arguments (`f(1, tag = "x")`) resolve completely at compile time with zero runtime overhead, including `.NET` `Register`/`Expose` delegates.
 5. **Forward Composition (`f >> g`):** Validates `f`'s return types against `g`'s parameter types at compile time and returns a typed composed function; integer operands retain bitwise right-shift semantics.
-6. **Collections (`List<T>`, `Dict<K, V>`, `Set<T>`):**
+6. **Collections (`List<T>`, `Dict<K, V>`, `Set<T>`, `Query<T>`):**
    - `List<T>` separates mutating operations (`push`, `pop`, `set`, `insert`, `remove`, `clear`, `extend`, `reverse`, `sort`) from non-mutating functional operations (`reversed`, `sorted`, `slice`, `map`, `filter`, `flatMap`, `reduce`, `fold`, `scan`, `zip`, `enumerate`, `take`, `skip`, `chunk`, `windowed`, `distinct`, `distinctBy`, `groupBy`, `partition`, `sortBy`, `min`, `max`, `sum`, `minBy`, `maxBy`, `sumBy`, `find`, `first`, `last`, `count`, `any`, `all`, `toDict`, `toSet`, `parallelMap`) and `List.range(first, last [, step])`.
+   - `Query<T>.toList()` returns `List<T>` directly (`Query<T>.toDict(...)` returns `Dict<K, V>`, and `Query<T>.toTable()` returns a raw Lua array table when interoperating with `table.*`).
    - `Dict<K, V>` and `Set<T>` remain intentionally lean: transformation is expressed via `#{ k: v for ... }` and `#[ x for ... ]` comprehensions rather than duplicating `List` combinators.
 7. **Physical Units & Safe Numerics:** Built-in `units` (`SharpUnits`) enforces ISO 80000 compile-time dimension and affine point safety (`QuantityPoint + QuantityPoint` rejected at compile time). `safenum` (`SharpSafeNumerics`) provides policy-checked integers, `Fixed64`, and `Decimal64`/`Decimal128`.
 
@@ -153,7 +154,7 @@ To keep Cameo 1.0 small, predictable, and embeddable without becoming a kitchen-
 - **No computation expressions, monad/typeclass syntax, or operator overloading outside record metamethods** (use `try`/`catch`, `Result.andThen`, and explicit interfaces).
 - **No custom user-defined infix operators or macro syntax inside Cameo 1.0 surface files**.
 - **No duplicate transformation method suites on `Dict`/`Set`** (use comprehensions `#{...}` / `#[...]` or `.keys()`/`.values()`/`.toList()`).
-- **No inheritance hierarchies or abstract base classes** (prefer `readonly record`, `union`, and structural/nominal `interface`).
+- **No inheritance hierarchies or abstract base classes** (prefer `record`, `union`, and structural/nominal `interface`).
 - **No silent null coercion or implicit global state** (explicit `??`/`?.` and explicit-seed `math.rng(seed)`).
 
 ---
@@ -164,7 +165,7 @@ When running in `Hermetic` mode:
 - **Removed modules/functions:** `os`, `time`, `io`, `fs`, `aio`, `db`, `cli`, `debug`, `dofile`, `Future`, `jit`, `hdf5`, `fst`, `load`, `loadstring`, `setmetatable`, `collectgarbage`, `math.random`, `math.randomseed`, `crypto.random*`, `crypto.uuid`.
 - **Immutable environment:** All stdlib module tables are deep-frozen before execution; all stdlib/host keys in `_G` are immutable (`Globals.FrozenKeys`); all imported module exports are auto-frozen.
 - **Deterministic containers & formatting:** `Dict<K, V>`, `Set<T>`, and `Table` preserve insertion order. `List`, `Dict`, and `Set` guard against mutation during iteration via monotonic version counters. `tostring()` never emits CLR object hashes (`<table>`, `<function name>`, `Point { x = 1, y = 2 }`).
-- **Deterministic parallelism & PRNG:** `parallel.map` / `list.parallelMap` isolate workers with value transfer (including `readonly record`, `union`, `Result`, `List`, `Dict`, `Set`, `FloatArray`, `Quantity`, and `Decimal64`) and combine chunks in deterministic order. `math.rng(seed, seed2?)` provides an explicit-seed, zero-global-state PRNG.
+- **Deterministic parallelism & PRNG:** `parallel.map` / `list.parallelMap` isolate workers with value transfer (including `record`, `union`, `Result`, `List`, `Dict`, `Set`, `FloatArray`, `Quantity`, and `Decimal64`) and combine chunks in deterministic order. `math.rng(seed, seed2?)` provides an explicit-seed, zero-global-state PRNG.
 
 ---
 
@@ -172,11 +173,12 @@ When running in `Hermetic` mode:
 
 | Feature | Host / Hermetic Cameo 1.0 | `Cameo.Embed` (`CEMB` v1 / C++20 `StaticVm`) |
 | --- | --- | --- |
-| `fn`, `let`, `var`, default/named args, `if` expr, `enum`, `record` | Supported | Supported |
-| `match` (literals, ranges, enums, guards) | Supported | Supported |
+| `fn`, `let`, `var`, default/named args, `if` expr, `enum`, `record`, `mut record` | Supported | Supported (zero-heap static tables) |
+| Non-recursive scalar-payload `union` + exhaustive `match` | Supported | Supported (lowered to tagged static tables, zero heap) |
+| `match` (literals, ranges, enums, union cases, guards) | Supported | Supported |
 | `Ptr`, `axi.*`, `dbg.*`, `rtos.*`, fixed arrays `{ ... }` | Host simulation (`SimulatedEmbedHost`) | Native zero-heap C++20 opcodes |
 | `List`, `Dict`, `Set`, comprehensions, slicing `x[a:b]` | Supported | Rejected (`CAMEOEMB001`) |
-| `union`, `with { ... }`, `units`, `safenum`, `{K: V}` maps | Supported | Rejected (`CAMEOEMB001` / `CAMEOEMB018`) |
+| Recursive/generic/heap-payload `union`, `with { ... }`, `units`, `safenum`, `{K: V}` maps | Supported | Rejected (`CAMEOEMB001` / `CAMEOEMB018`) |
 | Floats / `math.*` | Supported | Disabled by default (`--floats` opts in) |
 | AXI / `Ptr` writes | N/A | Allowed unless `--read-only` |
 

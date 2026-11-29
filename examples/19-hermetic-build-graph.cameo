@@ -8,7 +8,7 @@ enum Visibility {
     "testonly"
 }
 
-readonly record Target {
+record Target {
     name: string
     deps: List<string>
     tags: Set<string>

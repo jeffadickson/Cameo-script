@@ -45,7 +45,7 @@ public sealed class CameoUnifiedDotTests
             let reOk = re.test("abc")
 
             return doubled.isOk(), doubled.value(), bad.isErr(), fallback,
-                table.concat(q, "-"), parts[1], parts[2], fsum, u.tostring(), content, reOk
+                q.join("-"), parts[1], parts[2], fsum, u.tostring(), content, reOk
             """);
         Assert.True(values[0].IsTruthy);
         Assert.Equal(42, values[1].I);

@@ -2,7 +2,7 @@
 // explicit-seed math.rng, FloatArray stats & 1D interpolation, ISO 80000 SharpUnits,
 // SharpSafeNumerics Decimal64/Fixed64, and deterministic parallel.map parameter sweep.
 
-readonly record SweepPoint {
+record SweepPoint {
     ambientC: number
     p95JunctionC: number
     marginC: number

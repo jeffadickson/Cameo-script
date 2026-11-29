@@ -191,10 +191,24 @@ public sealed partial class Parser
                 block.Stats.Add(ParseCameoUsing());
                 continue;
             }
+            if (AtCameoMutRecord())
+            {
+                EnterLevel();
+                try { _p++; block.Stats.AddRange(ParseCameoRecordSequence(isGlobal: false, isReadonly: false)); }
+                finally { _levels--; }
+                continue;
+            }
+            if (AtCameoReadonlyRecord())
+            {
+                EnterLevel();
+                try { _p++; block.Stats.AddRange(ParseCameoRecordSequence(isGlobal: false, isReadonly: true)); }
+                finally { _levels--; }
+                continue;
+            }
             if (AtCameoDeclaration("record"))
             {
                 EnterLevel();
-                try { block.Stats.AddRange(ParseCameoRecordSequence(isGlobal: false)); }
+                try { block.Stats.AddRange(ParseCameoRecordSequence(isGlobal: false, isReadonly: true)); }
                 finally { _levels--; }
                 continue;
             }
@@ -651,13 +665,16 @@ public sealed partial class Parser
         (r.CameoMethodStats ??= []).Add(fnStat);
     }
 
+    private bool AtCameoMutRecord() => _allowExpressionFunctions
+        && IsName("mut") && TokIsName(PeekTok()) && PeekTok().Text == "record" && TokIsName(PeekTok(2));
+
     private bool AtCameoReadonlyRecord() => _allowExpressionFunctions
         && IsName("readonly") && TokIsName(PeekTok()) && PeekTok().Text == "record" && TokIsName(PeekTok(2));
 
     private bool AtCameoUnion() => _allowExpressionFunctions
         && IsName("union") && TokIsName(PeekTok()) && HasBracedTypeDecl(1);
 
-    private List<Stat> ParseCameoRecordSequence(bool isGlobal, bool isReadonly = false)
+    private List<Stat> ParseCameoRecordSequence(bool isGlobal, bool isReadonly = true)
     {
         Token start = _toks[_p++]; // record
         Token name = ExpectName();
@@ -715,9 +732,22 @@ public sealed partial class Parser
         if (isReadonly && !def.Fields.Any(f => f.IsMetamethod && f.Name == "__eq"))
         {
             var eqSig = At(new FunctionTypeNode(), name);
-            var selfType = At(new NameTypeNode { Names = ["self"] }, name);
-            eqSig.Params.Add(new ParamTypeNode { Type = selfType });
-            eqSig.Params.Add(new ParamTypeNode { Type = selfType });
+            TypeNode eqSelf;
+            if (def.TypeParams is { Count: > 0 } tps)
+            {
+                eqSig.TypeParams = new List<TypeParam>(tps);
+                eqSelf = At(new NameTypeNode
+                {
+                    Names = [name.Text],
+                    TypeArgs = tps.Select(tp => (TypeNode)At(new NameTypeNode { Names = [tp.Name] }, name)).ToList(),
+                }, name);
+            }
+            else
+            {
+                eqSelf = At(new NameTypeNode { Names = ["self"] }, name);
+            }
+            eqSig.Params.Add(new ParamTypeNode { Type = eqSelf });
+            eqSig.Params.Add(new ParamTypeNode { Type = eqSelf });
             eqSig.Returns.Add(At(new NameTypeNode { Names = ["boolean"] }, name));
             def.Fields.Add(At(new RecordField { Name = "__eq", IsMetamethod = true, Type = eqSig }, name));
         }
@@ -1227,7 +1257,7 @@ public sealed partial class Parser
         if (!_allowExpressionFunctions || !IsName("export")) return false;
         Token nx = PeekTok();
         if (nx.Kind != TokenKind.Name) return false;
-        return nx.Text is "fn" or "let" or "var" or "record" or "readonly" or "union" or "interface" or "enum" or "type";
+        return nx.Text is "fn" or "let" or "var" or "record" or "mut" or "readonly" or "union" or "interface" or "enum" or "type";
     }
 
     private List<Stat> ParseCameoExportSequence()
@@ -1266,6 +1296,14 @@ public sealed partial class Parser
                         if (!n.Name.StartsWith('\0')) RecordExport(n.Name, true, exportTok);
             return seq;
         }
+        if (AtCameoMutRecord())
+        {
+            _p++; // mut
+            List<Stat> seq = ParseCameoRecordSequence(isGlobal: false, isReadonly: false);
+            if (seq[0] is TypeDeclStat tds)
+                RecordExport(tds.Name.Name, true, exportTok);
+            return seq;
+        }
         if (AtCameoReadonlyRecord())
         {
             _p++; // readonly
@@ -1276,7 +1314,7 @@ public sealed partial class Parser
         }
         if (AtCameoDeclaration("record"))
         {
-            List<Stat> seq = ParseCameoRecordSequence(isGlobal: false);
+            List<Stat> seq = ParseCameoRecordSequence(isGlobal: false, isReadonly: true);
             if (seq[0] is TypeDeclStat tds)
                 RecordExport(tds.Name.Name, true, exportTok);
             return seq;
@@ -1309,7 +1347,7 @@ public sealed partial class Parser
                 RecordExport(tds.Name.Name, tds.Kind == TypeDeclKind.Record, exportTok);
             return [alias];
         }
-        throw Error("export must be followed by fn, let, var, record, readonly record, union, interface, enum, or type", exportTok);
+        throw Error("export must be followed by fn, let, var, record, mut record, readonly record, union, interface, enum, or type", exportTok);
     }
 
     private bool AtCameoImport()
@@ -1662,10 +1700,24 @@ public sealed partial class Parser
                 block.Stats.Add(ParseCameoUsing());
                 continue;
             }
+            if (AtCameoMutRecord())
+            {
+                EnterLevel();
+                try { _p++; block.Stats.AddRange(ParseCameoRecordSequence(isGlobal: false, isReadonly: false)); }
+                finally { _levels--; }
+                continue;
+            }
+            if (AtCameoReadonlyRecord())
+            {
+                EnterLevel();
+                try { _p++; block.Stats.AddRange(ParseCameoRecordSequence(isGlobal: false, isReadonly: true)); }
+                finally { _levels--; }
+                continue;
+            }
             if (AtCameoDeclaration("record"))
             {
                 EnterLevel();
-                try { block.Stats.AddRange(ParseCameoRecordSequence(isGlobal: false)); }
+                try { block.Stats.AddRange(ParseCameoRecordSequence(isGlobal: false, isReadonly: true)); }
                 finally { _levels--; }
                 continue;
             }

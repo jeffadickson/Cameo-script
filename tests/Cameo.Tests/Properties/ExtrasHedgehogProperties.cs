@@ -167,7 +167,7 @@ public class ExtrasHedgehogProperties
         {
             Value[] r = Call("""
                 local q = Query.from(a)
-                return table.concat(q:where(function(x) return x > 0 end):select(function(x) return x * x end):orderByDescending(function(x) return x end):take(b):toList(), ' '),
+                return table.concat(q:where(function(x) return x > 0 end):select(function(x) return x * x end):orderByDescending(function(x) return x end):take(b):toTable(), ' '),
                        q:skip(b):count(), q:distinct():count(), q:sum(), #q:groupBy(function(x) return x % 3 end):toList()
                 """, List(t.xs), t.k);
             Assert.Equal(string.Join(" ", t.xs.Where(x => x > 0).Select(x => x * x).OrderByDescending(x => x).Take(t.k)), r[0].AsString);

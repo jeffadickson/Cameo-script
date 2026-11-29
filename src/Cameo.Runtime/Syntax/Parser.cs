@@ -224,6 +224,13 @@ public sealed partial class Parser
                     finally { _levels--; }
                     continue;
                 }
+                if (AtCameoMutRecord())
+                {
+                    EnterLevel();
+                    try { _p++; block.Stats.AddRange(ParseCameoRecordSequence(isGlobal: false, isReadonly: false)); }
+                    finally { _levels--; }
+                    continue;
+                }
                 if (AtCameoReadonlyRecord())
                 {
                     EnterLevel();
@@ -234,7 +241,7 @@ public sealed partial class Parser
                 if (AtCameoDeclaration("record"))
                 {
                     EnterLevel();
-                    try { block.Stats.AddRange(ParseCameoRecordSequence(isGlobal: false)); }
+                    try { block.Stats.AddRange(ParseCameoRecordSequence(isGlobal: false, isReadonly: true)); }
                     finally { _levels--; }
                     continue;
                 }
@@ -252,6 +259,14 @@ public sealed partial class Parser
                     finally { _levels--; }
                     continue;
                 }
+                if (_allowExpressionFunctions && IsName("global") && TokIsName(PeekTok()) && PeekTok().Text == "mut"
+                    && TokIsName(PeekTok(2)) && PeekTok(2).Text == "record" && TokIsName(PeekTok(3)) && HasBracedTypeDecl(3))
+                {
+                    EnterLevel();
+                    try { _p += 2; block.Stats.AddRange(ParseCameoRecordSequence(isGlobal: true, isReadonly: false)); }
+                    finally { _levels--; }
+                    continue;
+                }
                 if (_allowExpressionFunctions && IsName("global") && TokIsName(PeekTok()) && PeekTok().Text == "readonly"
                     && TokIsName(PeekTok(2)) && PeekTok(2).Text == "record" && TokIsName(PeekTok(3)) && HasBracedTypeDecl(3))
                 {
@@ -263,7 +278,7 @@ public sealed partial class Parser
                 if (_allowExpressionFunctions && IsName("global") && TokIsName(PeekTok()) && PeekTok().Text == "record" && TokIsName(PeekTok(2)) && HasBracedTypeDecl(2))
                 {
                     EnterLevel();
-                    try { _p++; block.Stats.AddRange(ParseCameoRecordSequence(isGlobal: true)); }
+                    try { _p++; block.Stats.AddRange(ParseCameoRecordSequence(isGlobal: true, isReadonly: true)); }
                     finally { _levels--; }
                     continue;
                 }

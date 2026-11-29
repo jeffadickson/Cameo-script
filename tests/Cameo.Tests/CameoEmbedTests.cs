@@ -859,4 +859,73 @@ public sealed class CameoEmbedTests
         Assert.False(isErr.Success);
         Assert.Contains(isErr.Diagnostics, d => d.Code == "CAMEOEMB001" && d.Message.Contains("metatables", StringComparison.OrdinalIgnoreCase));
     }
+
+    [Fact]
+    public void Embed_executes_scalar_payload_unions_and_mut_records_on_cpp20_static_vm()
+    {
+        const string source = """
+            mut record BusCounters {
+                reads: integer
+                writes: integer
+            }
+
+            union BusOp {
+                Reset,
+                Read(p: Ptr),
+                Write(p: Ptr, val: integer),
+                Tag(code: integer)
+            }
+
+            fn exec_op(op: BusOp, ctr: BusCounters) -> integer {
+                return match op {
+                    BusOp.Reset => 0,
+                    BusOp.Read(p) => {
+                        ctr.reads = ctr.reads + 1
+                        p.read32()
+                    },
+                    BusOp.Write(p, val) if val > 0 => {
+                        ctr.writes = ctr.writes + 1
+                        p.write32(val)
+                        val
+                    },
+                    BusOp.Write(_, _) => -1,
+                    BusOp.Tag(0) => 999,
+                    BusOp.Tag(c) => c * 10
+                }
+            }
+
+            export fn run_ops() -> integer {
+                let base: Ptr = ptr(0x20000000)
+                let ctr: BusCounters = { reads = 0, writes = 0 }
+                let a = exec_op(BusOp.Reset, ctr)
+                let b = exec_op(BusOp.Write(base, 42), ctr)
+                let c = exec_op(BusOp.Read(base), ctr)
+                let d = exec_op(BusOp.Tag(0), ctr)
+                let e = exec_op(BusOp.Tag(7), ctr)
+                let f = exec_op(BusOp.Write(base, -5), ctr)
+                // a=0, b=42, c=42, d=999, e=70, f=-1, reads=1, writes=1 => 0+42+42+999+70-1+100+10 = 1262
+                return a + b + c + d + e + f + ctr.reads * 100 + ctr.writes * 10
+            }
+            """;
+
+        var compile = EmbedCompiler.Compile(source, "union_embed.cameo", new EmbedCompileOptions { BootOnlyClosures = true });
+        Assert.True(compile.Success, string.Join("; ", compile.Diagnostics.Select(d => d.ToString())));
+        Assert.NotNull(compile.Image);
+
+        if (EnsureCppRunner() is not null)
+        {
+            string output = RunCppVm(compile.Image!.Bytes, "--win", "20000000:200:rw:1:8", "--call", "run_ops");
+            Assert.Equal("OK int:1262", output.Trim());
+        }
+
+        // Exhaustiveness checking still catches missing union cases at compile time
+        var nonExhaustive = EmbedCompiler.Compile("""
+            union Cmd { A, B(x: integer) }
+            export fn bad(c: Cmd) -> integer {
+                return match c { Cmd.A => 1 }
+            }
+            """);
+        Assert.False(nonExhaustive.Success);
+        Assert.Contains(nonExhaustive.Diagnostics, d => d.Code == "CAMEOTYPE");
+    }
 }

@@ -1,5 +1,5 @@
 // Offline by default; an explicit URL uses the permission-controlled HTTP API.
-readonly record Profile {
+record Profile {
     name: string
     visits: integer
 }

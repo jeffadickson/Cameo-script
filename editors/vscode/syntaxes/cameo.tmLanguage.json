@@ -84,7 +84,7 @@
     "keywords": {
       "patterns": [
         { "name": "keyword.control.cameo", "match": "\\b(?:if|else|for|in|do|while|return|break|continue|goto|match|try|catch|using|import|export|from|with)\\b" },
-        { "name": "keyword.declaration.cameo", "match": "\\b(?:fn|let|var|global|function|readonly|record|union|interface|enum|type|implements|extends|static|where|is|as|require)\\b" },
+        { "name": "keyword.declaration.cameo", "match": "\\b(?:fn|let|var|global|function|mut|readonly|record|union|interface|enum|type|implements|extends|static|where|is|as|require)\\b" },
         { "name": "constant.language.cameo", "match": "\\b(?:nil|true|false)\\b" },
         { "name": "variable.language.self.cameo", "match": "\\bself\\b" }
       ]

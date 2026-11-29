@@ -13,7 +13,7 @@ public class CameoSurfaceTests
     public void Functions_records_and_mutable_bindings_preserve_lexical_scope(bool check)
     {
         using var engine = new CameoEngine(new CameoRuntimeOptions { TypeCheck = check });
-        Assert.Equal(42, engine.RunString("record Box { value: integer } var outer = 40 fn add(n: integer) -> integer { if n == 0 { return outer } return add(n - 1) + 1 } do { var outer = 900 } var box: Box = {value = add(2)} box.value += 1 box.value -= 1 return box.value")[0].I);
+        Assert.Equal(42, engine.RunString("mut record Box { value: integer } var outer = 40 fn add(n: integer) -> integer { if n == 0 { return outer } return add(n - 1) + 1 } do { var outer = 900 } var box: Box = {value = add(2)} box.value += 1 box.value -= 1 return box.value")[0].I);
     }
 
     [Theory]
@@ -224,13 +224,18 @@ public class CameoSurfaceTests
     }
 
     [Theory]
-    [InlineData("record R { value: integer }", false, TypeDeclKind.Record)]
-    [InlineData("interface I { value: integer }", true, TypeDeclKind.Interface)]
-    public void Record_and_interface_declarations_retain_distinct_type_contracts(string source, bool isInterface, TypeDeclKind kind)
+    [InlineData("record R { value: integer }", false, TypeDeclKind.Record, true)]
+    [InlineData("mut record R { value: integer }", false, TypeDeclKind.Record, false)]
+    [InlineData("interface I { value: integer }", true, TypeDeclKind.Interface, false)]
+    public void Record_and_interface_declarations_retain_distinct_type_contracts(string source, bool isInterface, TypeDeclKind kind, bool isReadonly)
     {
-        var declaration = Assert.IsType<TypeDeclStat>(Assert.Single(Parser.ParseCameo(source, "types.cameo").Body.Stats));
+        var stats = Parser.ParseCameo(source, "types.cameo").Body.Stats;
+        Assert.NotEmpty(stats);
+        var declaration = Assert.IsType<TypeDeclStat>(stats[0]);
         Assert.Equal(kind, declaration.Kind);
-        Assert.Equal(isInterface, Assert.IsType<RecordTypeNode>(declaration.Def).IsInterface);
+        var rec = Assert.IsType<RecordTypeNode>(declaration.Def);
+        Assert.Equal(isInterface, rec.IsInterface);
+        Assert.Equal(isReadonly, rec.IsReadonly);
     }
 
     [Fact]
