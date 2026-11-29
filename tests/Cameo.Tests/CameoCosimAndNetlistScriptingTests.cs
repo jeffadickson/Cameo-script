@@ -12,19 +12,19 @@ public sealed class CameoCosimAndNetlistScriptingTests
     public void Cameo_1_0_netlist_script_builds_hierarchical_netlist_with_units_and_dual_hashes()
     {
         const string script = """
-            readonly record StageSpec {
+            record StageSpec {
                 name: string
                 rVal: SharpUnits.Quantity
                 cVal: SharpUnits.Quantity
             }
 
             let stages = [
-                StageSpec { name = "s1", rVal = units.qty(1.0, "kOhm"), cVal = units.qty(100.0, "nF") },
-                StageSpec { name = "s2", rVal = units.qty(2.2, "kOhm"), cVal = units.qty(47.0, "nF") }
+                StageSpec { name = "s1", rVal = 1.0kOhm, cVal = 100.0nF },
+                StageSpec { name = "s2", rVal = 2.2kOhm, cVal = 47.0nF }
             ]
 
             net.design("cameo_1_0_filter")
-            net.vsrc("V1", "in", "0", units.qty(3.3, "V"))
+            net.vsrc("V1", "in", "0", 3.3V)
 
             var prev = "in"
             for entry in stages.enumerate() {
@@ -39,17 +39,10 @@ public sealed class CameoCosimAndNetlistScriptingTests
             net.mock("U_DRAM", "cameo.dram.sdram", "sdram")
             net.mock_param("banks", 4)
             net.mock_port("clk", "input", 1)
-            net.mock_analog_io(
-                units.qty(0.0, "V"),
-                units.qty(1.8, "V"),
-                units.qty(40.0, "Ohm"),
-                units.qty(3.0, "pF"),
-                units.qty(10.0, "mA"),
-                units.qty(150.0, "mA")
-            )
+            net.mock_analog_io(0.0V, 1.8V, 40.0Ohm, 3.0pF, 10.0mA, 150.0mA)
             net.end_mock()
-            net.pcb_board(units.qty(40.0, "mm"), units.qty(25.0, "mm"), 4)
-            net.pcb_place("R1", units.qty(10.0, "mm"), units.qty(12.0, "mm"), "top", 0, "0603")
+            net.pcb_board(40.0mm, 25.0mm, 4)
+            net.pcb_place("R1", 10.0mm, 12.0mm, "top", 0, "0603")
             """;
 
         var eval = CameoNetlistScriptHost.Evaluate(script);

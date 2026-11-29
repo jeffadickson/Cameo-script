@@ -44,8 +44,8 @@ let rails: List<RailSpec> = [
     RailSpec {
         name = "VDD_CORE",
         rail = "Core",
-        voltage = units.qty(1.25, "V"),
-        current = units.qty(16.0, "A"),
+        voltage = 1.25V,
+        current = 16.0A,
         unitCost = safenum.dec64("14.95"),
         count = 4,
         note = "main compute rail"
@@ -53,16 +53,16 @@ let rails: List<RailSpec> = [
     RailSpec {
         name = "VDD_IO",
         rail = "Io",
-        voltage = units.qty(3.3, "V"),
-        current = units.qty(4.0, "A"),
+        voltage = 3.3V,
+        current = 4.0A,
         unitCost = safenum.dec64("6.50"),
         count = 6
     },
     RailSpec {
         name = "FAN_AUX",
         rail = "Aux",
-        voltage = units.qty(12.0, "V"),
-        current = units.qty(0.75, "A"),
+        voltage = 12.0V,
+        current = 0.75A,
         unitCost = safenum.dec64("4.25"),
         count = 2,
         note = "thermal blower"
@@ -96,7 +96,7 @@ print($"bom subtotal: ${totalCost}, with 8.25% tax: ${grandTotal}")
 // Deterministic parallel.map across workers transferring Quantity values.
 let hourlyEnergy: List<SharpUnits.Quantity> = parallel.map(
     [r.power() for r in rails],
-    (pwr: SharpUnits.Quantity) -> SharpUnits.Quantity => (pwr * units.qty(24, "h")).in_unit("kJ")
+    (pwr: SharpUnits.Quantity) -> SharpUnits.Quantity => (pwr * 24h).in_unit("kJ")
 )
 let energySummary = [e.format("F2") for e in hourlyEnergy]
 print("24h energy (parallel.map): " .. energySummary.join(", "))

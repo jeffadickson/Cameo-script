@@ -78,6 +78,7 @@
     "numbers": {
       "patterns": [
         { "name": "constant.numeric.hex.cameo", "match": "\\b0[xX][0-9A-Fa-f]*(?:\\.[0-9A-Fa-f]*)?(?:[pP][+-]?\\d+)?\\b" },
+        { "name": "constant.numeric.unit.cameo", "match": "\\b\\d+(?:\\.\\d*)?(?:[eE][+-]?\\d+)?[A-Za-zΩµ°][A-Za-z0-9Ωµ°]*(?![A-Za-z0-9_Ωµ°])" },
         { "name": "constant.numeric.cameo", "match": "\\b\\d+(?:\\.\\d*)?(?:[eE][+-]?\\d+)?\\b" }
       ]
     },

@@ -25,6 +25,7 @@ Cameo 1.0 is a statically typed, deterministic, embeddable scripting language co
 - **Literals:**
   - Integers: decimal (`42`), hex (`0x2A`).
   - Floats: `3.14`, `1e-6`, `0x1.8p2`. (In Cameo mode, `.` followed immediately by `.` is NOT consumed by number lexing so range patterns `0..=100` and `0..10` tokenize cleanly.)
+  - Physical unit quantities: decimal/integer directly followed by an ISO 80000 unit suffix (e.g., `2.5V`, `100nF`, `4.7kOhm`, `50Ω`, `4.7µH`, `40mm`, `10ns`, `24h`), compiling to dimension-checked `SharpUnits.Quantity` values.
   - Strings: `"..."`, `'...'`, multi-line raw `"""..."""`, interpolated `$"..."`, `$'...'`, `$"""..."""`.
   - Regex: `/pattern/flags` (contextually after `=~`, `!~`, or expression-start positions).
 

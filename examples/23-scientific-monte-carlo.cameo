@@ -11,7 +11,7 @@ record SweepPoint {
 
 let maxJunction = units.point(105.0, "°C")
 let thermalR = units.qty(2.4, "K/W")
-let nominalPower = units.qty(22.0, "W")
+let nominalPower = 22.0W
 
 // Deterministic thermal derating curve (ambient °C -> power scale factor).
 let curveTemp = FloatArray.from([20.0, 35.0, 50.0, 65.0])
