@@ -172,7 +172,7 @@ public class HostInteropTests
             let total: integer = sumMap(limits)
             let fa = FloatArray.from({ 2.0, 4.0, 6.0 })
             let m: number = faMean(fa)
-            return scaled[1], scaled[2], scaled[3], total, m
+            return scaled[0], scaled[1], scaled[2], total, m
             """);
         Assert.Equal(3.0, res[0].N, 6);
         Assert.Equal(5.0, res[1].N, 6);

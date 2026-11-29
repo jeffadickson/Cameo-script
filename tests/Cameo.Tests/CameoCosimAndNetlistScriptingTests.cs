@@ -29,9 +29,10 @@ public sealed class CameoCosimAndNetlistScriptingTests
             var prev = "in"
             for entry in stages.enumerate() {
                 let [idx, st] = entry
-                let node = if idx == stages.len() { "out" } else { $"mid{idx}" }
-                net.resistor($"R{idx}", prev, node, st.rVal)
-                net.capacitor($"C{idx}", node, "0", st.cVal)
+                let stageNum = idx + 1
+                let node = if stageNum == stages.len() { "out" } else { $"mid{stageNum}" }
+                net.resistor($"R{stageNum}", prev, node, st.rVal)
+                net.capacitor($"C{stageNum}", node, "0", st.cVal)
                 prev = node
             }
 

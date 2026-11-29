@@ -97,9 +97,9 @@ public class FloatArrayTests
             Assert.Equal(sum, r[0].N);
             Assert.Equal(mean, r[1].N);
             Assert.Equal(a.Min(), r[2].N);
-            Assert.Equal(Array.IndexOf(a, a.Min()) + 1, r[3].I);
+            Assert.Equal(Array.IndexOf(a, a.Min()), r[3].I);
             Assert.Equal(a.Max(), r[4].N);
-            Assert.Equal(Array.IndexOf(a, a.Max()) + 1, r[5].I);
+            Assert.Equal(Array.IndexOf(a, a.Max()), r[5].I);
             Assert.Equal(Math.Sqrt(sq / a.Length), r[6].N);
             Assert.Equal(var / a.Length, r[7].N);
             Assert.Equal(sq, r[8].N);
@@ -113,27 +113,24 @@ public class FloatArrayTests
         {
             var (a, i, j) = t;
             Value[] r = Call($"""
-                local n, sum = 0, 0
-                for k, v in ipairs(a) do n = n + 1 sum = sum + v end
                 local viaIndex = FloatArray.new(#a)
-                for k = 1, #a do viaIndex[k] = a[k] end
-                return #a, n, a[{i}], a:get({i}), a:slice({i}, {j}), a:copy():fill(7, {i}, {j}), viaIndex == a, FloatArray.from(a:totable()) == a, a[#a + 1], a[0]
+                for k = 0, #a - 1 do viaIndex[k] = a[k] end
+                return #a, a[{i}], a:get({i}), a:slice({i}, {j}), a:copy():fill(7, {i}, {j}), viaIndex == a, FloatArray.from(a:totable()) == a, a[#a], a[-1]
                 """, Arr(a));
             int n = a.Length;
             Assert.Equal(n, r[0].I);
-            Assert.Equal(n, r[1].I);
-            if (i >= 1 && i <= n) { Assert.Equal(a[i - 1], r[2].N); Assert.Equal(a[i - 1], r[3].N); }
-            else Assert.True(r[2].IsNil && r[3].IsNil);
-            // string.sub's index rules
-            int from = i < 0 ? Math.Max(n + i + 1, 1) : i == 0 ? 1 : i;
-            int to = j < 0 ? n + j + 1 : Math.Min(j, n);
-            int count = Math.Max(to - from + 1, 0);
-            Same(a.Skip(from - 1).Take(count), Data(r[4]));
+            if (i >= 0 && i < n) { Assert.Equal(a[i], r[1].N); Assert.Equal(a[i], r[2].N); }
+            else Assert.True(r[1].IsNil && r[2].IsNil);
+            // 0-based half-open [start, stop) rules
+            int from = Math.Clamp(i < 0 ? n + i : i, 0, n);
+            int to = Math.Clamp(j < 0 ? n + j : j, 0, n);
+            int count = Math.Max(to - from, 0);
+            Same(a.Skip(from).Take(count), Data(r[3]));
             double[] filled = (double[])a.Clone();
-            for (int k = from - 1; k < from - 1 + count; k++) filled[k] = 7;
-            Same(filled, Data(r[5]));
-            Assert.True(r[6].AsBool && r[7].AsBool);
-            Assert.True(r[8].IsNil && r[9].IsNil);
+            for (int k = from; k < from + count; k++) filled[k] = 7;
+            Same(filled, Data(r[4]));
+            Assert.True(r[5].AsBool && r[6].AsBool);
+            Assert.True(r[7].IsNil && r[8].IsNil);
         }, iter: 300);
     }
 
@@ -184,15 +181,15 @@ public class FloatArrayTests
             Same(a.Select(x => Math.Exp(x)), Data(r[4]));
             Same(a.Select(x => Math.Log(x)), Data(r[5]));
             Same(a.Select(x => Math.Clamp(x, -3, 4.5)), Data(r[6]));
-            Same(a.Select((x, i) => x * (i + 1)), Data(r[7]));
+            Same(a.Select((x, i) => x * i), Data(r[7]));
         }, iter: 200);
     }
 
     [Theory]
-    [InlineData("FloatArray.new(2)[3] = 1", "outside the FloatArray (length 2)")]
-    [InlineData("FloatArray.new(2)[0] = 1", "outside the FloatArray (length 2)")]
-    [InlineData("FloatArray.new(2)[1] = 'x'", "a FloatArray holds numbers, not a string")]
-    [InlineData("FloatArray.new(2)[1] = '5'", "a FloatArray holds numbers, not a string")]
+    [InlineData("FloatArray.new(2)[2] = 1", "outside the FloatArray (length 2)")]
+    [InlineData("FloatArray.new(2)[-1] = 1", "outside the FloatArray (length 2)")]
+    [InlineData("FloatArray.new(2)[0] = 'x'", "a FloatArray holds numbers, not a string")]
+    [InlineData("FloatArray.new(2)[0] = '5'", "a FloatArray holds numbers, not a string")]
     [InlineData("FloatArray.new(2).name = 1", "attempt to set field 'name' of a FloatArray")]
     [InlineData("return FloatArray.new(2) + FloatArray.new(3)", "different lengths (2 and 3)")]
     [InlineData("return FloatArray.new(2) + {}", "arithmetic on a FloatArray and a table value")]
@@ -209,8 +206,8 @@ public class FloatArrayTests
     [InlineData("return FloatArray.frombytes('abc', 'f32')", "not a multiple of 4 bytes")]
     [InlineData("return FloatArray.new(1):tobytes('i8')", "format must be")]
     [InlineData("return FloatArray.new(1):clamp(2, 1)", "upper bound is below the lower bound")]
-    [InlineData("return FloatArray.new(1):map(function() return 'x' end)", "returned a string for element 1")]
-    [InlineData("return FloatArray.new(1):set(2, 0)", "index 2 is outside the array (length 1)")]
+    [InlineData("return FloatArray.new(1):map(function() return 'x' end)", "returned a string for element 0")]
+    [InlineData("return FloatArray.new(1):set(1, 0)", "index 1 is outside the array (length 1)")]
     [InlineData("return FloatArray.sum({})", "FloatArray expected, got table")]
     public void Misuse_is_an_error_that_says_what_was_wrong(string source, string message)
     {
@@ -223,12 +220,12 @@ public class FloatArrayTests
     {
         Value[] r = Run("""
             local a = FloatArray.new(3)
-            a[1] = 2 a[2] = 2.5 a[3.0] = -0.0
+            a[0] = 2 a[1] = 2.5 a[2.0] = -0.0
             local e = FloatArray.new(0)
             local one = FloatArray.linspace(5, 9, 1)
             local two = FloatArray.linspace(0.1, 0.7, 2)
-            return math.type(a[1]), a[1], 1 / a[3], a['sum'] == FloatArray.sum, a.missing, #e, e:sum(), tostring(e), (e + e) == e, #(e * 2), e:tobytes(),
-                   one[1], two[1], two[2], tostring(FloatArray.new(10, 1)), type(a), FloatArray.from(a) == a, rawequal(FloatArray.from(a), a),
+            return math.type(a[0]), a[0], 1 / a[2], a['sum'] == FloatArray.sum, a.missing, #e, e:sum(), tostring(e), (e + e) == e, #(e * 2), e:tobytes(),
+                   one[0], two[0], two[1], tostring(FloatArray.new(10, 1)), type(a), FloatArray.from(a) == a, rawequal(FloatArray.from(a), a),
                    a ~= FloatArray.new(3), FloatArray.new(1, 0 / 0) == FloatArray.new(1, 0 / 0), #FloatArray.linspace(1, 2, 0), a == 1
             """);
         Assert.Equal("float", r[0].AsString);
@@ -269,8 +266,8 @@ public class FloatArrayTests
 
         Value[] r = Run("""
             local a = FloatArray.from({1, 2, 3})
-            local back, same = table.unpack(Future.parallel(function(x) x[1] = 100 return {x, x} end, a):get())
-            return a[1], back[1], back == same, rawequal(back, same), rawequal(back, a)
+            local back, same = table.unpack(Future.parallel(function(x) x[0] = 100 return {x, x} end, a):get())
+            return a[0], back[0], back == same, rawequal(back, same), rawequal(back, a)
             """);
         Assert.Equal(1.0, r[0].N);
         Assert.Equal(100.0, r[1].N);

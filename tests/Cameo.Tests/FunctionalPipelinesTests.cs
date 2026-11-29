@@ -104,7 +104,7 @@ public sealed class FunctionalPipelinesTests
             })
             let tOks, tErrs = Result.partition(transferred)
 
-            return good.value(), seen.get(1), bad.value(), seenErr.get(1), fallback,
+            return good.value(), seen.get(0), bad.value(), seenErr.get(0), fallback,
                    allOk.value().join(","), allErr.issue(),
                    oks.join(","), errs.join(","),
                    eqOk, eqErr, neq, rs.len(), tostring(Result.ok(5)), tostring(Result.err("no")),
@@ -146,8 +146,8 @@ public sealed class FunctionalPipelinesTests
             let folded = nums.fold(0, (acc, x) => acc + x)
             let scanned = nums.scan(0, (acc, x) => acc + x)
             let flat = [1, 2, 3].flatMap((x) => [x, x * 10])
-            let zipped = ["a", "b", "c"].zip([10, 20]).map((p) => p[1] .. tostring(p[2]))
-            let en = ["x", "y"].enumerate().map((p) => tostring(p[1]) .. ":" .. p[2])
+            let zipped = ["a", "b", "c"].zip([10, 20]).map((p) => p[0] .. tostring(p[1]))
+            let en = ["x", "y"].enumerate().map((p) => tostring(p[0]) .. ":" .. p[1])
             let sliced = nums.skip(1).take(3)
             let chunks = nums.chunk(2).map((c) => c.join("-"))
             let wins = nums.windowed(3).map((w) => w.join("-"))
@@ -182,7 +182,7 @@ public sealed class FunctionalPipelinesTests
         Assert.Equal("0,1,3,6,10,15", res[1].AsString);
         Assert.Equal("1,10,2,20,3,30", res[2].AsString);
         Assert.Equal("a10,b20", res[3].AsString);
-        Assert.Equal("1:x,2:y", res[4].AsString);
+        Assert.Equal("0:x,1:y", res[4].AsString);
         Assert.Equal("2,3,4", res[5].AsString);
         Assert.Equal("1-2|3-4|5", res[6].AsString);
         Assert.Equal("1-2-3|2-3-4|3-4-5", res[7].AsString);
@@ -256,7 +256,7 @@ public sealed class FunctionalPipelinesTests
                 let allConsistent = if errs.len() == 0 {
                     allRes.isOk() && allRes.value() == oks
                 } else {
-                    allRes.isErr() && allRes.issue() == errs.get(1)
+                    allRes.isErr() && allRes.issue() == errs.get(0)
                 }
 
                 return composed == sequential,

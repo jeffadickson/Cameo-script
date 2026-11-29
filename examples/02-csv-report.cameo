@@ -25,7 +25,7 @@ fn main() {
     let path = $"{root}/{arg[2] ?? 'tasks.csv'}"
     let source = aio.readFile(path).get()
     let rows = unwrap(csv.decode(source))
-    let items = List.from(rows).map((row, idx) => workItem(row, idx))
+    let items = List.from(rows).map((row, idx) => workItem(row, idx + 1))
 
     let report = items
         .filter((item) => !item.done)

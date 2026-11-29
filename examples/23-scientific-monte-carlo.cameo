@@ -50,7 +50,7 @@ for pt in results {
 
 // Verify reproducibility: identical seed gives bit-identical quantile.
 let recheck = runMonteCarlo(40.0, 20261168, samples = 250)
-print($"deterministic repeat match: {recheck == results.get(2)}")
+print($"deterministic repeat match: {recheck == results.get(1)}")
 
 // Exact Decimal64 heatsink upgrade cost and Q32.32 Fixed64 fan gain.
 let unitUpgrade = safenum.dec64("3.75")

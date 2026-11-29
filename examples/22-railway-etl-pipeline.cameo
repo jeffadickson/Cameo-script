@@ -13,9 +13,9 @@ fn parseLine(line: string) -> Result<Reading, string> {
     if parts.len() != 3 {
         return err($"malformed:{line.trim()}")
     }
-    let dev = parts.get(1).trim()
-    let reg = parts.get(2).trim()
-    let w = math.tointeger(tonumber(parts.get(3).trim()))
+    let dev = parts.get(0).trim()
+    let reg = parts.get(1).trim()
+    let w = math.tointeger(tonumber(parts.get(2).trim()))
     if w == nil || w < 0 {
         return err($"bad-watts:{dev}")
     }

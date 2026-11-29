@@ -166,14 +166,14 @@ public sealed class StarlarkErgonomicsTests
             let inStr = "meo" in "cameo"
             let notInStr = "xyz" !in "cameo"
 
-            // Slicing: 1-based inclusive
+            // Slicing: 0-based half-open [start:end]
             let xs = [10, 20, 30, 40, 50]
-            let s1 = xs[2:4]
+            let s1 = xs[1:4]
             let s2 = xs[:2]
-            let s3 = xs[4:]
+            let s3 = xs[3:]
             let s4 = xs[:]
             let s5 = xs[-2:]
-            let strSlice = "abcdef"[2:5]
+            let strSlice = "abcdef"[1:5]
 
             // List concatenation
             let cat = [1, 2] + [3, 4]
@@ -247,5 +247,46 @@ public sealed class StarlarkErgonomicsTests
                 """);
             Assert.True(res[0].AsBool);
         }, iter: 40, threads: 1);
+    }
+
+    [Fact]
+    public void Zero_based_indexing_and_half_open_slicing_across_List_FloatArray_and_Tuple()
+    {
+        using var engine = CameoEngine.CreateHermetic();
+        Value[] res = engine.RunString("""
+            let xs: List<integer> = [10, 20, 30, 40]
+            xs.insert(0, 5)
+            let removed = xs.remove(2)
+            let idx30 = xs.indexOf(30)
+            let [a0, a1] = xs
+            let en = xs.enumerate()
+            let firstPair = en[0]
+            let fa = FloatArray.from([1.0, 2.0, 3.0, 4.0, 5.0])
+            let faSlice = fa[1:4]
+            let faMin, faMinAt = fa.min()
+            let faMax, faMaxAt = fa.max()
+            let tup: {string, integer} = {"k", 99}
+            return xs[0], removed, idx30, a0, a1,
+                   firstPair[0], firstPair[1],
+                   fa[0], #faSlice, faSlice[0], faSlice[2],
+                   faMinAt, faMaxAt,
+                   tup[0], tup[1]
+            """);
+
+        Assert.Equal(5L, res[0].I);
+        Assert.Equal(20L, res[1].I);
+        Assert.Equal(2L, res[2].I);
+        Assert.Equal(5L, res[3].I);
+        Assert.Equal(10L, res[4].I);
+        Assert.Equal(0L, res[5].I);
+        Assert.Equal(5L, res[6].I);
+        Assert.Equal(1.0, res[7].N, 6);
+        Assert.Equal(3L, res[8].I);
+        Assert.Equal(2.0, res[9].N, 6);
+        Assert.Equal(4.0, res[10].N, 6);
+        Assert.Equal(0L, res[11].I);
+        Assert.Equal(4L, res[12].I);
+        Assert.Equal("k", res[13].AsString);
+        Assert.Equal(99L, res[14].I);
     }
 }

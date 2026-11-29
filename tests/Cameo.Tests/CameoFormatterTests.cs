@@ -201,7 +201,7 @@ public class CameoFormatterTests
             sb.Append(Blanks(2));
             sb.Append(Pad(2)).Append($"let xs = [{t.a}, {t.b}]").Append(nl);
             sb.Append(Pad(3)).Append("let labels = [match classify(x) { \"Neg\" => -1, \"Zero\" => 0, \"Pos\" => 1 } for x in xs]").Append(nl);
-            sb.Append(Pad(4)).Append("return labels[1] + labels[2]  ").Append(nl);
+            sb.Append(Pad(4)).Append("return labels[0] + labels[1]  ").Append(nl);
             sb.Append(Blanks(3));
 
             string messy = sb.ToString();

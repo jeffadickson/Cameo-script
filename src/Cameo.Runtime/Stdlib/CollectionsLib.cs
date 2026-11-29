@@ -444,17 +444,17 @@ public static class CollectionsLib
         {
             LuaList l = CheckList(ref c, 0);
             long i = c.CheckInt(1);
-            if ((ulong)(i - 1) >= (ulong)l.Items.Count) return c.Return(Value.Nil);
-            return c.Return(l.Items[(int)i - 1]);
+            if ((ulong)i >= (ulong)l.Items.Count) return c.Return(Value.Nil);
+            return c.Return(l.Items[(int)i]);
         });
         L.RegisterInstance<LuaList>(lib, "set", static (ref CallContext c) =>
         {
             LuaList l = CheckList(ref c, 0);
             l.CheckMutable();
             long i = c.CheckInt(1);
-            if ((ulong)(i - 1) >= (ulong)l.Items.Count)
-                throw c.ArgError(1, $"index {i} out of range 1..{l.Items.Count}");
-            l.Items[(int)i - 1] = c[2];
+            if ((ulong)i >= (ulong)l.Items.Count)
+                throw c.ArgError(1, $"index {i} out of range 0..{l.Items.Count - 1}");
+            l.Items[(int)i] = c[2];
             l.Version++;
             return c.Return();
         });
@@ -463,9 +463,9 @@ public static class CollectionsLib
             LuaList l = CheckList(ref c, 0);
             l.CheckMutable();
             long pos = c.CheckInt(1);
-            if (pos < 1 || pos > l.Items.Count + 1)
-                throw c.ArgError(1, $"position {pos} out of range 1..{l.Items.Count + 1}");
-            l.Items.Insert((int)pos - 1, c[2]);
+            if (pos < 0 || pos > l.Items.Count)
+                throw c.ArgError(1, $"position {pos} out of range 0..{l.Items.Count}");
+            l.Items.Insert((int)pos, c[2]);
             l.Version++;
             return c.Return();
         });
@@ -474,11 +474,11 @@ public static class CollectionsLib
             LuaList l = CheckList(ref c, 0);
             l.CheckMutable();
             if (l.Items.Count == 0) return c.Return(Value.Nil);
-            long pos = c.OptInt(1, l.Items.Count);
-            if (pos < 1 || pos > l.Items.Count)
-                throw c.ArgError(1, $"position {pos} out of range 1..{l.Items.Count}");
-            Value v = l.Items[(int)pos - 1];
-            l.Items.RemoveAt((int)pos - 1);
+            long pos = c.OptInt(1, l.Items.Count - 1);
+            if (pos < 0 || pos >= l.Items.Count)
+                throw c.ArgError(1, $"position {pos} out of range 0..{l.Items.Count - 1}");
+            Value v = l.Items[(int)pos];
+            l.Items.RemoveAt((int)pos);
             l.Version++;
             return c.Return(v);
         });
@@ -503,21 +503,21 @@ public static class CollectionsLib
             LuaList l = CheckList(ref c, 0);
             Value target = c[1];
             for (int i = 0; i < l.Items.Count; i++)
-                if (c.L.Equals(l.Items[i], target)) return c.Return(Value.FromInt(i + 1));
+                if (c.L.Equals(l.Items[i], target)) return c.Return(Value.FromInt(i));
             return c.Return(Value.Nil);
         });
         L.RegisterInstance<LuaList>(lib, "slice", static (ref CallContext c) =>
         {
             LuaList l = CheckList(ref c, 0);
             int n = l.Items.Count;
-            long a = c.OptInt(1, 1);
-            long b = c.OptInt(2, n);
-            if (a < 0) a = n + a + 1;
-            if (b < 0) b = n + b + 1;
-            int from = (int)Math.Clamp(a, 1, n + 1);
+            long a = c.IsNoneOrNil(1) ? 0 : c.CheckInt(1);
+            long b = c.IsNoneOrNil(2) ? n : c.CheckInt(2);
+            if (a < 0) a = n + a;
+            if (b < 0) b = n + b;
+            int from = (int)Math.Clamp(a, 0, n);
             int to = (int)Math.Clamp(b, 0, n);
-            var res = new LuaList(c.L, Math.Max(0, to - from + 1));
-            for (int i = from; i <= to; i++) res.Items.Add(l.Items[i - 1]);
+            var res = new LuaList(c.L, Math.Max(0, to - from));
+            for (int i = from; i < to; i++) res.Items.Add(l.Items[i]);
             return c.Return(Value.FromUserdata(res));
         });
         L.RegisterInstance<LuaList>(lib, "join", static (ref CallContext c) =>
@@ -623,7 +623,7 @@ public static class CollectionsLib
             for (int i = 0; i < l.Items.Count; i++)
             {
                 if (c.L.PollStep()) c.L.CheckAbortOrStep();
-                res.Items.Add(c.L.Call1(fn, l.Items[i], Value.FromInt(i + 1)));
+                res.Items.Add(c.L.Call1(fn, l.Items[i], Value.FromInt(i)));
             }
             return c.Return(Value.FromUserdata(res));
         });
@@ -635,7 +635,7 @@ public static class CollectionsLib
             for (int i = 0; i < l.Items.Count; i++)
             {
                 if (c.L.PollStep()) c.L.CheckAbortOrStep();
-                if (c.L.Call1(fn, l.Items[i], Value.FromInt(i + 1)).IsTruthy)
+                if (c.L.Call1(fn, l.Items[i], Value.FromInt(i)).IsTruthy)
                     res.Items.Add(l.Items[i]);
             }
             return c.Return(Value.FromUserdata(res));
@@ -648,7 +648,7 @@ public static class CollectionsLib
             for (int i = 0; i < l.Items.Count; i++)
             {
                 if (c.L.PollStep()) c.L.CheckAbortOrStep();
-                acc = c.L.Call1(fn, acc, l.Items[i], Value.FromInt(i + 1));
+                acc = c.L.Call1(fn, acc, l.Items[i], Value.FromInt(i));
             }
             return c.Return(acc);
         });
@@ -660,7 +660,7 @@ public static class CollectionsLib
             for (int i = 0; i < l.Items.Count; i++)
             {
                 if (c.L.PollStep()) c.L.CheckAbortOrStep();
-                acc = c.L.Call1(fn, acc, l.Items[i], Value.FromInt(i + 1));
+                acc = c.L.Call1(fn, acc, l.Items[i], Value.FromInt(i));
             }
             return c.Return(acc);
         });
@@ -674,7 +674,7 @@ public static class CollectionsLib
             for (int i = 0; i < l.Items.Count; i++)
             {
                 if (c.L.PollStep()) c.L.CheckAbortOrStep();
-                acc = c.L.Call1(fn, acc, l.Items[i], Value.FromInt(i + 1));
+                acc = c.L.Call1(fn, acc, l.Items[i], Value.FromInt(i));
                 res.Items.Add(acc);
             }
             return c.Return(Value.FromUserdata(res));
@@ -687,7 +687,7 @@ public static class CollectionsLib
             for (int i = 0; i < l.Items.Count; i++)
             {
                 if (c.L.PollStep()) c.L.CheckAbortOrStep();
-                Value inner = c.L.Call1(fn, l.Items[i], Value.FromInt(i + 1));
+                Value inner = c.L.Call1(fn, l.Items[i], Value.FromInt(i));
                 if (inner.IsNil) continue;
                 if (inner.O is LuaList il) res.Items.AddRange(il.Items);
                 else if (inner.O is LuaSet iset) { foreach (var kv in iset.Items) res.Items.Add(kv.Key); }
@@ -721,7 +721,7 @@ public static class CollectionsLib
             {
                 if (c.L.PollStep()) c.L.CheckAbortOrStep();
                 var pair = new Table(2, 0);
-                pair.SetInt(1, Value.FromInt(i + 1));
+                pair.SetInt(1, Value.FromInt(i));
                 pair.SetInt(2, l.Items[i]);
                 res.Items.Add(Value.FromTable(pair));
             }
@@ -812,7 +812,7 @@ public static class CollectionsLib
             for (int i = 0; i < l.Items.Count; i++)
             {
                 if (c.L.PollStep()) c.L.CheckAbortOrStep();
-                Value key = c.L.Call1(fn, l.Items[i], Value.FromInt(i + 1));
+                Value key = c.L.Call1(fn, l.Items[i], Value.FromInt(i));
                 if (key.IsNil)
                 {
                     if (!seenNil) { seenNil = true; res.Items.Add(l.Items[i]); }
@@ -833,7 +833,7 @@ public static class CollectionsLib
             {
                 if (c.L.PollStep()) c.L.CheckAbortOrStep();
                 Value item = l.Items[i];
-                Value k = LuaDict.NormalizeKey(c.L.Call1(fn, item, Value.FromInt(i + 1)));
+                Value k = LuaDict.NormalizeKey(c.L.Call1(fn, item, Value.FromInt(i)));
                 if (!dict.Entries.TryGetValue(k, out Value bucketVal) || bucketVal.O is not LuaList bucket)
                 {
                     bucket = new LuaList(c.L);
@@ -853,7 +853,7 @@ public static class CollectionsLib
             {
                 if (c.L.PollStep()) c.L.CheckAbortOrStep();
                 Value item = l.Items[i];
-                (c.L.Call1(fn, item, Value.FromInt(i + 1)).IsTruthy ? yes : no).Items.Add(item);
+                (c.L.Call1(fn, item, Value.FromInt(i)).IsTruthy ? yes : no).Items.Add(item);
             }
             return c.Return(Value.FromUserdata(yes), Value.FromUserdata(no));
         });
@@ -868,7 +868,7 @@ public static class CollectionsLib
             for (int i = 0; i < n; i++)
             {
                 if (c.L.PollStep()) c.L.CheckAbortOrStep();
-                keys[i] = c.L.Call1(fn, l.Items[i], Value.FromInt(i + 1));
+                keys[i] = c.L.Call1(fn, l.Items[i], Value.FromInt(i));
                 order[i] = i;
             }
             // Stable merge sort on indices so equal keys preserve original order.
@@ -906,11 +906,11 @@ public static class CollectionsLib
             Value fn = c.CheckFunction(1);
             if (l.Items.Count == 0) return c.Return(Value.Nil);
             Value bestItem = l.Items[0];
-            Value bestKey = c.L.Call1(fn, bestItem, Value.FromInt(1));
+            Value bestKey = c.L.Call1(fn, bestItem, Value.FromInt(0));
             for (int i = 1; i < l.Items.Count; i++)
             {
                 if (c.L.PollStep()) c.L.CheckAbortOrStep();
-                Value key = c.L.Call1(fn, l.Items[i], Value.FromInt(i + 1));
+                Value key = c.L.Call1(fn, l.Items[i], Value.FromInt(i));
                 if (c.L.LessThan(key, bestKey)) { bestKey = key; bestItem = l.Items[i]; }
             }
             return c.Return(bestItem);
@@ -921,11 +921,11 @@ public static class CollectionsLib
             Value fn = c.CheckFunction(1);
             if (l.Items.Count == 0) return c.Return(Value.Nil);
             Value bestItem = l.Items[0];
-            Value bestKey = c.L.Call1(fn, bestItem, Value.FromInt(1));
+            Value bestKey = c.L.Call1(fn, bestItem, Value.FromInt(0));
             for (int i = 1; i < l.Items.Count; i++)
             {
                 if (c.L.PollStep()) c.L.CheckAbortOrStep();
-                Value key = c.L.Call1(fn, l.Items[i], Value.FromInt(i + 1));
+                Value key = c.L.Call1(fn, l.Items[i], Value.FromInt(i));
                 if (c.L.LessThan(bestKey, key)) { bestKey = key; bestItem = l.Items[i]; }
             }
             return c.Return(bestItem);
@@ -940,7 +940,7 @@ public static class CollectionsLib
             for (int i = 0; i < l.Items.Count; i++)
             {
                 if (c.L.PollStep()) c.L.CheckAbortOrStep();
-                Value v = c.L.Call1(fn, l.Items[i], Value.FromInt(i + 1));
+                Value v = c.L.Call1(fn, l.Items[i], Value.FromInt(i));
                 if (!isFloat && v.Kind == ValueKind.Integer) isum = unchecked(isum + v.I);
                 else if (v.IsNumber)
                 {
@@ -958,7 +958,7 @@ public static class CollectionsLib
             for (int i = 0; i < l.Items.Count; i++)
             {
                 if (c.L.PollStep()) c.L.CheckAbortOrStep();
-                if (c.L.Call1(fn, l.Items[i], Value.FromInt(i + 1)).IsTruthy) return c.Return(l.Items[i]);
+                if (c.L.Call1(fn, l.Items[i], Value.FromInt(i)).IsTruthy) return c.Return(l.Items[i]);
             }
             return c.Return(Value.Nil);
         });
@@ -970,7 +970,7 @@ public static class CollectionsLib
             for (int i = 0; i < l.Items.Count; i++)
             {
                 if (c.L.PollStep()) c.L.CheckAbortOrStep();
-                if (c.L.Call1(fn, l.Items[i], Value.FromInt(i + 1)).IsTruthy) return c.Return(l.Items[i]);
+                if (c.L.Call1(fn, l.Items[i], Value.FromInt(i)).IsTruthy) return c.Return(l.Items[i]);
             }
             return c.Return(Value.Nil);
         });
@@ -982,7 +982,7 @@ public static class CollectionsLib
             for (int i = l.Items.Count - 1; i >= 0; i--)
             {
                 if (c.L.PollStep()) c.L.CheckAbortOrStep();
-                if (c.L.Call1(fn, l.Items[i], Value.FromInt(i + 1)).IsTruthy) return c.Return(l.Items[i]);
+                if (c.L.Call1(fn, l.Items[i], Value.FromInt(i)).IsTruthy) return c.Return(l.Items[i]);
             }
             return c.Return(Value.Nil);
         });
@@ -995,7 +995,7 @@ public static class CollectionsLib
             for (int i = 0; i < l.Items.Count; i++)
             {
                 if (c.L.PollStep()) c.L.CheckAbortOrStep();
-                if (c.L.Call1(fn, l.Items[i], Value.FromInt(i + 1)).IsTruthy) total++;
+                if (c.L.Call1(fn, l.Items[i], Value.FromInt(i)).IsTruthy) total++;
             }
             return c.Return(Value.FromInt(total));
         });
@@ -1009,8 +1009,8 @@ public static class CollectionsLib
             {
                 if (c.L.PollStep()) c.L.CheckAbortOrStep();
                 Value item = l.Items[i];
-                Value k = LuaDict.NormalizeKey(c.L.Call1(keyFn, item, Value.FromInt(i + 1)));
-                Value v = valFn.IsNil ? item : c.L.Call1(valFn, item, Value.FromInt(i + 1));
+                Value k = LuaDict.NormalizeKey(c.L.Call1(keyFn, item, Value.FromInt(i)));
+                Value v = valFn.IsNil ? item : c.L.Call1(valFn, item, Value.FromInt(i));
                 dict.Entries[k] = v;
             }
             return c.Return(Value.FromUserdata(dict));
@@ -1033,7 +1033,7 @@ public static class CollectionsLib
             for (int i = 0; i < l.Items.Count; i++)
             {
                 if (c.L.PollStep()) c.L.CheckAbortOrStep();
-                if (c.L.Call1(fn, l.Items[i], Value.FromInt(i + 1)).IsTruthy) return c.Return(true);
+                if (c.L.Call1(fn, l.Items[i], Value.FromInt(i)).IsTruthy) return c.Return(true);
             }
             return c.Return(false);
         });
@@ -1044,7 +1044,7 @@ public static class CollectionsLib
             for (int i = 0; i < l.Items.Count; i++)
             {
                 if (c.L.PollStep()) c.L.CheckAbortOrStep();
-                if (!c.L.Call1(fn, l.Items[i], Value.FromInt(i + 1)).IsTruthy) return c.Return(false);
+                if (!c.L.Call1(fn, l.Items[i], Value.FromInt(i)).IsTruthy) return c.Return(false);
             }
             return c.Return(true);
         });
@@ -1103,7 +1103,7 @@ public static class CollectionsLib
             Value k = c[1];
             if (k.Kind == ValueKind.String) return c.Return(lib.GetStr(k.AsString));
             if (k.TryToInteger(out long i))
-                return c.Return((ulong)(i - 1) < (ulong)l.Items.Count ? l.Items[(int)i - 1] : Value.Nil);
+                return c.Return((ulong)i < (ulong)l.Items.Count ? l.Items[(int)i] : Value.Nil);
             return c.Return(Value.Nil);
         });
         L.Register(mt, "__newindex", static (ref CallContext c) =>
@@ -1113,8 +1113,8 @@ public static class CollectionsLib
             Value k = c[1];
             if (k.IsString || !k.TryToInteger(out long i))
                 throw new LuaException($"attempt to set field '{k}' of a List");
-            if (i >= 1 && i <= l.Items.Count) { l.Items[(int)i - 1] = c[2]; l.Version++; return 0; }
-            if (i == l.Items.Count + 1) { l.Items.Add(c[2]); l.Version++; return 0; }
+            if (i >= 0 && i < l.Items.Count) { l.Items[(int)i] = c[2]; l.Version++; return 0; }
+            if (i == l.Items.Count) { l.Items.Add(c[2]); l.Version++; return 0; }
             throw new LuaException($"index {i} is outside the List (length {l.Items.Count})");
         });
         L.Register(mt, "__pairs", static (ref CallContext c) =>
@@ -1125,9 +1125,9 @@ public static class CollectionsLib
             {
                 LuaList list = CheckList(ref ic, 0);
                 if (list.Version != startVersion) throw new LuaException("List was modified during iteration");
-                long idx = ic[1].IsNil ? 1 : ic.CheckInt(1) + 1;
-                if (idx < 1 || idx > list.Items.Count) return ic.Return(Value.Nil);
-                return ic.Return(Value.FromInt(idx), list.Items[(int)idx - 1]);
+                long idx = ic[1].IsNil ? 0 : ic.CheckInt(1) + 1;
+                if (idx < 0 || idx >= list.Items.Count) return ic.Return(Value.Nil);
+                return ic.Return(Value.FromInt(idx), list.Items[(int)idx]);
             }, "list_iter");
             return c.Return(iter, c[0], Value.Nil);
         });
@@ -1557,7 +1557,7 @@ public static class CollectionsLib
                 if (s.Version != startVersion) throw new LuaException("Set was modified during iteration");
                 if (pos >= snap.Length) return ic.Return(Value.Nil);
                 int cur = pos++;
-                return ic.Return(Value.FromInt(cur + 1), snap[cur]);
+                return ic.Return(Value.FromInt(cur), snap[cur]);
             }, "set_iter");
             return c.Return(iter, c[0], Value.Nil);
         });
@@ -1929,7 +1929,7 @@ public static class CollectionsLib
                 if (list.Version != startVersion) throw new LuaException("List was modified during iteration");
                 if (idx >= list.Items.Count) return ic.Return(Value.Nil);
                 int cur = idx++;
-                return ic.Return(Value.FromInt(cur + 1), list.Items[cur]);
+                return ic.Return(Value.FromInt(cur), list.Items[cur]);
             }, "cameo_iter");
             return c.Return(iter, Value.Nil, Value.Nil);
         }
@@ -1961,7 +1961,7 @@ public static class CollectionsLib
                 if (set.Version != startVersion) throw new LuaException("Set was modified during iteration");
                 if (idx >= vals.Length) return ic.Return(Value.Nil);
                 int cur = idx++;
-                return ic.Return(Value.FromInt(cur + 1), vals[cur]);
+                return ic.Return(Value.FromInt(cur), vals[cur]);
             }, "cameo_iter");
             return c.Return(iter, Value.Nil, Value.Nil);
         }
@@ -1972,7 +1972,7 @@ public static class CollectionsLib
             {
                 if (idx >= fa.Data.Length) return ic.Return(Value.Nil);
                 int cur = idx++;
-                return ic.Return(Value.FromInt(cur + 1), Value.FromFloat(fa.Data[cur]));
+                return ic.Return(Value.FromInt(cur), Value.FromFloat(fa.Data[cur]));
             }, "cameo_iter");
             return c.Return(iter, Value.Nil, Value.Nil);
         }
@@ -1980,12 +1980,12 @@ public static class CollectionsLib
         {
             Table items = q.Items;
             int len = items.Length;
-            int idx = 1;
+            int idx = 0;
             Value iter = Value.FromFunction((ref CallContext ic) =>
             {
-                if (idx > len) return ic.Return(Value.Nil);
+                if (idx >= len) return ic.Return(Value.Nil);
                 int cur = idx++;
-                return ic.Return(Value.FromInt(cur), items.GetInt(cur));
+                return ic.Return(Value.FromInt(cur), items.GetInt(cur + 1));
             }, "cameo_iter");
             return c.Return(iter, Value.Nil, Value.Nil);
         }
@@ -2043,48 +2043,60 @@ public static class CollectionsLib
         throw new LuaException($"cannot test membership ('in') on {LuaState.TypeNameOf(container)}");
     }
 
-    // __cameo_slice(obj, start, end): Cameo 1-based inclusive slice `obj[start:end]`.
+    // __cameo_slice(obj, start, end): Cameo 0-based half-open slice `obj[start:end]`.
     private static int SliceOp(ref CallContext c)
     {
         Value obj = c[0];
         if (obj.O is LuaList list)
         {
             int n = list.Items.Count;
-            long a = c.IsNoneOrNil(1) ? 1 : c.CheckInt(1);
+            long a = c.IsNoneOrNil(1) ? 0 : c.CheckInt(1);
             long b = c.IsNoneOrNil(2) ? n : c.CheckInt(2);
-            if (a < 0) a = n + a + 1;
-            if (b < 0) b = n + b + 1;
-            int from = (int)Math.Clamp(a, 1, n + 1);
+            if (a < 0) a = n + a;
+            if (b < 0) b = n + b;
+            int from = (int)Math.Clamp(a, 0, n);
             int to = (int)Math.Clamp(b, 0, n);
-            var res = new LuaList(c.L, Math.Max(0, to - from + 1));
-            for (int i = from; i <= to; i++) res.Items.Add(list.Items[i - 1]);
+            var res = new LuaList(c.L, Math.Max(0, to - from));
+            for (int i = from; i < to; i++) res.Items.Add(list.Items[i]);
             return c.Return(Value.FromUserdata(res));
+        }
+        if (obj.O is FloatArray fa)
+        {
+            int n = fa.Data.Length;
+            long a = c.IsNoneOrNil(1) ? 0 : c.CheckInt(1);
+            long b = c.IsNoneOrNil(2) ? n : c.CheckInt(2);
+            if (a < 0) a = n + a;
+            if (b < 0) b = n + b;
+            int from = (int)Math.Clamp(a, 0, n);
+            int to = (int)Math.Clamp(b, 0, n);
+            double[] slice = from >= to ? [] : fa.Data.AsSpan(from, to - from).ToArray();
+            return c.Return(Value.FromUserdata(new FloatArray(c.L, slice)));
         }
         if (obj.IsString)
         {
             string s = obj.AsString;
             int n = s.Length;
-            long a = c.IsNoneOrNil(1) ? 1 : c.CheckInt(1);
+            long a = c.IsNoneOrNil(1) ? 0 : c.CheckInt(1);
             long b = c.IsNoneOrNil(2) ? n : c.CheckInt(2);
-            if (a < 0) a = n + a + 1;
-            if (b < 0) b = n + b + 1;
-            int from = (int)Math.Clamp(a, 1, n + 1);
+            if (a < 0) a = n + a;
+            if (b < 0) b = n + b;
+            int from = (int)Math.Clamp(a, 0, n);
             int to = (int)Math.Clamp(b, 0, n);
-            if (from > to) return c.Return("");
-            return c.Return(s.Substring(from - 1, to - from + 1));
+            if (from >= to) return c.Return("");
+            return c.Return(s.Substring(from, to - from));
         }
         if (obj.Kind == ValueKind.Table)
         {
             Table t = obj.AsTable;
             int n = t.Length;
-            long a = c.IsNoneOrNil(1) ? 1 : c.CheckInt(1);
+            long a = c.IsNoneOrNil(1) ? 0 : c.CheckInt(1);
             long b = c.IsNoneOrNil(2) ? n : c.CheckInt(2);
-            if (a < 0) a = n + a + 1;
-            if (b < 0) b = n + b + 1;
-            int from = (int)Math.Clamp(a, 1, n + 1);
+            if (a < 0) a = n + a;
+            if (b < 0) b = n + b;
+            int from = (int)Math.Clamp(a, 0, n);
             int to = (int)Math.Clamp(b, 0, n);
-            var res = new Table(Math.Max(0, to - from + 1), 0);
-            for (int i = from; i <= to; i++) res.Append(t.GetInt(i));
+            var res = new Table(Math.Max(0, to - from), 0);
+            for (int i = from; i < to; i++) res.Append(t.GetInt(i + 1));
             return c.Return(Value.FromTable(res));
         }
         throw new LuaException($"cannot slice {LuaState.TypeNameOf(obj)}");

@@ -46,8 +46,8 @@ print($"collatz(27): {collatzSteps(27)} steps")
 let sorted = [i * 3 for i in List.range(1, 10)]
 let middle = sorted[3:7]
 print("slice [3:7]: " .. middle.join(", "))
-print($"find 21 -> index {binarySearch(sorted, 21, 1, sorted.len())}")
-print($"find 20 -> index {binarySearch(sorted, 20, 1, sorted.len())}")
+print($"find 21 -> index {binarySearch(sorted, 21, 0, sorted.len() - 1)}")
+print($"find 20 -> index {binarySearch(sorted, 20, 0, sorted.len() - 1)}")
 
 // Compose pure transformations with >> and classify with range match.
 let transform = ((x: integer) -> integer => x * 2) >> ((x: integer) -> integer => x + 5)

@@ -931,7 +931,7 @@ public sealed partial class LuaState
     {
         if (key.Kind != ValueKind.Integer || o.O is not Stdlib.FloatArray fa) return false;
         double[] data = fa.Data;
-        dest = (ulong)(key.I - 1) < (ulong)data.Length ? Value.FromFloat(data[key.I - 1]) : default;
+        dest = (ulong)key.I < (ulong)data.Length ? Value.FromFloat(data[key.I]) : default;
         return true;
     }
 
@@ -940,9 +940,9 @@ public sealed partial class LuaState
     {
         if (key.Kind != ValueKind.Integer || o.O is not Stdlib.FloatArray fa || fa.Frozen) return false;
         double[] data = fa.Data;
-        if ((ulong)(key.I - 1) >= (ulong)data.Length) return false;
-        if (val.Kind == ValueKind.Float) data[key.I - 1] = val.N;
-        else if (val.Kind == ValueKind.Integer) data[key.I - 1] = val.I;
+        if ((ulong)key.I >= (ulong)data.Length) return false;
+        if (val.Kind == ValueKind.Float) data[key.I] = val.N;
+        else if (val.Kind == ValueKind.Integer) data[key.I] = val.I;
         else return false;
         return true;
     }

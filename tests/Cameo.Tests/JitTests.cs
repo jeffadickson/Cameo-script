@@ -64,7 +64,7 @@ public class JitTests
     [InlineData("counter = 0 function f(n) for i = 1, n do counter = counter + i end return counter end", "f(3), f(4), counter")]
     [InlineData("local up = 10 function f(n) up = up + n return up end", "f(1), f(2)")]
     [InlineData("function f(a) return math.sin(a), math.sqrt(a), math.floor(a), math.max(a, 2), math.abs(-a) end", "f(1), f(0.25), f(9)")]
-    [InlineData("function f(a) local x = FloatArray.new(5) for i = 1, 5 do x[i] = a * i end return x[1], x[5], x[6], x:sum() end", "f(1.5), f(2)")]
+    [InlineData("function f(a) local x = FloatArray.new(5) for i = 0, 4 do x[i] = a * (i + 1) end return x[0], x[4], x[5], x:sum() end", "f(1.5), f(2)")]
     // calls: none, one and several results, several arguments, recursion through the global
     [InlineData("function g(a, b, c, d) return a + b + c + d, a * d end function f(x) local s, p = g(x, 1, 2, 3) local q = g(1, 1, 1, x) return s, p, q end", "f(1), f(2.5)")]
     [InlineData("function f(n) if n < 2 then return n end return f(n - 1) + f(n - 2) end", "f(0), f(1), f(15)")]

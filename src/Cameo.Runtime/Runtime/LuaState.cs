@@ -868,9 +868,9 @@ public sealed partial class LuaState
             }
             else
             {
-                // a[i] on a numeric array is answered here, without a metamethod call
+                // a[i] on a numeric array is answered here, without a metamethod call (0-based)
                 if (key.Kind == ValueKind.Integer && o.O is Stdlib.FloatArray fa)
-                    return (ulong)(key.I - 1) < (ulong)fa.Data.Length ? Value.FromFloat(fa.Data[key.I - 1]) : default;
+                    return (ulong)key.I < (ulong)fa.Data.Length ? Value.FromFloat(fa.Data[key.I]) : default;
                 h = GetMetamethod(o, Meta.Index);
                 if (h.IsNil) throw IndexError(o, key);
             }
@@ -912,10 +912,10 @@ public sealed partial class LuaState
             }
             else
             {
-                if (key.Kind == ValueKind.Integer && o.O is Stdlib.FloatArray fa && !fa.Frozen && (ulong)(key.I - 1) < (ulong)fa.Data.Length
+                if (key.Kind == ValueKind.Integer && o.O is Stdlib.FloatArray fa && !fa.Frozen && (ulong)key.I < (ulong)fa.Data.Length
                     && (val.Kind == ValueKind.Float || val.Kind == ValueKind.Integer))
                 {
-                    fa.Data[key.I - 1] = val.AsDouble;
+                    fa.Data[key.I] = val.AsDouble;
                     return;
                 }
                 h = GetMetamethod(o, Meta.Newindex);

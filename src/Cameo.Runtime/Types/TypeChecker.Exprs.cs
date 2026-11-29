@@ -428,6 +428,7 @@ public sealed partial class TypeChecker
         }
         if (IsPrim(objT, Prim.String)) return PrimType.String;
         if (objT is InstType li && ReferenceEquals(li.Def, _listDefinition) && li.Args.Count == 1) return objT;
+        if (objT is RecordType rt && rt.Name == "FloatArray") return objT;
         if (objT is ArrayType) return objT;
         if (IsUnknown(objT) || IsAny(objT) || objT is TypeVar or UnionType) return objT;
         Err(slice, $"cannot slice value of type {Disp(objT)}");
@@ -985,19 +986,39 @@ public sealed partial class TypeChecker
                     TType kt = CheckExpr(key, PrimType.Integer);
                     if (!IsNumeric(Widen(kt)) && !IsUnknown(kt) && !(kt is TypeVar))
                         Err(key, $"wrong index type: got {Disp(kt)}, expected integer");
+                    if (_silent == 0 && at is IndexExpr { IsArrayDestructure: true } aix)
+                        aix.CameoTupleOffset = 1;
                     return a.Elem;
                 }
             case TupleType t:
                 {
-                    if (key is NumberExpr { IsInteger: true } ne)
+                    if (_cameoMode)
                     {
-                        if (ne.IntValue >= 1 && ne.IntValue <= t.Elems.Count) return t.Elems[(int)ne.IntValue - 1];
-                        if (!write) Err(key, $"unexpected index {ne.IntValue} in tuple {Disp(ot)}");
+                        if (key is NumberExpr { IsInteger: true } ne)
+                        {
+                            if (ne.IntValue >= 0 && ne.IntValue < t.Elems.Count)
+                            {
+                                if (_silent == 0 && at is IndexExpr tix) tix.CameoTupleOffset = 1;
+                                return t.Elems[(int)ne.IntValue];
+                            }
+                            if (!write) Err(key, $"unexpected index {ne.IntValue} in tuple {Disp(ot)}");
+                            return PrimType.Unknown;
+                        }
+                        TType kt = CheckExpr(key);
+                        if (!IsNumeric(Widen(kt)) && !IsUnknown(kt))
+                            Err(key, $"wrong index type: got {Disp(kt)}, expected integer");
+                        if (_silent == 0 && at is IndexExpr tix2) tix2.CameoTupleOffset = 1;
+                        return MakeUnion(t.Elems);
+                    }
+                    if (key is NumberExpr { IsInteger: true } ne1)
+                    {
+                        if (ne1.IntValue >= 1 && ne1.IntValue <= t.Elems.Count) return t.Elems[(int)ne1.IntValue - 1];
+                        if (!write) Err(key, $"unexpected index {ne1.IntValue} in tuple {Disp(ot)}");
                         return PrimType.Unknown;
                     }
-                    TType kt = CheckExpr(key);
-                    if (!IsNumeric(Widen(kt)) && !IsUnknown(kt))
-                        Err(key, $"wrong index type: got {Disp(kt)}, expected integer");
+                    TType kt1 = CheckExpr(key);
+                    if (!IsNumeric(Widen(kt1)) && !IsUnknown(kt1))
+                        Err(key, $"wrong index type: got {Disp(kt1)}, expected integer");
                     return MakeUnion(t.Elems);
                 }
             case MapType m:

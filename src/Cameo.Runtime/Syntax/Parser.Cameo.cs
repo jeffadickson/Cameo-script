@@ -88,7 +88,7 @@ public sealed partial class Parser
         bool isArray = IsOp("[");
         Token open = ExpectOp(isArray ? "[" : "{");
         var specs = new List<(string? Field, int Index, Token Binding)>();
-        int idx = 1;
+        int idx = 0;
         while (!IsOp(isArray ? "]" : "}"))
         {
             Token fieldOrName = ExpectName();
@@ -124,7 +124,7 @@ public sealed partial class Parser
             stats.Add(At(new LocalStat
             {
                 Names = [attr],
-                Values = [At(new IndexExpr { Object = At(new NameExpr { Name = tmpName }, binding), Key = key, IsDot = field != null }, binding)],
+                Values = [At(new IndexExpr { Object = At(new NameExpr { Name = tmpName }, binding), Key = key, IsDot = field != null, IsArrayDestructure = field == null }, binding)],
             }, binding));
         }
         return stats;

@@ -19,8 +19,8 @@ public class ScientificScriptingTests
             let copyList: List<number> = fa.toList()
             freeze(fa)
             let frozenBefore = isFrozen(fa)
-            let okSet = pcall(() => { fa.set(1, 99.0) })
-            let okIdx = pcall(() => { fa[1] = 99.0 })
+            let okSet = pcall(() => { fa.set(0, 99.0) })
+            let okIdx = pcall(() => { fa[0] = 99.0 })
             let okFill = pcall(() => { fa.fill(0.0) })
             let okInPlace = pcall(() => { fa.addInPlace(1.0) })
 
@@ -32,7 +32,7 @@ public class ScientificScriptingTests
                 [fa],
                 (arr: FloatArray) -> boolean => isFrozen(arr)
             )
-            return frozenBefore, okSet, okIdx, okFill, okInPlace, copyList.len(), workerScaled[1].sum(), workerScaled[2].sum(), workerFrozen[1]
+            return frozenBefore, okSet, okIdx, okFill, okInPlace, copyList.len(), workerScaled[0].sum(), workerScaled[1].sum(), workerFrozen[0]
             """;
 
         Proto proto = engine.Compile(src, "fa.cameo");
@@ -72,8 +72,8 @@ public class ScientificScriptingTests
             let vec = FloatArray.interp(FloatArray.from([-1.0, 0.5, 2.0, 5.0]), xp, fp)
 
             return popStd, sampStd, med, q25, q75,
-                   cs[1], cs[4], df[1], df[3],
-                   sMid, vec[1], vec[2], vec[3], vec[4]
+                   cs[0], cs[3], df[0], df[2],
+                   sMid, vec[0], vec[1], vec[2], vec[3]
             """);
 
         double[] raw = [10, 2, 38, 23, 38, 23, 21];
@@ -152,7 +152,7 @@ public class ScientificScriptingTests
             )
             return allOk, noAmbient, a1 == a2 && a2 == a3, i1 == i2 && i1 >= 10 && i1 <= 20,
                    sampleNormals.mean(), sampleNormals.std(), okFrozenDraw,
-                   workerMeans[1] == workerMeansRepeat[1] && workerMeans[2] == workerMeansRepeat[2] && workerMeans[3] == workerMeansRepeat[3]
+                   workerMeans[0] == workerMeansRepeat[0] && workerMeans[1] == workerMeansRepeat[1] && workerMeans[2] == workerMeansRepeat[2]
             """;
 
         Proto proto = engine.Compile(src, "rng.cameo");
@@ -246,7 +246,7 @@ public class ScientificScriptingTests
                 let r1 = math.rng({{t.seed}})
                 let r2 = r1.clone()
                 let sameRng = (r1.float() == r2.float()) && (r1.int(-100, 100) == r2.int(-100, 100))
-                return cs[#cs], df.sum(), q0, q1, sameRng
+                return cs[#cs - 1], df.sum(), q0, q1, sameRng
                 """);
 
             double expectedSum = t.xs.Sum();

@@ -119,9 +119,9 @@ public sealed class CameoCleanSurfaceTests
             """
             let who = "Cameo"
             let interp = $"""
-            hello {who}! {matrix[1][2] + matrix[2][1]}
+            hello {who}! {matrix[0][1] + matrix[1][0]}
             """
-            return matrix[2][2], cube[1][1][2], raw, interp
+            return matrix[1][1], cube[0][0][1], raw, interp
             """");
         Assert.Equal(4, r[0].I);
         Assert.Equal(20, r[1].I);
@@ -137,7 +137,7 @@ public sealed class CameoCleanSurfaceTests
             type IntOp = fn(integer, integer) -> integer
             type Pair<T> = {T, T}
             fn apply(op: IntOp, p: Pair<integer>) -> integer {
-                return op(p[1], p[2])
+                return op(p[0], p[1])
             }
             let sum = apply((a, b) => a + b, {19, 23})
             let xor = apply((a, b) => a ^ b, {0x0F, 0x05})

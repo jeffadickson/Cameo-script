@@ -78,8 +78,8 @@ let states = happyEvents.scan(ok(initial) as Result<Order, string>, (acc, ev) =>
 for entry in states.enumerate() {
     let [idx, st] = entry
     match st {
-        Ok(o) => print($"step {idx - 1}: status={o.status} total={o.totalCents} tracking={o.tracking ?? '-'}"),
-        Err(msg) => print($"step {idx - 1}: ERROR {msg}")
+        Ok(o) => print($"step {idx}: status={o.status} total={o.totalCents} tracking={o.tracking ?? '-'}"),
+        Err(msg) => print($"step {idx}: ERROR {msg}")
     }
 }
 

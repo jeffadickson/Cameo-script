@@ -99,7 +99,7 @@ public sealed class UnitsAndSafeNumericsTests
                 return mass * speed * speed * 0.5
             })
             return #inV, inV.min().value, inV.max().value, inV.mean().value, inV.peak_to_peak().value,
-                   energies[1].in_unit("J").value, energies[4].in_unit("J").value
+                   energies[0].in_unit("J").value, energies[3].in_unit("J").value
             """);
 
         Assert.Equal(4L, res[0].I);
@@ -195,7 +195,7 @@ public sealed class UnitsAndSafeNumericsTests
             })
             return eHalf, threeQuarters.toNumber(), eInexactFix, eRoundFix,
                    exactSum, eInexactDec, eApprox, tostring(approx),
-                   taxed[1] == safenum.dec64("21.989"), taxed[2] == safenum.dec64("6.05"),
+                   taxed[0] == safenum.dec64("21.989"), taxed[1] == safenum.dec64("6.05"),
                    isFrozen(a), isFrozen(half)
             """);
 

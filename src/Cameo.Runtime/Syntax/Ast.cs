@@ -221,6 +221,10 @@ public sealed class IndexExpr : Expr
     public bool IsDot;
     /// <summary>Cameo optional chaining (<c>obj?.name</c> or <c>obj?.[key]</c>): evaluates to nil when Object is nil.</summary>
     public bool IsOptional;
+    /// <summary>True when synthesized by Cameo array destructuring (<c>let [a, b] = xs</c>).</summary>
+    public bool IsArrayDestructure;
+    /// <summary>Compile-time index adjustment (e.g. +1 when indexing a 1-based Table-backed Tuple in 0-based Cameo mode).</summary>
+    public int CameoTupleOffset;
 }
 
 /// <summary>How a direct Cameo dot call (<c>obj.name(...)</c>) binds <c>self</c>.</summary>

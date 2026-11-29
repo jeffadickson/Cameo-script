@@ -41,7 +41,7 @@ public sealed class CameoStarlarkCoreTests
             let total = [10, 20, 30].reduce(0, (acc, x) => acc + x)
             let withNil: List<any> = [1, nil, 3]
             return #empty, json.encode(empty), popped, json.encode(sorted),
-                   json.encode(doubled), json.encode(evens), total, #withNil, withNil[2] == nil,
+                   json.encode(doubled), json.encode(evens), total, #withNil, withNil[1] == nil,
                    [1, 2] == [1, 2], [1, 2] == [1, 3]
             """);
 
@@ -70,7 +70,7 @@ public sealed class CameoStarlarkCoreTests
                 { greet = (n) => "yo " .. n },
             ]
             let out = [g.greet("dev") for g in gs]
-            return out[1], out[2], #out
+            return out[0], out[1], #out
             """);
 
         Assert.Equal("hi dev", res[0].AsString);
@@ -107,7 +107,7 @@ public sealed class CameoStarlarkCoreTests
     public void List_large_literal_over_fifty_items()
     {
         string items = string.Join(", ", Enumerable.Range(1, 80));
-        Value[] res = Run($"let xs = [{items}]\nreturn #xs, xs[1], xs[80]");
+        Value[] res = Run($"let xs = [{items}]\nreturn #xs, xs[0], xs[79]");
         Assert.Equal(80L, res[0].I);
         Assert.Equal(1L, res[1].I);
         Assert.Equal(80L, res[2].I);
@@ -161,11 +161,11 @@ public sealed class CameoStarlarkCoreTests
             let matrix = [ [x * y for y in [1, 2]] for x in [3, 4] ]
             let thunks = [() => x * 10 for x in [1, 2, 3]]
             return json.encode(sq), json.encode(indexed), json.encode(pairs),
-                   json.encode(matrix), thunks[1](), thunks[2](), thunks[3]()
+                   json.encode(matrix), thunks[0](), thunks[1](), thunks[2]()
             """);
 
         Assert.Equal("[4,16,36]", res[0].AsString);
-        Assert.Equal("[15,26,37]", res[1].AsString);
+        Assert.Equal("[5,16,27]", res[1].AsString);
         Assert.Equal("[\"a=1\",\"b=2\"]", res[2].AsString);
         Assert.Equal("[[3,6],[4,8]]", res[3].AsString);
         Assert.Equal(10L, res[4].I);
@@ -212,7 +212,7 @@ public sealed class CameoStarlarkCoreTests
             """);
 
         Assert.Equal(60L, res[0].I);
-        Assert.Equal(5 + 12 + 21L, res[1].I);
+        Assert.Equal(0 + 6 + 14L, res[1].I);
         Assert.Equal("xy", res[2].AsString);
         Assert.Equal(5L, res[3].I);
         Assert.Equal(10L, res[4].I);
@@ -375,7 +375,7 @@ public sealed class CameoStarlarkCoreTests
             let xs = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
             let ys = xs.parallelMap((x: integer) -> integer => x * x + 1)
             let zs = parallel.map(ys, (v: integer) -> List<integer> => freeze([v, v + 1]))
-            return #ys, json.encode(ys), isFrozen(zs[1]), json.encode(zs[10])
+            return #ys, json.encode(ys), isFrozen(zs[0]), json.encode(zs[9])
             """, hermetic: true);
 
         Assert.Equal(10L, res[0].I);

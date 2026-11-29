@@ -186,7 +186,7 @@ public class CameoCompletenessAndSecurityTests
             }
             let item: Item = { name = "disk", status = "warn", count = 3 }
             let { name, status = st, count } = item
-            let nums = { 10, 20, 30 }
+            let nums = [10, 20, 30]
             let [first, _, third] = nums
             var { count = c } = item
             c += 4

@@ -187,11 +187,11 @@ public class ExtrasHedgehogProperties
                 local f = FloatArray.from(a)
                 local doubled = f + f
                 local ok = true
-                for i = 1, #f do ok = ok and doubled[i] == 2 * a[i] and (-f)[i] == -a[i] end
-                local left = f:slice(1, #f // 2)
-                local right = f:slice(#f // 2 + 1)
+                for i = 0, #f - 1 do ok = ok and doubled[i] == 2 * a[i + 1] and (-f)[i] == -a[i + 1] end
+                local left = f:slice(0, #f // 2)
+                local right = f:slice(#f // 2)
                 return ok, doubled == f * 2, FloatArray.frombytes(f:tobytes()) == f, FloatArray.from(f:totable()) == f,
-                       #left + #right == #f, left:sum() + right:sum() == f:slice(1, #f // 2):sum() + f:slice(#f // 2 + 1):sum(),
+                       #left + #right == #f, left:sum() + right:sum() == f:slice(0, #f // 2):sum() + f:slice(#f // 2):sum(),
                        f:copy():mulInPlace(0):sum() == 0, #f == 0 or (f:max() >= f:mean() and f:mean() >= f:min()),
                        (f - f):abs():sum() == 0
                 """, List(xs));

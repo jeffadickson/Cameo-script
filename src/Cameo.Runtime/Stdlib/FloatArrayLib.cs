@@ -98,7 +98,7 @@ public static class FloatArrayLib
         {
             double[] a = Check(ref c, 0).Data;
             long i = c.CheckInt(1);
-            return (ulong)(i - 1) < (ulong)a.Length ? c.Return(a[i - 1]) : c.Return(Value.Nil);
+            return (ulong)i < (ulong)a.Length ? c.Return(a[i]) : c.Return(Value.Nil);
         });
         L.RegisterInstance<FloatArray>(m, "set", static (ref CallContext c) =>
         {
@@ -106,8 +106,8 @@ public static class FloatArrayLib
             fa.CheckMutable();
             double[] a = fa.Data;
             long i = c.CheckInt(1);
-            if ((ulong)(i - 1) >= (ulong)a.Length) throw c.ArgError(1, $"index {i} is outside the array (length {a.Length})");
-            a[i - 1] = c.CheckNumber(2);
+            if ((ulong)i >= (ulong)a.Length) throw c.ArgError(1, $"index {i} is outside the array (length {a.Length})");
+            a[i] = c.CheckNumber(2);
             return c.Return();
         });
         L.RegisterInstance<FloatArray>(m, "fill", static (ref CallContext c) =>
@@ -167,8 +167,8 @@ public static class FloatArrayLib
             var r = new double[a.Length];
             for (int i = 0; i < a.Length; i++)
             {
-                Value v = c.L.Call1(fn, a[i], i + 1);
-                if (v.IsString || !v.TryToDouble(out r[i])) throw new LuaException($"FloatArray.map: the function returned a {LuaState.TypeNameOf(v)} for element {i + 1}, not a number");
+                Value v = c.L.Call1(fn, a[i], i);
+                if (v.IsString || !v.TryToDouble(out r[i])) throw new LuaException($"FloatArray.map: the function returned a {LuaState.TypeNameOf(v)} for element {i}, not a number");
             }
             return Ret(ref c, r);
         });
@@ -248,7 +248,7 @@ public static class FloatArrayLib
         {
             double[] a = Check(ref c, 0).Data;
             Value k = c[1];
-            if (k.TryToInteger(out long i) && !k.IsString) return (ulong)(i - 1) < (ulong)a.Length ? c.Return(a[i - 1]) : c.Return(Value.Nil);
+            if (k.TryToInteger(out long i) && !k.IsString) return (ulong)i < (ulong)a.Length ? c.Return(a[i]) : c.Return(Value.Nil);
             return c.Return(lib.Get(k));
         });
         L.Register(mt, "__newindex", static (ref CallContext c) =>
@@ -258,8 +258,8 @@ public static class FloatArrayLib
             double[] a = fa.Data;
             Value k = c[1];
             if (k.IsString || !k.TryToInteger(out long i)) throw new LuaException($"attempt to set field '{k}' of a FloatArray");
-            if ((ulong)(i - 1) >= (ulong)a.Length) throw new LuaException($"index {i} is outside the FloatArray (length {a.Length})");
-            if (c[2].IsString || !c[2].TryToDouble(out a[i - 1])) throw new LuaException($"a FloatArray holds numbers, not a {LuaState.TypeNameOf(c[2])}");
+            if ((ulong)i >= (ulong)a.Length) throw new LuaException($"index {i} is outside the FloatArray (length {a.Length})");
+            if (c[2].IsString || !c[2].TryToDouble(out a[i])) throw new LuaException($"a FloatArray holds numbers, not a {LuaState.TypeNameOf(c[2])}");
             return c.Return();
         });
         L.Register(mt, "__len", static (ref CallContext c) => c.Return(Check(ref c, 0).Data.Length));
@@ -317,12 +317,16 @@ public static class FloatArrayLib
     }
 
     // Optional (i, j) arguments with string.sub's rules -> 0-based start and count.
+    // 0-based half-open [start, stop) range; negative indices count from n.
     private static (int From, int Count) Range(ref CallContext c, int arg, int n)
     {
-        long i = c.OptInt(arg, 1), j = c.OptInt(arg + 1, -1);
-        if (i < 0) i = Math.Max(n + i + 1, 1); else if (i == 0) i = 1;
-        if (j < 0) j = n + j + 1; else if (j > n) j = n;
-        return i > j ? (0, 0) : ((int)i - 1, (int)(j - i + 1));
+        long i = c.IsNoneOrNil(arg) ? 0 : c.CheckInt(arg);
+        long j = c.IsNoneOrNil(arg + 1) ? n : c.CheckInt(arg + 1);
+        if (i < 0) i = n + i;
+        if (j < 0) j = n + j;
+        int from = (int)Math.Clamp(i, 0, n);
+        int to = (int)Math.Clamp(j, 0, n);
+        return from >= to ? (0, 0) : (from, to - from);
     }
 
     private static int Map(ref CallContext c, Func<double, double> f)
@@ -339,7 +343,7 @@ public static class FloatArrayLib
         int at = 0;
         for (int i = 1; i < a.Length; i++)
             if (min ? a[i] < a[at] : a[i] > a[at]) at = i;
-        return c.Return(a[at], at + 1); // the value and where it first occurs
+        return c.Return(a[at], at); // the value and 0-based index where it first occurs
     }
 
     // ------------------------------------------------------------------ arithmetic

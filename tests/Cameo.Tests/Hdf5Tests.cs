@@ -40,7 +40,7 @@ public class Hdf5Tests
                 assert(data)
                 local info = assert(hdf5.info(path, 'linked'))
                 local entries = assert(hdf5.list(path))
-                return data[1], shape[1], info.shape[1], info.attributes.origin, entries[1].shape[1]
+                return data[0], shape[1], info.shape[1], info.attributes.origin, entries[1].shape[1]
                 """.Replace("PARENT_", parent));
             Assert.Equal(42, values[0].AsDouble);
             Assert.Equal(1, values[1].I);
@@ -214,7 +214,7 @@ public class Hdf5Tests
             local chunked = hdf5.read(p, 'chunked')
             local meas = assert(hdf5.info(p, 'meas'))
             return table.concat(entries, ' '), tostring(f32), table.concat(shape, 'x'), tostring(hdf5.read(p, 'u16')), tostring(hdf5.read(p, 'i8')),
-                   hdf5.read(p, 'scalar'), #chunked, chunked[1], chunked[1000], math.abs(chunked:sum() - 500) < 1e-9,
+                   hdf5.read(p, 'scalar'), #chunked, chunked[0], chunked[999], math.abs(chunked:sum() - 500) < 1e-9,
                    meas.attributes.operator, meas.attributes.n, table.concat(hdf5.read(p, 'meas/names'), ','), table.concat(hdf5.read(p, 'meas/vl'), ',')
             """.Replace("PATH_", path));
         Assert.Equal("/chunked:float64:1000 /f32:float32:2x3 /i8:int8:2 /meas:nil:- /meas/names:string:2 /meas/vl:string:2 /scalar:float64: /u16:uint16:3", r[0].AsString);

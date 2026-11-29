@@ -386,8 +386,8 @@ public sealed class FunctionalCoreTests
 
             return matchedTok, matchedRes, rng.sum(), rng.min(), rng.max(),
                    rev.join(","), srt.join(","), fromSet.join(","),
-                   parBoxes.get(2) == Box { mode = "active", value = 20 },
-                   parToks.get(1) == Tok.Num(1)
+                   parBoxes.get(1) == Box { mode = "active", value = 20 },
+                   parToks.get(0) == Tok.Num(1)
             """);
 
         Assert.Equal("zero", res[0].AsString);

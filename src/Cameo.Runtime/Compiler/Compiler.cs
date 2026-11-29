@@ -589,7 +589,7 @@ public sealed class BytecodeCompiler
             }
             else
             {
-                int k = ExprToRK(ix.Key);
+                int k = IndexKeyToRK(ix);
                 int v = ExprToRK(value);
                 SetLine(ix);
                 Emit(OpCode.SetTable, obj, k, v);
@@ -607,7 +607,11 @@ public sealed class BytecodeCompiler
             {
                 objs[i] = Alloc();
                 ExprTo(ix.Object, objs[i]);
-                if (ix.Key is StringExpr or NumberExpr) keys[i] = ExprToRK(ix.Key);
+                if (ix.Key is StringExpr or NumberExpr) keys[i] = IndexKeyToRK(ix);
+                else if (ix.CameoTupleOffset != 0)
+                {
+                    keys[i] = IndexKeyToRK(ix);
+                }
                 else
                 {
                     keys[i] = Alloc();
@@ -1067,6 +1071,17 @@ public sealed class BytecodeCompiler
     }
 
     /// <summary>Returns an RK operand: a constant (negative) or a register.</summary>
+    private int IndexKeyToRK(IndexExpr ix)
+    {
+        if (ix.CameoTupleOffset == 0) return ExprToRK(ix.Key);
+        if (ix.Key is NumberExpr { IsInteger: true } ne)
+            return ~KInt(ne.IntValue + ix.CameoTupleOffset);
+        int k = ExprToRK(ix.Key);
+        int tmp = Alloc();
+        Emit(OpCode.Add, tmp, k, ~KInt(ix.CameoTupleOffset));
+        return tmp;
+    }
+
     private int ExprToRK(Expr e)
     {
         Expr s = e;
@@ -1135,7 +1150,7 @@ public sealed class BytecodeCompiler
                             Emit(OpCode.GetField, dst, obj, KString(osk.Value));
                         else
                         {
-                            int ok = ExprToRK(ix.Key);
+                            int ok = IndexKeyToRK(ix);
                             Emit(OpCode.GetTable, dst, obj, ok);
                         }
                         PatchJump(skip, Pc);
@@ -1147,7 +1162,7 @@ public sealed class BytecodeCompiler
                     }
                     else
                     {
-                        int k = ExprToRK(ix.Key);
+                        int k = IndexKeyToRK(ix);
                         SetLine(ix);
                         Emit(OpCode.GetTable, dst, obj, k);
                     }

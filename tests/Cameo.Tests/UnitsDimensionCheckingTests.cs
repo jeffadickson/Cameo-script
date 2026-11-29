@@ -380,8 +380,7 @@ public sealed class UnitsDimensionCheckingTests
 
         RunResult r = engine.TryRunString("""
             var handled = 0
-            for i = 1, #fuzz_inputs {
-                let s = fuzz_inputs[i]
+            for s in fuzz_inputs {
                 let ok1, _ = pcall(() => units.parse(s))
                 let ok2, _ = pcall(() => units.range(s))
                 handled += 1

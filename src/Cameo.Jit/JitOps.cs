@@ -146,7 +146,7 @@ public static class JitOps
         else if (obj.O is FloatArray fa && key.Kind == ValueKind.Integer)
         {
             double[] data = fa.Data;
-            long i = key.I - 1;
+            long i = key.I;
             if ((ulong)i < (ulong)data.Length) return Value.FromFloat(data[i]);
         }
         return L.Index(obj, key, cl.Proto.ClassTag);
@@ -165,10 +165,10 @@ public static class JitOps
                 return;
             }
         }
-        else if (obj.O is FloatArray fa && key.Kind == ValueKind.Integer && value.Kind == ValueKind.Float)
+        else if (obj.O is FloatArray fa && !fa.Frozen && key.Kind == ValueKind.Integer && value.Kind == ValueKind.Float)
         {
             double[] data = fa.Data;
-            long i = key.I - 1;
+            long i = key.I;
             if ((ulong)i < (ulong)data.Length) { data[i] = value.N; return; }
         }
         L.SetIndex(obj, key, value, cl.Proto.ClassTag);
