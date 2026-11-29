@@ -6,6 +6,18 @@ PREFIX: CAMEO-HL-
 
 [GRAMMAR]
 ELEMENTS:
+- TAG: SECTION
+  PROPERTIES:
+    IS_COMPOSITE: True
+  FIELDS:
+  - TITLE: TITLE
+    TYPE: String
+    REQUIRED: True
+- TAG: TEXT
+  FIELDS:
+  - TITLE: STATEMENT
+    TYPE: String
+    REQUIRED: True
 - TAG: REQUIREMENT
   FIELDS:
   - TITLE: UID
@@ -30,19 +42,21 @@ ELEMENTS:
   - TYPE: Parent
   - TYPE: File
 
-[SECTION]
+[[SECTION]]
 TITLE: Overview
 
 [TEXT]
+STATEMENT: >>>
 This StrictDoc specification defines five high-leverage core extensions to the
 Cameo 1.0 language (`Cameo.Runtime`, `Cameo`, `Cameo.Cli`, and editor grammar)
 that serve as shared infrastructure for hardware formal verification
 (`Cameo.Formal` / `VeloFormal`), embedded firmware (`Cameo.Embed`), mixed-signal
 co-simulation (`Cameo.Cosim`), and cross-language Rust/C++/TypeScript tooling.
+<<<
 
-[/SECTION]
+[[/SECTION]]
 
-[SECTION]
+[[SECTION]]
 TITLE: High-Leverage Core Cameo Requirements
 
 [REQUIREMENT]
@@ -56,6 +70,7 @@ right shift binary operator `>>>` (and compound assignment `>>>=`) at the same
 precedence level as `<<` and `>>`.
 
 For 64-bit signed `integer` operands `x >>> n`:
+
 - When `0 <= n < 64`, `x >>> n` SHALL perform two's-complement sign-extending
   right shift (`x >> n` in signed 64-bit arithmetic).
 - When `n >= 64`, `x >>> n` SHALL return `-1` if `x < 0` and `0` otherwise.
@@ -94,6 +109,7 @@ immutable, deterministic arbitrary-width bitvector types `Bv<N>` (unsigned
 compile-time width `N >= 1`.
 
 1. Type Checking:
+
    - `Bv<N>` and `SInt<N>` SHALL parse as type expressions with positive
      integer literal width parameters (`N >= 1`).
    - Binary arithmetic and bitwise operations (`+`, `-`, `*`, `&`, `|`, `^`,
@@ -103,7 +119,9 @@ compile-time width `N >= 1`.
    - Relational comparisons (`<`, `<=`, `>`, `>=`, `==`, `!=`) between
      matching-width bitvectors SHALL produce `boolean` and reject mismatched
      widths or signedness at compile time.
+
 2. Runtime Representation:
+
    - Bitvector values constructed via `bit.bv(width, value)` and
      `bit.sint(width, value)` SHALL be immutable (`isFrozen(v) == true`),
      exact-width (masked modulo `2^N`), support structural `==` and
@@ -238,4 +256,4 @@ RELATIONS:
 - TYPE: File
   VALUE: tests/Cameo.Tests/CameoHighLeverageTests.cs
 
-[/SECTION]
+[[/SECTION]]

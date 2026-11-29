@@ -1,0 +1,36 @@
+from strictdoc.core.project_config import ProjectConfig
+
+
+def create_config() -> ProjectConfig:
+    config = ProjectConfig(
+        project_title="Cameo 1.0 Language & Toolchain Requirements",
+        dir_for_sdoc_assets="docs/requirements",
+        project_features=[
+            "REQUIREMENT_TO_SOURCE_TRACEABILITY",
+            "TABLE_SCREEN",
+            "TRACEABILITY_SCREEN",
+            "DEEP_TRACEABILITY_SCREEN",
+        ],
+        include_doc_paths=[
+            "docs/requirements/**",
+        ],
+        exclude_doc_paths=[
+            "external/**",
+            "rust/**/target/**",
+            "**/bin/**",
+            "**/obj/**",
+        ],
+        include_source_paths=[
+            "src/**",
+            "tests/**",
+            "rust/**",
+        ],
+        exclude_source_paths=[
+            "external/**",
+            "tests/data/**",
+            "rust/**/target/**",
+            "**/bin/**",
+            "**/obj/**",
+        ],
+    )
+    return config

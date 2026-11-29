@@ -1,0 +1,250 @@
+//! Differential conformance tests comparing the Rust `cameo-parser` JSON AST
+//! (`cameo.ast.v1`) against the .NET 11 reference CLI (`cameo ast --no-check`).
+
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use cameo_parser::json::{parse_json, JsonValue};
+
+fn repo_root() -> PathBuf {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    manifest_dir.parent().unwrap().parent().unwrap().to_path_buf()
+}
+
+fn find_cameo_cli() -> Option<PathBuf> {
+    if let Ok(p) = env::var("CAMEO_BIN") {
+        let pb = PathBuf::from(p);
+        if pb.exists() {
+            return Some(pb);
+        }
+    }
+    let root = repo_root();
+    for rel in [
+        "src/Cameo.Cli/bin/Release/net11.0/cameo",
+        "src/Cameo.Cli/bin/Debug/net11.0/cameo",
+    ] {
+        let p = root.join(rel);
+        if p.exists() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+fn run_csharp_ast(cli: &Path, file: &Path) -> JsonValue {
+    let output = Command::new(cli)
+        .arg("ast")
+        .arg("--no-check")
+        .arg(file)
+        .output()
+        .expect("failed to execute cameo CLI");
+    let stdout = String::from_utf8(output.stdout).expect("non-utf8 stdout from cameo ast");
+    assert!(
+        output.status.success(),
+        "cameo ast --no-check failed for {:?}: stderr={}",
+        file,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    parse_json(&stdout).expect("invalid JSON from cameo ast")
+}
+
+/// Compares two `cameo.ast.v1` JSON trees structurally (ignoring `line`/`col` column
+/// micro-differences on synthetic desugarings while verifying exact `kind`, `op`, `name`,
+/// `value`, `attributes`, `params`, `types`, `exports`, and structure).
+fn assert_ast_equiv(path: &str, cs: &JsonValue, rs: &JsonValue) {
+    match (cs, rs) {
+        (JsonValue::Null, JsonValue::Null) => {}
+        (JsonValue::Bool(a), JsonValue::Bool(b)) => {
+            assert_eq!(a, b, "bool mismatch at {path}");
+        }
+        (JsonValue::Int(a), JsonValue::Int(b)) => {
+            assert_eq!(a, b, "int mismatch at {path}");
+        }
+        (JsonValue::Float(a), JsonValue::Float(b)) => {
+            assert!((a - b).abs() < 1e-12, "float mismatch at {path}: cs={a} rs={b}");
+        }
+        (JsonValue::Str(a), JsonValue::Str(b)) => {
+            assert_eq!(a, b, "string mismatch at {path}");
+        }
+        (JsonValue::Array(a), JsonValue::Array(b)) => {
+            assert_eq!(
+                a.len(),
+                b.len(),
+                "array length mismatch at {path}: cs={} rs={}",
+                a.len(),
+                b.len()
+            );
+            for (i, (av, bv)) in a.iter().zip(b.iter()).enumerate() {
+                assert_ast_equiv(&format!("{path}[{i}]"), av, bv);
+            }
+        }
+        (JsonValue::Object(a), JsonValue::Object(b)) => {
+            // Check every key in C# reference except `col` (line numbers must match)
+            for (k, av) in a {
+                if k == "col" {
+                    continue;
+                }
+                let bv = rs
+                    .get(k)
+                    .unwrap_or_else(|| panic!("missing key '{k}' in Rust AST at {path}"));
+                assert_ast_equiv(&format!("{path}.{k}"), av, bv);
+            }
+            for (k, _) in b {
+                if k == "col" {
+                    continue;
+                }
+                assert!(
+                    cs.get(k).is_some(),
+                    "unexpected extra key '{k}' in Rust AST at {path}"
+                );
+            }
+        }
+        _ => panic!("type mismatch at {path}: cs={cs:?} rs={rs:?}"),
+    }
+}
+
+#[test]
+fn unit_high_leverage_features_parse_to_cameo_ast_v1() {
+    let src = r#"
+@formal
+@contract(module = "alu", width = 32)
+export fn sra32(a: SInt<32>, sh: Bv<5>) -> SInt<32> {
+    var acc = a >>> 2
+    acc >>>= 1
+    let nested: List<List<List<integer>>> = [[[1]]]
+    let inv = !false
+    return acc
+}
+"#;
+    let doc = cameo_parser::parse(src, "alu.cameo");
+    assert!(doc.ok, "parse failed: {:?}", doc.diagnostics);
+    let json = doc.to_json();
+    assert_eq!(json.get("schema").and_then(|v| v.as_str()), Some("cameo.ast.v1"));
+    assert_eq!(json.get("ok").and_then(|v| v.as_bool()), Some(true));
+    assert_eq!(json.get("exports").and_then(|v| v.as_array()).map(|a| a.len()), Some(1));
+}
+
+#[test]
+fn differential_conformance_against_csharp_cameo_ast() {
+    let cli = find_cameo_cli()
+        .expect("cameo CLI binary not found (run `dotnet build Cameo.slnx -c Release` first)");
+
+    let corpus: &[(&str, &str)] = &[
+        (
+            "hl001_ashr_and_generics.cameo",
+            r#"
+let a = -16 >>> 2
+let b = 16 >>> 2
+var v = -32
+v >>>= 3
+let nested: List<List<List<integer>>> = [[[1, 2]]]
+return a, b, v
+"#,
+        ),
+        (
+            "hl002_hl003_bitvec_and_bit_intrinsics.cameo",
+            r#"
+fn add8(a: Bv<8>, b: Bv<8>) -> Bv<8> {
+    return a + b
+}
+let x: Bv<8> = bit.bv(8, 0xFF)
+let s: SInt<8> = bit.sint(8, -16)
+let shifted: SInt<8> = s >>> 2
+let hi: Bv<8> = bit.bits(x, 7, 0)
+return add8(x, hi), shifted
+"#,
+        ),
+        (
+            "hl004_hl005_attributes_and_exports.cameo",
+            r#"
+@formal
+@contract(module = "br_counter", width = 8)
+export fn next_val(cur: Bv<8>, inc: Bv<8> = bit.bv(8, 1)) -> Bv<8> {
+    return cur + inc
+}
+
+@invariant("non_zero")
+let mask: Bv<8> = bit.bv(8, 0x0F)
+
+@lemma("alias")
+export type WordMap = {string: Bv<8> | SInt<8>}
+"#,
+        ),
+        (
+            "control_flow_and_expressions.cameo",
+            r#"
+fn demo(flag: boolean, n: integer) -> integer {
+    var acc = 0
+    let inv = !flag
+    let f = 3.5
+    let nothing = nil
+    let casted = (acc as any)
+    if inv {
+        for i = 0, n, 1 {
+            if i == 2 {
+                continue
+            }
+            if i == 5 {
+                break
+            }
+            acc += i
+        }
+    } else {
+        while acc < n {
+            acc = acc + 1
+        }
+    }
+    for _, v in ipairs({1, 2}) {
+        do {
+            let _ = v
+        }
+    }
+    let lam = (x: integer) -> integer => x + 1
+    return lam(acc)
+}
+"#,
+        ),
+        (
+            "formal_contract_prelude.cameo",
+            r#"
+@formal
+@contract(module = "alu_sra", width = 32)
+export fn sra_contract(rst: boolean, a: SInt<32>, shamt: Bv<5>, out: SInt<32>) -> boolean {
+    @require("reset_init")
+    let reset_req = implies(initstate(), rst)
+    assume(reset_req)
+    let expected: SInt<32> = a >>> shamt.toInt()
+    @invariant("reset_hold")
+    let holding = implies(rose(rst), stable(out))
+    cover(out == expected, "sra_hit")
+    assert_prop(holding, "reset_hold")
+    return out == expected && prev(rst) == formal.past(rst, 1)
+}
+"#,
+        ),
+    ];
+
+    let tmp_dir = env::temp_dir().join(format!("cameo-diff-rs-{}", std::process::id()));
+    fs::create_dir_all(&tmp_dir).unwrap();
+
+    for (name, src) in corpus {
+        let file = tmp_dir.join(name);
+        fs::write(&file, src).unwrap();
+        let file_str = file.to_string_lossy().to_string();
+
+        let cs_json = run_csharp_ast(&cli, &file);
+        let rs_doc = cameo_parser::parse(src, &file_str);
+        assert!(
+            rs_doc.ok,
+            "Rust parser failed on {name}: {:?}",
+            rs_doc.diagnostics
+        );
+        let rs_json = rs_doc.to_json();
+
+        assert_ast_equiv(name, &cs_json, &rs_json);
+    }
+
+    let _ = fs::remove_dir_all(&tmp_dir);
+}

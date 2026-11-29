@@ -35,5 +35,8 @@ jobs:
       - name: Cameo.Embed static C++20 VM
         run: bash embed/cameo_embed/run.sh
 
+      - name: Rust cameo-parser & differential conformance
+        run: CAMEO_BIN="$PWD/src/Cameo.Cli/bin/Release/net11.0/cameo" cargo test --manifest-path rust/cameo-parser/Cargo.toml
+
       - name: VS Code extension
         run: node editors/vscode/test.js src/Cameo.Cli/bin/Release/net11.0/cameo

@@ -1,0 +1,14 @@
+[package]
+name = "cameo-parser"
+version = "0.1.0"
+edition = "2021"
+description = "Rust parser and canonical cameo.ast.v1 JSON AST crate synchronized with Cameo 1.0 (.NET 11)"
+license = "MIT"
+
+[lib]
+name = "cameo_parser"
+path = "src/lib.rs"
+
+[[bin]]
+name = "cameo-parser"
+path = "src/main.rs"

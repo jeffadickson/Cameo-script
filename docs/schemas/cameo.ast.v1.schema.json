@@ -1,0 +1,495 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cameo-script.dev/schemas/cameo.ast.v1.schema.json",
+  "title": "Cameo 1.0 Canonical AST (cameo.ast.v1)",
+  "description": "Formal JSON Schema for the canonical type-checked JSON AST emitted by `cameo ast [--no-check] <file.cameo>` (CAMEO-HL-005).",
+  "type": "object",
+  "required": ["schema", "version", "file", "ok", "diagnostics"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "cameo.ast.v1"
+    },
+    "version": {
+      "type": "string",
+      "examples": ["Cameo 1.0"]
+    },
+    "file": {
+      "type": "string"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/Diagnostic" }
+    },
+    "body": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/Stat" }
+    },
+    "exports": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/ExportItem" }
+    },
+    "symbols": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/SymbolDecl" }
+    }
+  },
+  "$defs": {
+    "Span": {
+      "type": "object",
+      "required": ["line", "col"],
+      "properties": {
+        "line": { "type": "integer", "minimum": 0 },
+        "col": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "Diagnostic": {
+      "type": "object",
+      "required": ["code", "message", "warning"],
+      "additionalProperties": false,
+      "properties": {
+        "code": { "type": "string" },
+        "message": { "type": "string" },
+        "warning": { "type": "boolean" },
+        "file": { "type": "string" },
+        "line": { "type": "integer", "minimum": 0 },
+        "col": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "ExportItem": {
+      "type": "object",
+      "required": ["name", "hasRuntimeValue", "line", "col"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "hasRuntimeValue": { "type": "boolean" },
+        "line": { "type": "integer", "minimum": 0 },
+        "col": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "SymbolDecl": {
+      "type": "object",
+      "required": ["name", "kind", "line", "col"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "kind": { "type": "string" },
+        "line": { "type": "integer", "minimum": 0 },
+        "col": { "type": "integer", "minimum": 0 },
+        "type": { "type": "string" },
+        "typeDef": { "type": "string" }
+      }
+    },
+    "AttributeArg": {
+      "type": "object",
+      "required": ["value", "line", "col"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "value": { "$ref": "#/$defs/Expr" },
+        "line": { "type": "integer", "minimum": 0 },
+        "col": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "AttributeNode": {
+      "type": "object",
+      "required": ["name", "line", "col"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "args": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/AttributeArg" }
+        },
+        "line": { "type": "integer", "minimum": 0 },
+        "col": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "LocalName": {
+      "type": "object",
+      "required": ["name", "isLet"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "isLet": { "type": "boolean" },
+        "attrib": { "type": "string" }
+      }
+    },
+    "Param": {
+      "type": "object",
+      "required": ["name", "optional"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "optional": { "type": "boolean" },
+        "type": { "$ref": "#/$defs/TypeNode" },
+        "default": { "$ref": "#/$defs/Expr" }
+      }
+    },
+    "FunctionBody": {
+      "type": "object",
+      "required": ["kind", "params", "body", "line", "col"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "FunctionBody" },
+        "params": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Param" }
+        },
+        "returns": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/TypeNode" }
+        },
+        "body": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Stat" }
+        },
+        "line": { "type": "integer", "minimum": 0 },
+        "col": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "IfBranch": {
+      "type": "object",
+      "required": ["cond", "body"],
+      "additionalProperties": false,
+      "properties": {
+        "cond": { "$ref": "#/$defs/Expr" },
+        "body": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Stat" }
+        }
+      }
+    },
+    "Stat": {
+      "type": "object",
+      "required": ["kind", "line", "col"],
+      "properties": {
+        "kind": { "type": "string" },
+        "line": { "type": "integer", "minimum": 0 },
+        "col": { "type": "integer", "minimum": 0 },
+        "attributes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/AttributeNode" }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "LocalStat" } } },
+          "then": {
+            "required": ["names"],
+            "properties": {
+              "names": { "type": "array", "items": { "$ref": "#/$defs/LocalName" } },
+              "types": { "type": "array", "items": { "$ref": "#/$defs/TypeNode" } },
+              "values": { "type": "array", "items": { "$ref": "#/$defs/Expr" } }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "GlobalStat" } } },
+          "then": {
+            "required": ["names"],
+            "properties": {
+              "names": { "type": "array", "items": { "type": "string" } },
+              "types": { "type": "array", "items": { "$ref": "#/$defs/TypeNode" } },
+              "values": { "type": "array", "items": { "$ref": "#/$defs/Expr" } }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "AssignStat" } } },
+          "then": {
+            "required": ["targets", "values"],
+            "properties": {
+              "targets": { "type": "array", "items": { "$ref": "#/$defs/Expr" } },
+              "values": { "type": "array", "items": { "$ref": "#/$defs/Expr" } }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "CallStat" } } },
+          "then": {
+            "required": ["call"],
+            "properties": { "call": { "$ref": "#/$defs/Expr" } }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "ReturnStat" } } },
+          "then": {
+            "required": ["values"],
+            "properties": {
+              "values": { "type": "array", "items": { "$ref": "#/$defs/Expr" } }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "FunctionStat" } } },
+          "then": {
+            "required": ["name", "isMethod", "body"],
+            "properties": {
+              "name": { "type": "string" },
+              "isMethod": { "type": "boolean" },
+              "body": { "$ref": "#/$defs/FunctionBody" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "enum": ["LocalFunctionStat", "GlobalFunctionStat"] } } },
+          "then": {
+            "required": ["name", "body"],
+            "properties": {
+              "name": { "type": "string" },
+              "body": { "$ref": "#/$defs/FunctionBody" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "TypeDeclStat" } } },
+          "then": {
+            "required": ["name", "isGlobal"],
+            "properties": {
+              "name": { "type": "string" },
+              "isGlobal": { "type": "boolean" },
+              "type": { "$ref": "#/$defs/TypeNode" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "IfStat" } } },
+          "then": {
+            "required": ["branches"],
+            "properties": {
+              "branches": { "type": "array", "items": { "$ref": "#/$defs/IfBranch" } },
+              "else": { "type": "array", "items": { "$ref": "#/$defs/Stat" } }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "WhileStat" } } },
+          "then": {
+            "required": ["cond", "body"],
+            "properties": {
+              "cond": { "$ref": "#/$defs/Expr" },
+              "body": { "type": "array", "items": { "$ref": "#/$defs/Stat" } }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "ForNumStat" } } },
+          "then": {
+            "required": ["var", "start", "limit", "body"],
+            "properties": {
+              "var": { "type": "string" },
+              "start": { "$ref": "#/$defs/Expr" },
+              "limit": { "$ref": "#/$defs/Expr" },
+              "step": { "$ref": "#/$defs/Expr" },
+              "body": { "type": "array", "items": { "$ref": "#/$defs/Stat" } }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "ForInStat" } } },
+          "then": {
+            "required": ["vars", "iterators", "body"],
+            "properties": {
+              "vars": { "type": "array", "items": { "type": "string" } },
+              "iterators": { "type": "array", "items": { "$ref": "#/$defs/Expr" } },
+              "body": { "type": "array", "items": { "$ref": "#/$defs/Stat" } }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "DoStat" } } },
+          "then": {
+            "required": ["body"],
+            "properties": {
+              "body": { "type": "array", "items": { "$ref": "#/$defs/Stat" } }
+            }
+          }
+        }
+      ]
+    },
+    "Expr": {
+      "type": "object",
+      "required": ["kind", "line", "col"],
+      "properties": {
+        "kind": { "type": "string" },
+        "line": { "type": "integer", "minimum": 0 },
+        "col": { "type": "integer", "minimum": 0 },
+        "inferredType": { "type": "string" },
+        "argName": { "type": "string" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "BoolExpr" } } },
+          "then": {
+            "required": ["value"],
+            "properties": { "value": { "type": "boolean" } }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "NumberExpr" } } },
+          "then": {
+            "required": ["isFloat", "value"],
+            "properties": {
+              "isFloat": { "type": "boolean" },
+              "value": { "type": "number" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "StringExpr" } } },
+          "then": {
+            "required": ["value"],
+            "properties": { "value": { "type": "string" } }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "NameExpr" } } },
+          "then": {
+            "required": ["name"],
+            "properties": { "name": { "type": "string" } }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "BinaryExpr" } } },
+          "then": {
+            "required": ["op", "left", "right"],
+            "properties": {
+              "op": { "type": "string" },
+              "left": { "$ref": "#/$defs/Expr" },
+              "right": { "$ref": "#/$defs/Expr" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "UnaryExpr" } } },
+          "then": {
+            "required": ["op", "operand"],
+            "properties": {
+              "op": { "type": "string" },
+              "operand": { "$ref": "#/$defs/Expr" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "CallExpr" } } },
+          "then": {
+            "required": ["callee", "args"],
+            "properties": {
+              "callee": { "$ref": "#/$defs/Expr" },
+              "args": { "type": "array", "items": { "$ref": "#/$defs/Expr" } }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "MethodCallExpr" } } },
+          "then": {
+            "required": ["object", "method", "args"],
+            "properties": {
+              "object": { "$ref": "#/$defs/Expr" },
+              "method": { "type": "string" },
+              "args": { "type": "array", "items": { "$ref": "#/$defs/Expr" } }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "IndexExpr" } } },
+          "then": {
+            "required": ["object", "key", "isDot"],
+            "properties": {
+              "object": { "$ref": "#/$defs/Expr" },
+              "key": { "$ref": "#/$defs/Expr" },
+              "isDot": { "type": "boolean" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "FunctionExpr" } } },
+          "then": {
+            "required": ["body"],
+            "properties": { "body": { "$ref": "#/$defs/FunctionBody" } }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "CastExpr" } } },
+          "then": {
+            "required": ["expr", "target"],
+            "properties": {
+              "expr": { "$ref": "#/$defs/Expr" },
+              "target": {
+                "oneOf": [
+                  { "$ref": "#/$defs/TypeNode" },
+                  { "type": "null" }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "TypeNode": {
+      "type": "object",
+      "required": ["kind", "line", "col"],
+      "properties": {
+        "kind": { "type": "string" },
+        "line": { "type": "integer", "minimum": 0 },
+        "col": { "type": "integer", "minimum": 0 }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "NameType" } } },
+          "then": {
+            "required": ["name"],
+            "properties": {
+              "name": { "type": "string" },
+              "typeArgs": { "type": "array", "items": { "$ref": "#/$defs/TypeNode" } }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "IntLitType" } } },
+          "then": {
+            "required": ["value"],
+            "properties": { "value": { "type": "integer" } }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "StringLitType" } } },
+          "then": {
+            "required": ["value"],
+            "properties": { "value": { "type": "string" } }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "ArrayType" } } },
+          "then": {
+            "required": ["element"],
+            "properties": { "element": { "$ref": "#/$defs/TypeNode" } }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "MapType" } } },
+          "then": {
+            "required": ["key", "value"],
+            "properties": {
+              "key": { "$ref": "#/$defs/TypeNode" },
+              "value": { "$ref": "#/$defs/TypeNode" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "UnionType" } } },
+          "then": {
+            "required": ["members"],
+            "properties": {
+              "members": { "type": "array", "items": { "$ref": "#/$defs/TypeNode" } }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

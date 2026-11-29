@@ -20,6 +20,24 @@ else
   echo "skipped (g++ not installed)"
 fi
 
+echo "== Rust cameo-parser & differential conformance"
+if command -v cargo >/dev/null 2>&1; then
+  CAMEO_BIN="$ROOT/src/Cameo.Cli/bin/Release/net11.0/cameo" \
+    cargo test --manifest-path rust/cameo-parser/Cargo.toml
+else
+  echo "skipped (cargo not installed)"
+fi
+
+echo "== StrictDoc requirements"
+if command -v strictdoc >/dev/null 2>&1; then
+  SDOC_TMP="$(mktemp -d)"
+  trap 'rm -rf "$SDOC_TMP"' EXIT
+  strictdoc export --formats=html,reqif-sdoc --output-dir "$SDOC_TMP" . >/dev/null
+  echo "StrictDoc export & traceability validation passed"
+else
+  echo "skipped (strictdoc not installed)"
+fi
+
 echo "== vscode extension"
 if command -v node >/dev/null 2>&1; then
   CAMEO_BIN="$ROOT/src/Cameo.Cli/bin/Release/net11.0/cameo"
