@@ -148,4 +148,50 @@ public static class FsLib
             return c.Return(Value.Nil, err.ToValue(c.L));
         }
     }
+
+    internal static bool TryReadAllText(LuaState L, string path, out string text, out Value error)
+    {
+        if (!L.AuthorizeFile(path, write: false, out string cp))
+        {
+            text = "";
+            error = new IoError(IoErrorKind.PermissionDenied, "file access is not permitted by host file policy", path).ToValue(L);
+            return false;
+        }
+        try
+        {
+            text = LuaText.FromBytes(File.ReadAllBytes(cp));
+            error = Value.Nil;
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException or NotSupportedException)
+        {
+            IoError err = IoError.From(e, path, timedOut: false);
+            if (e is IOException and not (FileNotFoundException or DirectoryNotFoundException)) err = err with { Kind = IoErrorKind.Failed };
+            text = "";
+            error = err.ToValue(L);
+            return false;
+        }
+    }
+
+    internal static bool TryWriteAllBytes(LuaState L, string path, byte[] data, out Value error)
+    {
+        if (!L.AuthorizeFile(path, write: true, out string cp))
+        {
+            error = new IoError(IoErrorKind.PermissionDenied, "file access is not permitted by host file policy", path).ToValue(L);
+            return false;
+        }
+        try
+        {
+            File.WriteAllBytes(cp, data);
+            error = Value.Nil;
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException or NotSupportedException)
+        {
+            IoError err = IoError.From(e, path, timedOut: false);
+            if (e is IOException and not (FileNotFoundException or DirectoryNotFoundException)) err = err with { Kind = IoErrorKind.Failed };
+            error = err.ToValue(L);
+            return false;
+        }
+    }
 }

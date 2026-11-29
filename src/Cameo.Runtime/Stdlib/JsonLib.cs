@@ -37,7 +37,7 @@ public static class JsonLib
         public readonly Table ErrorMeta = new();
     }
 
-    public static void Open(LuaState L)
+    public static void Open(LuaState L, bool allowFileIo = false)
     {
         var shared = new Shared();
         L.JsonShared = shared;
@@ -59,47 +59,35 @@ public static class JsonLib
         L.Register(json, "decode", (ref CallContext c) =>
         {
             string text = c.CheckString(0);
-            try
-            {
-                var p = new Parser(text, shared);
-                Value v = p.ParseDocument();
-                return c.Return(v, Value.Nil);
-            }
-            catch (JsonException e)
-            {
-                return c.Return(Value.Nil, Error(shared, e));
-            }
-            catch (InsufficientExecutionStackException)
-            {
-                return c.Return(Value.Nil, Error(shared, new JsonException(JsonErrorKind.TooDeep, "JSON is nested too deeply")));
-            }
+            return DecodeCore(ref c, shared, text);
         });
         L.Register(json, "encode", (ref CallContext c) =>
         {
             c.CheckAny(0);
-            int indent = 0;
-            bool sort = false;
-            if (!c.IsNoneOrNil(1))
-            {
-                Table o = c.CheckTable(1);
-                if (o.GetStr("indent").TryToInteger(out long n)) indent = (int)Math.Clamp(n, 0, 16);
-                sort = o.GetStr("sortKeys").IsTruthy;
-            }
-            try
-            {
-                var w = new Writer(c.L, shared, indent, sort);
-                w.Write(c[0], 0);
-                return c.Return(w.ToString(), Value.Nil);
-            }
-            catch (JsonException e)
-            {
-                return c.Return(Value.Nil, Error(shared, e));
-            }
-            catch (InsufficientExecutionStackException)
-            {
-                return c.Return(Value.Nil, Error(shared, new JsonException(JsonErrorKind.TooDeep, "value is nested too deeply")));
-            }
+            if (!TryEncodeCore(ref c, shared, c[0], c[1], 1, out string encoded, out Value err))
+                return c.Return(Value.Nil, err);
+            return c.Return(encoded, Value.Nil);
         });
+        if (allowFileIo)
+        {
+            L.Register(json, "load", (ref CallContext c) =>
+            {
+                string path = c.CheckText(0);
+                if (!FsLib.TryReadAllText(c.L, path, out string text, out Value ioErr))
+                    return c.Return(Value.Nil, ioErr);
+                return DecodeCore(ref c, shared, text);
+            });
+            L.Register(json, "save", (ref CallContext c) =>
+            {
+                string path = c.CheckText(0);
+                c.CheckAny(1);
+                if (!TryEncodeCore(ref c, shared, c[1], c[2], 2, out string encoded, out Value jsonErr))
+                    return c.Return(Value.Nil, jsonErr);
+                if (!FsLib.TryWriteAllBytes(c.L, path, LuaText.ToBytes(encoded), out Value ioErr))
+                    return c.Return(Value.Nil, ioErr);
+                return c.Return(Value.True, Value.Nil);
+            });
+        }
         L.Register(json, "array", (ref CallContext c) =>
         {
             Table t = c.IsNoneOrNil(0) ? new Table() : c.CheckTable(0);
@@ -110,6 +98,56 @@ public static class JsonLib
 
         L.Globals.SetStr("json", json);
         L.LoadedModules.SetStr("json", json);
+    }
+
+    private static int DecodeCore(ref CallContext c, Shared shared, string text)
+    {
+        try
+        {
+            var p = new Parser(text, shared);
+            Value v = p.ParseDocument();
+            return c.Return(v, Value.Nil);
+        }
+        catch (JsonException e)
+        {
+            return c.Return(Value.Nil, Error(shared, e));
+        }
+        catch (InsufficientExecutionStackException)
+        {
+            return c.Return(Value.Nil, Error(shared, new JsonException(JsonErrorKind.TooDeep, "JSON is nested too deeply")));
+        }
+    }
+
+    private static bool TryEncodeCore(ref CallContext c, Shared shared, Value value, Value optionsVal, int optionsArgIndex, out string encoded, out Value err)
+    {
+        int indent = 0;
+        bool sort = false;
+        if (!optionsVal.IsNil)
+        {
+            Table o = c.CheckTable(optionsArgIndex);
+            if (o.GetStr("indent").TryToInteger(out long n)) indent = (int)Math.Clamp(n, 0, 16);
+            sort = o.GetStr("sortKeys").IsTruthy;
+        }
+        try
+        {
+            var w = new Writer(c.L, shared, indent, sort);
+            w.Write(value, 0);
+            encoded = w.ToString();
+            err = Value.Nil;
+            return true;
+        }
+        catch (JsonException e)
+        {
+            encoded = "";
+            err = Error(shared, e);
+            return false;
+        }
+        catch (InsufficientExecutionStackException)
+        {
+            encoded = "";
+            err = Error(shared, new JsonException(JsonErrorKind.TooDeep, "value is nested too deeply"));
+            return false;
+        }
     }
 
     /// <summary>Decodes JSON for other libraries; on failure <paramref name="message"/> says why.</summary>

@@ -319,10 +319,17 @@ global record JsonOptions
    sortKeys: boolean
 end
 
+global interface FileError
+   kind: string
+   message: string
+end
+
 global record json
    null: any
    decode: function(string): any, JsonError
    encode: function(any, ? JsonOptions): string, JsonError
+   load: function(string): any, FileError
+   save: function(string, any, ? JsonOptions): boolean, FileError
    array: function<T>(? {T}): {T}
    isArray: function(any): boolean
 end
@@ -422,7 +429,7 @@ end
 -- Encodings, hashes and secure random data.
 global record DecodeError
    enum Kind
-      "invalid_base64" "invalid_hex"
+      "invalid_base64" "invalid_hex" "invalid_mem"
    end
    kind: Kind
    message: string
@@ -433,9 +440,34 @@ global record base64
    decode: function(string): string, DecodeError
 end
 
+global record HexOptions
+   bytesPerLine: integer
+   uppercase: boolean
+   separator: string
+end
+
+global record MemOptions
+   enum Radix
+      "hex" "bin"
+   end
+   radix: Radix
+   start: integer
+   length: integer
+   fill: integer
+   width: integer
+   wordsPerLine: integer
+   uppercase: boolean
+end
+
 global record hex
    encode: function(string): string
    decode: function(string): string, DecodeError
+   load: function(string): string, FileError
+   save: function(string, string, ? HexOptions): boolean, IoError
+   parseMem: function(string, ? MemOptions): List<integer>, DecodeError
+   formatMem: function(List<integer> | {integer}, ? MemOptions): string
+   readmem: function(string, ? MemOptions): List<integer>, FileError
+   writemem: function(string, List<integer> | {integer}, ? MemOptions): boolean, IoError
 end
 
 global record crypto
@@ -611,12 +643,14 @@ end
 global record CsvOptions
    header: boolean
    separator: string
-   columns: {string}
+   columns: {string} | List<string>
 end
 
 global record csv
    decode: function(string, ? CsvOptions): {{string:string}}, CsvError
-   encode: function({{any:any}}, ? CsvOptions): string
+   encode: function({{any:any}} | List<any>, ? CsvOptions): string
+   load: function(string, ? CsvOptions): {{string:string}}, FileError
+   save: function(string, {{any:any}} | List<any>, ? CsvOptions): boolean, IoError
 end
 
 -- Running code with fewer rights than this program has.

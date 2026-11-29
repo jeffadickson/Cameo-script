@@ -144,6 +144,7 @@ Note: Inside a `{ ... }` match arm block, a trailing `if ... { ... } else { ... 
    - `Query<T>.toList()` returns `List<T>` directly (`Query<T>.toDict(...)` returns `Dict<K, V>`, and `Query<T>.toTable()` returns a raw Lua array table when interoperating with `table.*`).
    - `Dict<K, V>` and `Set<T>` remain intentionally lean: transformation is expressed via `#{ k: v for ... }` and `#[ x for ... ]` comprehensions rather than duplicating `List` combinators.
 7. **Physical Units & Safe Numerics:** Built-in `units` (`SharpUnits`) enforces ISO 80000 compile-time dimension and affine point safety (`QuantityPoint + QuantityPoint` rejected at compile time). `safenum` (`SharpSafeNumerics`) provides policy-checked integers, `Fixed64`, and `Decimal64`/`Decimal128`.
+8. **Structured File I/O & Verilog Memory Images:** See `docs/requirements/file-io.md` (`REQ-IO-001`–`REQ-IO-007`). Raw binary files use `fs.read` / `fs.write`; format modules provide railway one-call `json.load`/`json.save`, `csv.load`/`csv.save`, `hex.load`/`hex.save`, and Verilog `$readmemh`/`$readmemb` `hex.readmem`/`hex.writemem` (with pure string codecs `hex.parseMem`/`hex.formatMem` available in all profiles).
 
 ---
 
@@ -163,7 +164,7 @@ To keep Cameo 1.0 small, predictable, and embeddable without becoming a kitchen-
 ## 7. Hermeticity Contract (`--hermetic` / `CameoEngine.CreateHermetic`)
 
 When running in `Hermetic` mode:
-- **Removed modules/functions:** `os`, `time`, `io`, `fs`, `aio`, `db`, `cli`, `debug`, `dofile`, `Future`, `jit`, `hdf5`, `fst`, `load`, `loadstring`, `setmetatable`, `collectgarbage`, `math.random`, `math.randomseed`, `crypto.random*`, `crypto.uuid`.
+- **Removed modules/functions:** `os`, `time`, `io`, `fs`, `aio`, `db`, `cli`, `debug`, `dofile`, `Future`, `jit`, `hdf5`, `fst`, `load`, `loadstring`, `setmetatable`, `collectgarbage`, `math.random`, `math.randomseed`, `crypto.random*`, `crypto.uuid`, `json.load`/`save`, `csv.load`/`save`, `hex.load`/`save`, `hex.readmem`/`writemem`.
 - **Immutable environment:** All stdlib module tables are deep-frozen before execution; all stdlib/host keys in `_G` are immutable (`Globals.FrozenKeys`); all imported module exports are auto-frozen.
 - **Deterministic containers & formatting:** `Dict<K, V>`, `Set<T>`, and `Table` preserve insertion order. `List`, `Dict`, and `Set` guard against mutation during iteration via monotonic version counters. `tostring()` never emits CLR object hashes (`<table>`, `<function name>`, `Point { x = 1, y = 2 }`).
 - **Deterministic parallelism & PRNG:** `parallel.map` / `list.parallelMap` isolate workers with value transfer (including `record`, `union`, `Result`, `List`, `Dict`, `Set`, `FloatArray`, `Quantity`, and `Decimal64`) and combine chunks in deterministic order. `math.rng(seed, seed2?)` provides an explicit-seed, zero-global-state PRNG.

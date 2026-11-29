@@ -50,14 +50,15 @@ public static class StdlibRegistry
         Utf8Lib.Open(L);
         Utf16Lib.Open(L);
         if (openDebug) DebugLib.Open(L);
+        bool allowFileIo = !sandboxed && libraries >= CameoLibraries.All;
         if (sandboxed || libraries >= CameoLibraries.Extended)
         {
             StringExtLib.Open(L);
             TableExtLib.Open(L);
-            JsonLib.Open(L);
+            JsonLib.Open(L, allowFileIo);
             if (!hermetic) TimeLib.Open(L);
             RegexLib.Open(L);
-            CodecLib.Open(L, hermetic);
+            CodecLib.Open(L, hermetic, allowFileIo);
             FloatArrayLib.Open(L);
             QueryLib.Open(L);
             CollectionsLib.Open(L);

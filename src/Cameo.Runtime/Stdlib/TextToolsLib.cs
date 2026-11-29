@@ -12,7 +12,8 @@ public static class TextToolsLib
 {
     public static void Open(LuaState L)
     {
-        OpenCsv(L);
+        bool hasFs = L.Globals.GetStr("fs").O is Table;
+        OpenCsv(L, hasFs);
         Table table = L.Globals.GetStr("table").AsTable;
         L.Register(table, "render", Render);
         Table str = L.Globals.GetStr("string").AsTable;
@@ -24,7 +25,7 @@ public static class TextToolsLib
 
     // ------------------------------------------------------------------ csv
 
-    private static void OpenCsv(LuaState L)
+    private static void OpenCsv(LuaState L, bool allowFileIo)
     {
         var csv = new Table();
         Table errorMeta = L.MetaFor("CsvError");
@@ -40,139 +41,212 @@ public static class TextToolsLib
         L.Register(csv, "decode", (ref CallContext c) =>
         {
             string text = c.CheckString(0);
-            bool header = true;
-            char sep = ',';
-            if (!c.IsNoneOrNil(1))
-            {
-                Table o = c.CheckTable(1);
-                if (o.GetStr("header").IsBoolean) header = o.GetStr("header").AsBool;
-                sep = Separator(ref c, o);
-            }
-            var records = new List<List<string>>();
-            var record = new List<string>();
-            var field = new StringBuilder();
-            int line = 1, i = 0;
-            bool any = false; // something has been read for the current record
-            if (text.StartsWith("ï»¿", StringComparison.Ordinal)) i = 3; // UTF-8 byte order mark
-            while (i < text.Length)
-            {
-                char ch = text[i];
-                if (ch == '"' && field.Length == 0)
-                {
-                    int startLine = line;
-                    i++;
-                    while (true)
-                    {
-                        if (i >= text.Length)
-                            return c.Return(Value.Nil, Error(errorMeta, "syntax", $"unterminated quoted field starting on line {startLine}", startLine));
-                        if (text[i] == '"')
-                        {
-                            if (i + 1 < text.Length && text[i + 1] == '"') { field.Append('"'); i += 2; continue; }
-                            i++;
-                            break;
-                        }
-                        if (text[i] == '\n') line++;
-                        field.Append(text[i++]);
-                    }
-                    if (i < text.Length && text[i] != sep && text[i] != '\n' && text[i] != '\r')
-                        return c.Return(Value.Nil, Error(errorMeta, "syntax", $"text after a closing quote on line {line}", line));
-                    any = true;
-                    continue;
-                }
-                if (ch == sep) { record.Add(field.ToString()); field.Clear(); any = true; i++; continue; }
-                if (ch == '\n' || ch == '\r')
-                {
-                    if (ch == '\r' && i + 1 < text.Length && text[i + 1] == '\n') i++;
-                    i++;
-                    if (any || field.Length > 0) { record.Add(field.ToString()); records.Add(record); } // a blank line is not a record
-                    record = new List<string>();
-                    field.Clear();
-                    any = false;
-                    line++;
-                    continue;
-                }
-                field.Append(ch);
-                any = true;
-                i++;
-            }
-            if (any || field.Length > 0) { record.Add(field.ToString()); records.Add(record); }
-
-            var rows = new Table();
-            int first = 0;
-            List<string>? names = null;
-            if (header && records.Count > 0) { names = records[0]; first = 1; }
-            for (int r = first; r < records.Count; r++)
-            {
-                List<string> rec = records[r];
-                var row = new Table();
-                if (names == null) foreach (string f in rec) row.Append(Value.FromString(f));
-                else
-                {
-                    if (rec.Count > names.Count)
-                        return c.Return(Value.Nil, Error(errorMeta, "syntax", $"record {r + 1} has {rec.Count} fields but the header has {names.Count}", r + 1));
-                    for (int k = 0; k < rec.Count; k++) row.SetStr(names[k], Value.FromString(rec[k]));
-                }
-                rows.Append(Value.FromTable(row));
-            }
-            return c.Return(Value.FromTable(rows), Value.Nil);
+            return DecodeCsv(ref c, text, 1, errorMeta);
         });
 
         // encode(rows [, {columns = {...}, header = true, separator = ","}]) -> text
         // Rows are records (then `columns` gives the order; default: the keys of the first row,
         // sorted) or lists. Fields are quoted only when they need it.
-        L.Register(csv, "encode", (ref CallContext c) =>
+        L.Register(csv, "encode", (ref CallContext c) => c.Return(EncodeCsv(ref c, 0, 1)));
+
+        if (allowFileIo)
         {
-            Table rows = c.CheckTable(0);
-            bool header = true;
-            char sep = ',';
-            List<Value>? columns = null;
-            if (!c.IsNoneOrNil(1))
+            L.Register(csv, "load", (ref CallContext c) =>
             {
-                Table o = c.CheckTable(1);
-                if (o.GetStr("header").IsBoolean) header = o.GetStr("header").AsBool;
-                sep = Separator(ref c, o);
-                if (o.GetStr("columns").O is Table cols) columns = Enumerable.Range(1, cols.Length).Select(i => cols.GetInt(i)).ToList();
-            }
-            var sb = new StringBuilder();
-            LuaState state = c.L;
-            void Field(in Value v, bool firstField)
+                string path = c.CheckText(0);
+                if (!FsLib.TryReadAllText(c.L, path, out string text, out Value ioErr))
+                    return c.Return(Value.Nil, ioErr);
+                return DecodeCsv(ref c, text, 1, errorMeta);
+            });
+            L.Register(csv, "save", (ref CallContext c) =>
             {
-                if (!firstField) sb.Append(sep);
-                string s = v.IsNil ? "" : v.IsString ? v.AsString : state.ToStringMeta(v);
-                bool quote = s.Length > 0 && (s.AsSpan().IndexOfAny(sep, '"', '\n') >= 0 || s.Contains('\r') || s[0] == ' ' || s[^1] == ' ');
-                if (!quote) { sb.Append(s); return; }
-                sb.Append('"').Append(s.Replace("\"", "\"\"")).Append('"');
-            }
-            int n = rows.Length;
-            bool records = n > 0 && rows.GetInt(1).O is Table firstRow && firstRow.Length == 0 && firstRow.Pairs().Any();
-            if (records || columns != null)
-            {
-                columns ??= Columns(rows);
-                if (header)
-                {
-                    for (int k = 0; k < columns.Count; k++) Field(columns[k], k == 0);
-                    sb.Append('\n');
-                }
-            }
-            for (int r = 1; r <= n; r++)
-            {
-                if (rows.GetInt(r).O is not Table row) throw c.ArgError(0, $"row {r} is not a table");
-                if (columns != null) for (int k = 0; k < columns.Count; k++) Field(row.Get(columns[k]), k == 0);
-                else for (int k = 1, m = row.Length; k <= m; k++) Field(row.GetInt(k), k == 1);
-                sb.Append('\n');
-                c.L.CheckStringLength(sb.Length);
-            }
-            return c.Return(sb.ToString());
-        });
+                string path = c.CheckText(0);
+                string encoded = EncodeCsv(ref c, 1, 2);
+                if (!FsLib.TryWriteAllBytes(c.L, path, LuaText.ToBytes(encoded), out Value ioErr))
+                    return c.Return(Value.Nil, ioErr);
+                return c.Return(Value.True, Value.Nil);
+            });
+        }
         L.Globals.SetStr("csv", csv);
         L.LoadedModules.SetStr("csv", csv);
     }
 
-    private static char Separator(ref CallContext c, Table options)
+    private static int DecodeCsv(ref CallContext c, string text, int optionsArgIndex, Table errorMeta)
+    {
+        bool header = true;
+        char sep = ',';
+        if (!c.IsNoneOrNil(optionsArgIndex))
+        {
+            Table o = c.CheckTable(optionsArgIndex);
+            if (o.GetStr("header").IsBoolean) header = o.GetStr("header").AsBool;
+            sep = Separator(ref c, o, optionsArgIndex);
+        }
+        var records = new List<List<string>>();
+        var record = new List<string>();
+        var field = new StringBuilder();
+        int line = 1, i = 0;
+        bool any = false; // something has been read for the current record
+        if (text.StartsWith("ï»¿", StringComparison.Ordinal)) i = 3; // UTF-8 byte order mark
+        while (i < text.Length)
+        {
+            char ch = text[i];
+            if (ch == '"' && field.Length == 0)
+            {
+                int startLine = line;
+                i++;
+                while (true)
+                {
+                    if (i >= text.Length)
+                        return c.Return(Value.Nil, Error(errorMeta, "syntax", $"unterminated quoted field starting on line {startLine}", startLine));
+                    if (text[i] == '"')
+                    {
+                        if (i + 1 < text.Length && text[i + 1] == '"') { field.Append('"'); i += 2; continue; }
+                        i++;
+                        break;
+                    }
+                    if (text[i] == '\n') line++;
+                    field.Append(text[i++]);
+                }
+                if (i < text.Length && text[i] != sep && text[i] != '\n' && text[i] != '\r')
+                    return c.Return(Value.Nil, Error(errorMeta, "syntax", $"text after a closing quote on line {line}", line));
+                any = true;
+                continue;
+            }
+            if (ch == sep) { record.Add(field.ToString()); field.Clear(); any = true; i++; continue; }
+            if (ch == '\n' || ch == '\r')
+            {
+                if (ch == '\r' && i + 1 < text.Length && text[i + 1] == '\n') i++;
+                i++;
+                if (any || field.Length > 0) { record.Add(field.ToString()); records.Add(record); } // a blank line is not a record
+                record = new List<string>();
+                field.Clear();
+                any = false;
+                line++;
+                continue;
+            }
+            field.Append(ch);
+            any = true;
+            i++;
+        }
+        if (any || field.Length > 0) { record.Add(field.ToString()); records.Add(record); }
+
+        var rows = new Table();
+        int first = 0;
+        List<string>? names = null;
+        if (header && records.Count > 0) { names = records[0]; first = 1; }
+        for (int r = first; r < records.Count; r++)
+        {
+            List<string> rec = records[r];
+            var row = new Table();
+            if (names == null) foreach (string f in rec) row.Append(Value.FromString(f));
+            else
+            {
+                if (rec.Count > names.Count)
+                    return c.Return(Value.Nil, Error(errorMeta, "syntax", $"record {r + 1} has {rec.Count} fields but the header has {names.Count}", r + 1));
+                for (int k = 0; k < rec.Count; k++) row.SetStr(names[k], Value.FromString(rec[k]));
+            }
+            rows.Append(Value.FromTable(row));
+        }
+        return c.Return(Value.FromTable(rows), Value.Nil);
+    }
+
+    private static string EncodeCsv(ref CallContext c, int rowsArgIndex, int optionsArgIndex)
+    {
+        Value rowsVal = c[rowsArgIndex];
+        List<Value> rowList;
+        if (rowsVal.O is Table rowsTable)
+        {
+            int count = rowsTable.Length;
+            rowList = new List<Value>(count);
+            for (int r = 1; r <= count; r++) rowList.Add(rowsTable.GetInt(r));
+        }
+        else if (rowsVal.O is LuaList rowsLuaList)
+        {
+            rowList = rowsLuaList.Items;
+        }
+        else
+        {
+            throw c.ArgError(rowsArgIndex, "table or List expected");
+        }
+
+        bool header = true;
+        char sep = ',';
+        List<Value>? columns = null;
+        if (!c.IsNoneOrNil(optionsArgIndex))
+        {
+            Table o = c.CheckTable(optionsArgIndex);
+            if (o.GetStr("header").IsBoolean) header = o.GetStr("header").AsBool;
+            sep = Separator(ref c, o, optionsArgIndex);
+            Value colsVal = o.GetStr("columns");
+            if (colsVal.O is Table cols)
+                columns = Enumerable.Range(1, cols.Length).Select(i => cols.GetInt(i)).ToList();
+            else if (colsVal.O is LuaList colsList)
+                columns = new List<Value>(colsList.Items);
+        }
+        var sb = new StringBuilder();
+        LuaState state = c.L;
+        void Field(in Value v, bool firstField)
+        {
+            if (!firstField) sb.Append(sep);
+            string s = v.IsNil ? "" : v.IsString ? v.AsString : state.ToStringMeta(v);
+            bool quote = s.Length > 0 && (s.AsSpan().IndexOfAny(sep, '"', '\n') >= 0 || s.Contains('\r') || s[0] == ' ' || s[^1] == ' ');
+            if (!quote) { sb.Append(s); return; }
+            sb.Append('"').Append(s.Replace("\"", "\"\"")).Append('"');
+        }
+        int n = rowList.Count;
+        bool records = n > 0 && ((rowList[0].O is Table firstRow && firstRow.Length == 0 && firstRow.Pairs().Any()) || rowList[0].O is LuaDict);
+        if (records || columns != null)
+        {
+            columns ??= ColumnsFromRow(rowList.Count > 0 ? rowList[0] : Value.Nil);
+            if (header)
+            {
+                for (int k = 0; k < columns.Count; k++) Field(columns[k], k == 0);
+                sb.Append('\n');
+            }
+        }
+        for (int r = 0; r < n; r++)
+        {
+            Value rowVal = rowList[r];
+            if (rowVal.O is Table row)
+            {
+                if (columns != null) for (int k = 0; k < columns.Count; k++) Field(row.Get(columns[k]), k == 0);
+                else for (int k = 1, m = row.Length; k <= m; k++) Field(row.GetInt(k), k == 1);
+            }
+            else if (rowVal.O is LuaDict dict)
+            {
+                if (columns != null)
+                    for (int k = 0; k < columns.Count; k++)
+                        Field(dict.Entries.TryGetValue(columns[k], out Value dv) ? dv : Value.Nil, k == 0);
+                else
+                {
+                    int k = 0;
+                    foreach (var kv in dict.Entries) Field(kv.Value, k++ == 0);
+                }
+            }
+            else if (rowVal.O is LuaList rowItems)
+            {
+                if (columns != null)
+                    for (int k = 0; k < columns.Count; k++)
+                        Field(k < rowItems.Items.Count ? rowItems.Items[k] : Value.Nil, k == 0);
+                else
+                    for (int k = 0; k < rowItems.Items.Count; k++)
+                        Field(rowItems.Items[k], k == 0);
+            }
+            else
+            {
+                throw c.ArgError(rowsArgIndex, $"row {r + 1} is not a table, Dict, or List");
+            }
+            sb.Append('\n');
+            c.L.CheckStringLength(sb.Length);
+        }
+        return sb.ToString();
+    }
+
+    private static char Separator(ref CallContext c, Table options, int optionsArgIndex = 1)
     {
         Value s = options.GetStr("separator");
         if (s.IsNil) return ',';
-        if (!s.IsString || s.AsString.Length != 1 || s.AsString[0] is '"' or '\n' or '\r') throw c.ArgError(1, "field 'separator' must be one character");
+        if (!s.IsString || s.AsString.Length != 1 || s.AsString[0] is '"' or '\n' or '\r') throw c.ArgError(optionsArgIndex, "field 'separator' must be one character");
         return s.AsString[0];
     }
 
@@ -187,15 +261,25 @@ public static class TextToolsLib
     }
 
     // The string keys of the first row, sorted: a stable, predictable column order.
-    private static List<Value> Columns(Table rows)
+    private static List<Value> ColumnsFromRow(Value firstRow)
     {
         var names = new List<string>();
-        if (rows.GetInt(1).O is Table first)
+        if (firstRow.O is Table first)
+        {
             foreach (KeyValuePair<Value, Value> kv in first.Pairs())
                 if (kv.Key.IsString) names.Add(kv.Key.AsString);
-        names.Sort(StringComparer.Ordinal);
+            names.Sort(StringComparer.Ordinal);
+        }
+        else if (firstRow.O is LuaDict dict)
+        {
+            foreach (Value k in dict.Entries.Keys)
+                if (k.IsString) names.Add(k.AsString);
+            names.Sort(StringComparer.Ordinal);
+        }
         return names.Select(Value.FromString).ToList();
     }
+
+    private static List<Value> Columns(Table rows) => ColumnsFromRow(rows.GetInt(1));
 
     // ------------------------------------------------------------------ table.render
 
