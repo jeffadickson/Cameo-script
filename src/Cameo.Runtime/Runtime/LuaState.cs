@@ -997,6 +997,7 @@ public sealed partial class LuaState
                 case OpCode.BXor: r = Value.FromInt(x ^ y); return true;
                 case OpCode.Shl: r = Value.FromInt(ShiftLeft(x, y)); return true;
                 case OpCode.Shr: r = Value.FromInt(ShiftLeft(x, unchecked(-y))); return true;
+                case OpCode.AShr: r = Value.FromInt(ShiftRightArith(x, y)); return true;
             }
         }
         else if (a.IsNumber && b.IsNumber)
@@ -1056,6 +1057,14 @@ public sealed partial class LuaState
     {
         if (n <= -64 || n >= 64) return 0;
         return n >= 0 ? (long)((ulong)x << (int)n) : (long)((ulong)x >> (int)(-n));
+    }
+
+    /// <summary>Signed two's-complement 64-bit arithmetic right shift (CAMEO-HL-001).</summary>
+    public static long ShiftRightArith(long x, long n)
+    {
+        if (n >= 64) return x < 0 ? -1L : 0L;
+        if (n <= -64) return 0L;
+        return n >= 0 ? (x >> (int)n) : (long)((ulong)x << (int)(-n));
     }
 
     public Value Unm(in Value a)

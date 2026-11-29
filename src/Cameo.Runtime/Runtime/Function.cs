@@ -26,7 +26,7 @@ public enum OpCode : byte
     NewTable,   // R[A] = {}                   (B = array size hint, C = hash size hint)
     Self,       // R[A+1] = R[B]; R[A] = R[B][K[C]]
     Add, Sub, Mul, Div, Mod, Pow, IDiv,   // R[A] = RK[B] op RK[C]
-    BAnd, BOr, BXor, Shl, Shr,
+    BAnd, BOr, BXor, Shl, Shr, AShr,
     Unm, Not, Len, BNot,                  // R[A] = op R[B]
     Concat,     // R[A] = R[B] .. ... .. R[C]
     Jmp,        // pc += B

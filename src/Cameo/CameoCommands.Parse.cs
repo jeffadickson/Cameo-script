@@ -11,6 +11,7 @@ public static partial class CameoCommands
         new("cameo.run", "run [options] <file.cameo> [args...]", nameof(CameoRunCommand), CameoUndoPolicy.ScriptOwned),
         new("cameo.eval", "[-n|-p] [-a] [-F sep] [-i[.bak]] [--begin code] [--end code] -e <code> [args|files...]", nameof(CameoEvalCommand), CameoUndoPolicy.ScriptOwned),
         new("cameo.dump", "dump [--no-check] <file.cameo>", nameof(CameoDumpCommand), CameoUndoPolicy.NotApplicable),
+        new("cameo.ast", "ast [--no-check] <file.cameo>", nameof(CameoAstCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.repl", "repl [--sandboxed|--hermetic]", nameof(CameoReplCommand), CameoUndoPolicy.ScriptOwned),
         new("cameo.fmt", "fmt [--check] [--migrate] <file.cameo>...", nameof(CameoFmtCommand), CameoUndoPolicy.ScriptOwned),
         new("cameo.embed", "embed [--out-bin <file.cemb>] [--out-header <file.hpp>] [--out-hex <file.hex>] [--symbol <name>] [--namespace <ns>] [--host-fn <name>]... [--floats|--no-floats] [--no-records] [--no-math] [--read-only] [--boot-only-closures] [--no-check] [--json] <file.cameo>", nameof(CameoEmbedCommand), CameoUndoPolicy.ScriptOwned),
@@ -31,6 +32,7 @@ public static partial class CameoCommands
         if(args[0]=="lsp") return args.Count==1 ? new(new CameoLspCommand(),null) : Invalid("lsp takes no arguments");
         if(args[0]=="test") return ParseTest(args);
         if(args[0]=="dump") return ParseDump(args);
+        if(args[0]=="ast") return ParseAst(args);
         if(args[0]=="repl") return ParseRepl(args);
         if(args[0]=="fmt") return ParseFmt(args);
         if(args[0]=="embed") return ParseEmbed(args);
@@ -97,6 +99,21 @@ public static partial class CameoCommands
             else file = item;
         }
         return string.IsNullOrWhiteSpace(file) ? Invalid("dump requires a source file") : new(new CameoDumpCommand(file, typeCheck), null);
+    }
+
+    private static CameoCommandParse ParseAst(IReadOnlyList<string> args)
+    {
+        bool typeCheck = true;
+        string? file = null;
+        foreach (string item in args.Skip(1))
+        {
+            if (item == "--no-check") typeCheck = false;
+            else if (item == "--json") { } // ast output is always canonical JSON
+            else if (item.StartsWith('-')) return Invalid($"Unknown ast option: {item}");
+            else if (file != null) return Invalid("ast takes exactly one file");
+            else file = item;
+        }
+        return string.IsNullOrWhiteSpace(file) ? Invalid("ast requires a source file") : new(new CameoAstCommand(file, typeCheck), null);
     }
 
     private static CameoCommandParse ParseRepl(IReadOnlyList<string> args)

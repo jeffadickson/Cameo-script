@@ -162,6 +162,7 @@ public static class BytecodeValidator
                 case OpCode.BXor:
                 case OpCode.Shl:
                 case OpCode.Shr:
+                case OpCode.AShr:
                     if (!ValidReg(i.A) || !ValidRK(i.B) || !ValidRK(i.C))
                         return $"pc {pc} ({i.Op}): operand out of bounds";
                     break;

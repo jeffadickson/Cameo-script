@@ -93,12 +93,13 @@
     "types": {
       "patterns": [
         { "name": "support.type.primitive.cameo", "match": "\\b(?:any|boolean|integer|number|string|thread|userdata|metatable)\\b" },
-        { "name": "support.type.builtin.cameo", "match": "\\b(?:List|Dict|Set|Result|Future|Query|FloatArray|Rng|FstWriter|Regex|Stream|Sink|Process|Watcher|HttpSession|Connection|SharpUnits|SymbolicUnit|Quantity|QuantityPoint|QuantitySeries|Fixed64|Decimal64|Decimal128)\\b" },
+        { "name": "support.type.builtin.cameo", "match": "\\b(?:Bv|SInt|BitVec|List|Dict|Set|Result|Future|Query|FloatArray|Rng|FstWriter|Regex|Stream|Sink|Process|Watcher|HttpSession|Connection|SharpUnits|SymbolicUnit|Quantity|QuantityPoint|QuantitySeries|Fixed64|Decimal64|Decimal128)\\b" },
         { "name": "entity.name.type.cameo", "match": "\\b[A-Z][A-Za-z0-9_]*\\b" }
       ]
     },
     "functions": {
       "patterns": [
+        { "name": "entity.other.attribute-name.cameo", "match": "@[A-Za-z_][A-Za-z0-9_]*" },
         {
           "match": "\\b(fn)\\s+([A-Za-z_][\\w.:]*)",
           "captures": {
@@ -107,13 +108,13 @@
           }
         },
         { "name": "support.function.cameo", "match": "\\b(?:print|assert|error|pcall|xpcall|ipairs|pairs|next|select|tostring|tonumber|type|ok|err|unwrap|freeze|isFrozen|instanceof|setmetatable|getmetatable|rawget|rawset|rawequal|rawlen)\\b(?=\\s*[({\"'])" },
-        { "name": "support.variable.module.cameo", "match": "\\b(?:units|safenum|parallel|hdf5|fst|json|csv|fs|path|re|math|table|crypto|db|net|os|time|sandbox|jit|axi|dbg|rtos)\\b(?=\\s*\\.)" },
+        { "name": "support.variable.module.cameo", "match": "\\b(?:bit|units|safenum|parallel|hdf5|fst|json|csv|fs|path|re|math|table|crypto|db|net|os|time|sandbox|jit|axi|dbg|rtos)\\b(?=\\s*\\.)" },
         { "name": "entity.name.function.call.cameo", "match": "\\b[a-z_]\\w*(?=\\s*[({\"'])" }
       ]
     },
     "operators": {
       "name": "keyword.operator.cameo",
-      "match": "=>|->|\\|>|\\?\\?|\\?\\.|=~|!~|!in\\b|!=|&&|\\|\\||#\\{|#\\[|\\.\\.=|~/=|\\*\\*=|<<=|>>=|[-+*/%^&|]=|\\.\\.\\.|\\.\\.|==|<=|>=|<<|>>|~/|\\*\\*|[-+*/%^#&|~!<>=?]"
+      "match": "=>|->|\\|>|\\?\\?|\\?\\.|=~|!~|!in\\b|!=|&&|\\|\\||#\\{|#\\[|>>>=|\\.\\.=|~/=|\\*\\*=|<<=|>>=|[-+*/%^&|]=|>>>|\\.\\.\\.|\\.\\.|==|<=|>=|<<|>>|~/|\\*\\*|[-+*/%^#&|~!<>=?]"
     }
   }
 }

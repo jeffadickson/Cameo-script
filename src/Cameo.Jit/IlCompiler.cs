@@ -280,7 +280,7 @@ public static class IlCompiler
                     break;
                 case OpCode.Mod: RK(i.B); RK(i.C); L(); Call(nameof(JitOps.Mod)); Store(i.A); break;
                 case OpCode.IDiv: RK(i.B); RK(i.C); L(); Call(nameof(JitOps.IDiv)); Store(i.A); break;
-                case OpCode.Pow or OpCode.BAnd or OpCode.BOr or OpCode.BXor or OpCode.Shl or OpCode.Shr:
+                case OpCode.Pow or OpCode.BAnd or OpCode.BOr or OpCode.BXor or OpCode.Shl or OpCode.Shr or OpCode.AShr:
                     RK(i.B); RK(i.C); L(); Int((int)i.Op); Call(nameof(JitOps.Arith)); Store(i.A); break;
                 case OpCode.Unm:
                     if (numeric[i.B] is { } unaryKind)

@@ -43,7 +43,8 @@ public static class Meta
     public static readonly MetaKey Bxor = new("__bxor");
     public static readonly MetaKey Shl = new("__shl");
     public static readonly MetaKey Shr = new("__shr");
+    public static readonly MetaKey Ashr = new("__ashr");
 
     /// <summary>Events for the binary arithmetic/bitwise opcodes, indexed by <c>op - OpCode.Add</c>.</summary>
-    public static readonly MetaKey[] Arith = { Add, Sub, Mul, Div, Mod, Pow, Idiv, Band, Bor, Bxor, Shl, Shr };
+    public static readonly MetaKey[] Arith = { Add, Sub, Mul, Div, Mod, Pow, Idiv, Band, Bor, Bxor, Shl, Shr, Ashr };
 }

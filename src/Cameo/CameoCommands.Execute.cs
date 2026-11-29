@@ -57,6 +57,8 @@ public static partial class CameoCommands
                     return ExecuteTests(test);
                 case CameoDumpCommand dump:
                     return ExecuteDump(dump);
+                case CameoAstCommand ast:
+                    return ExecuteAst(ast);
                 case CameoReplCommand repl:
                     return ExecuteRepl(repl, output, error, outputBytes, errorBytes, input);
                 case CameoFmtCommand fmt:
@@ -183,6 +185,38 @@ public static partial class CameoCommands
         {
             return new(1, ex.Diagnostics.Select(ConvertDiagnostic).ToArray());
         }
+    }
+
+    private static CameoCommandResult ExecuteAst(CameoAstCommand astCmd)
+    {
+        if (!File.Exists(astCmd.File)) return Fail("CAMEOCLI003", "Source file not found", astCmd.File);
+        string rawSource = File.ReadAllText(astCmd.File);
+        var diags = new List<CameoDiagnostic>();
+        Cameo.Runtime.Syntax.Chunk? chunk = null;
+        IReadOnlyList<Cameo.Runtime.Types.SymbolDecl>? symbols = null;
+        try
+        {
+            chunk = CameoLanguage.Instance.Parse(rawSource, astCmd.File);
+            if (astCmd.TypeCheck)
+            {
+                var checker = new Cameo.Runtime.Types.TypeChecker { CollectSymbols = true };
+                var res = checker.Check(chunk);
+                diags.AddRange(res.Errors.Select(ConvertDiagnostic));
+                diags.AddRange(res.Warnings.Select(ConvertDiagnostic));
+                symbols = res.Symbols;
+            }
+        }
+        catch (Cameo.Runtime.Syntax.CameoSyntaxException ex)
+        {
+            diags.Add(new("CAMEOSYNTAX", ex.Message, astCmd.File));
+        }
+        catch (CameoCompileException ex)
+        {
+            diags.AddRange(ex.Diagnostics.Select(ConvertDiagnostic));
+        }
+        string json = CameoAstSerializer.SerializeToJson(astCmd.File, chunk, diags, symbols);
+        int exit = diags.Any(d => !d.Warning) ? 1 : 0;
+        return new(exit, [], json);
     }
 
     private static void FormatProto(Proto p, string[]? source, System.Text.StringBuilder sb, int depth)

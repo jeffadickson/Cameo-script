@@ -178,11 +178,18 @@ public sealed partial class Parser
             var block = At(new Block(), Cur);
             while (!BlockEnd())
             {
+                List<AttributeNode>? pendingAttrs = null;
+                if (_allowExpressionFunctions && IsOp("@"))
+                {
+                    pendingAttrs = ParseCameoAttributes();
+                }
+                int startCount = block.Stats.Count;
                 var hoist = new List<Stat>();
                 _hoistedStats = hoist;
                 _allowTryHoist = true;
                 if (IsKw("return"))
                 {
+                    if (pendingAttrs != null) throw Error("attributes ('@...') may only precede declarations");
                     Stat ret = ParseReturn();
                     if (hoist.Count > 0) block.Stats.AddRange(hoist);
                     block.Stats.Add(ret);
@@ -195,6 +202,7 @@ public sealed partial class Parser
                     {
                         var seq = ParseCameoExportSequence();
                         if (hoist.Count > 0) block.Stats.AddRange(hoist);
+                        if (pendingAttrs != null && seq.Count > 0) seq[0].Attributes = pendingAttrs;
                         block.Stats.AddRange(seq);
                     }
                     finally { _levels--; }
@@ -207,6 +215,7 @@ public sealed partial class Parser
                     {
                         var seq = ParseCameoLetSequence();
                         if (hoist.Count > 0) block.Stats.AddRange(hoist);
+                        if (pendingAttrs != null && seq.Count > 0) seq[0].Attributes = pendingAttrs;
                         block.Stats.AddRange(seq);
                     }
                     finally { _levels--; }
@@ -219,6 +228,7 @@ public sealed partial class Parser
                     {
                         var seq = ParseCameoVarSequence();
                         if (hoist.Count > 0) block.Stats.AddRange(hoist);
+                        if (pendingAttrs != null && seq.Count > 0) seq[0].Attributes = pendingAttrs;
                         block.Stats.AddRange(seq);
                     }
                     finally { _levels--; }
@@ -227,35 +237,62 @@ public sealed partial class Parser
                 if (AtCameoMutRecord())
                 {
                     EnterLevel();
-                    try { _p++; block.Stats.AddRange(ParseCameoRecordSequence(isGlobal: false, isReadonly: false)); }
+                    try
+                    {
+                        _p++;
+                        var seq = ParseCameoRecordSequence(isGlobal: false, isReadonly: false);
+                        if (pendingAttrs != null && seq.Count > 0) seq[0].Attributes = pendingAttrs;
+                        block.Stats.AddRange(seq);
+                    }
                     finally { _levels--; }
                     continue;
                 }
                 if (AtCameoReadonlyRecord())
                 {
                     EnterLevel();
-                    try { _p++; block.Stats.AddRange(ParseCameoRecordSequence(isGlobal: false, isReadonly: true)); }
+                    try
+                    {
+                        _p++;
+                        var seq = ParseCameoRecordSequence(isGlobal: false, isReadonly: true);
+                        if (pendingAttrs != null && seq.Count > 0) seq[0].Attributes = pendingAttrs;
+                        block.Stats.AddRange(seq);
+                    }
                     finally { _levels--; }
                     continue;
                 }
                 if (AtCameoDeclaration("record"))
                 {
                     EnterLevel();
-                    try { block.Stats.AddRange(ParseCameoRecordSequence(isGlobal: false, isReadonly: true)); }
+                    try
+                    {
+                        var seq = ParseCameoRecordSequence(isGlobal: false, isReadonly: true);
+                        if (pendingAttrs != null && seq.Count > 0) seq[0].Attributes = pendingAttrs;
+                        block.Stats.AddRange(seq);
+                    }
                     finally { _levels--; }
                     continue;
                 }
                 if (AtCameoUnion())
                 {
                     EnterLevel();
-                    try { block.Stats.AddRange(ParseCameoUnionSequence(isGlobal: false)); }
+                    try
+                    {
+                        var seq = ParseCameoUnionSequence(isGlobal: false);
+                        if (pendingAttrs != null && seq.Count > 0) seq[0].Attributes = pendingAttrs;
+                        block.Stats.AddRange(seq);
+                    }
                     finally { _levels--; }
                     continue;
                 }
                 if (AtCameoDeclaration("interface"))
                 {
                     EnterLevel();
-                    try { block.Stats.Add(ParseCameoInterface(isGlobal: false)); }
+                    try
+                    {
+                        Stat iface = ParseCameoInterface(isGlobal: false);
+                        if (pendingAttrs != null) iface.Attributes = pendingAttrs;
+                        block.Stats.Add(iface);
+                    }
                     finally { _levels--; }
                     continue;
                 }
@@ -263,7 +300,13 @@ public sealed partial class Parser
                     && TokIsName(PeekTok(2)) && PeekTok(2).Text == "record" && TokIsName(PeekTok(3)) && HasBracedTypeDecl(3))
                 {
                     EnterLevel();
-                    try { _p += 2; block.Stats.AddRange(ParseCameoRecordSequence(isGlobal: true, isReadonly: false)); }
+                    try
+                    {
+                        _p += 2;
+                        var seq = ParseCameoRecordSequence(isGlobal: true, isReadonly: false);
+                        if (pendingAttrs != null && seq.Count > 0) seq[0].Attributes = pendingAttrs;
+                        block.Stats.AddRange(seq);
+                    }
                     finally { _levels--; }
                     continue;
                 }
@@ -271,38 +314,102 @@ public sealed partial class Parser
                     && TokIsName(PeekTok(2)) && PeekTok(2).Text == "record" && TokIsName(PeekTok(3)) && HasBracedTypeDecl(3))
                 {
                     EnterLevel();
-                    try { _p += 2; block.Stats.AddRange(ParseCameoRecordSequence(isGlobal: true, isReadonly: true)); }
+                    try
+                    {
+                        _p += 2;
+                        var seq = ParseCameoRecordSequence(isGlobal: true, isReadonly: true);
+                        if (pendingAttrs != null && seq.Count > 0) seq[0].Attributes = pendingAttrs;
+                        block.Stats.AddRange(seq);
+                    }
                     finally { _levels--; }
                     continue;
                 }
                 if (_allowExpressionFunctions && IsName("global") && TokIsName(PeekTok()) && PeekTok().Text == "record" && TokIsName(PeekTok(2)) && HasBracedTypeDecl(2))
                 {
                     EnterLevel();
-                    try { _p++; block.Stats.AddRange(ParseCameoRecordSequence(isGlobal: true, isReadonly: true)); }
+                    try
+                    {
+                        _p++;
+                        var seq = ParseCameoRecordSequence(isGlobal: true, isReadonly: true);
+                        if (pendingAttrs != null && seq.Count > 0) seq[0].Attributes = pendingAttrs;
+                        block.Stats.AddRange(seq);
+                    }
                     finally { _levels--; }
                     continue;
                 }
                 if (_allowExpressionFunctions && IsName("global") && TokIsName(PeekTok()) && PeekTok().Text == "union" && TokIsName(PeekTok(2)) && HasBracedTypeDecl(2))
                 {
                     EnterLevel();
-                    try { _p++; block.Stats.AddRange(ParseCameoUnionSequence(isGlobal: true)); }
+                    try
+                    {
+                        _p++;
+                        var seq = ParseCameoUnionSequence(isGlobal: true);
+                        if (pendingAttrs != null && seq.Count > 0) seq[0].Attributes = pendingAttrs;
+                        block.Stats.AddRange(seq);
+                    }
                     finally { _levels--; }
                     continue;
                 }
                 if (_allowExpressionFunctions && IsName("global") && TokIsName(PeekTok()) && PeekTok().Text == "interface" && TokIsName(PeekTok(2)) && HasBracedTypeDecl(2))
                 {
                     EnterLevel();
-                    try { _p++; block.Stats.Add(ParseCameoInterface(isGlobal: true)); }
+                    try
+                    {
+                        _p++;
+                        Stat iface = ParseCameoInterface(isGlobal: true);
+                        if (pendingAttrs != null) iface.Attributes = pendingAttrs;
+                        block.Stats.Add(iface);
+                    }
                     finally { _levels--; }
                     continue;
                 }
                 Stat? s = ParseStatement();
+                if (pendingAttrs != null)
+                {
+                    if (s is LocalStat or GlobalStat or FunctionStat or LocalFunctionStat or GlobalFunctionStat or TypeDeclStat)
+                        s.Attributes = pendingAttrs;
+                    else
+                        throw Error("attributes ('@...') may only precede declarations (fn, record, union, interface, enum, type, let, var, export)");
+                }
                 if (hoist.Count > 0) block.Stats.AddRange(hoist);
                 if (s != null) block.Stats.Add(s);
+                _ = startCount;
             }
             return block;
         }
         finally { _inChunkTopLevel = isTopLevel; _inBraceBlock = savedBrace; _headerExpressionDepth = savedHeader; _hoistedStats = savedHoist; _allowTryHoist = savedAllowHoist; }
+    }
+
+    private List<AttributeNode> ParseCameoAttributes()
+    {
+        var list = new List<AttributeNode>();
+        while (IsOp("@"))
+        {
+            Token at = _toks[_p++];
+            Token name = ExpectName();
+            var attr = At(new AttributeNode { Name = name.Text }, at);
+            if (AcceptOp("("))
+            {
+                if (!IsOp(")"))
+                {
+                    do
+                    {
+                        Token argStart = Cur;
+                        string? argName = null;
+                        if (Cur.Kind == TokenKind.Name && TokIsOp(PeekTok(), "="))
+                        {
+                            argName = _toks[_p++].Text;
+                            _p++; // consume '='
+                        }
+                        Expr val = ParseExpr();
+                        attr.Args.Add(At(new AttributeArg { Name = argName, Value = val }, argStart));
+                    } while (AcceptOp(",") && !IsOp(")"));
+                }
+                ExpectOp(")");
+            }
+            list.Add(attr);
+        }
+        return list;
     }
 
     private Stat ParseReturn()
@@ -690,12 +797,12 @@ public sealed partial class Parser
         if (next.Kind == TokenKind.String || next.Kind == TokenKind.Interp) return false;
         if (next.Kind != TokenKind.Op) return true;
         return next.Text is not ("=" or "," or "." or ":" or "(" or "[" or "{"
-            or "+=" or "-=" or "*=" or "/=" or "//=" or "~/=" or "%=" or "^=" or "**=" or "..=" or "&=" or "|=" or "<<=" or ">>=");
+            or "+=" or "-=" or "*=" or "/=" or "//=" or "~/=" or "%=" or "^=" or "**=" or "..=" or "&=" or "|=" or "<<=" or ">>=" or ">>>=");
     }
 
     private static bool ContinuesExpression(Token t) =>
         t.Kind == TokenKind.String || t.Kind == TokenKind.Interp || (t.Kind == TokenKind.Op && t.Text is "=" or "," or "." or ":" or "(" or "[" or "{"
-            or "+=" or "-=" or "*=" or "/=" or "//=" or "~/=" or "%=" or "^=" or "**=" or "..=" or "&=" or "|=" or "<<=" or ">>=");
+            or "+=" or "-=" or "*=" or "/=" or "//=" or "~/=" or "%=" or "^=" or "**=" or "..=" or "&=" or "|=" or "<<=" or ">>=" or ">>>=");
 
     // After `break` or `continue`: the name of the labelled loop to act on, if one follows on the
     // same line (`break outer`). A name on the next line, or one that starts a statement of its
@@ -724,6 +831,7 @@ public sealed partial class Parser
             case "|=": op = BinaryOp.BOr; return true;
             case "<<=": op = BinaryOp.Shl; return true;
             case ">>=": op = BinaryOp.Shr; return true;
+            case ">>>=" when _allowExpressionFunctions: op = BinaryOp.AShr; return true;
             default: op = default; return false;
         }
     }
@@ -989,6 +1097,7 @@ public sealed partial class Parser
                 case "&": op = BinaryOp.BAnd; left = right = 9; return true;
                 case "<<": op = BinaryOp.Shl; left = right = 10; return true;
                 case ">>": op = BinaryOp.Shr; left = right = 10; return true;
+                case ">>>": op = BinaryOp.AShr; left = right = 10; return true;
                 case "..": op = BinaryOp.Concat; left = 12; right = 11; return true;
                 case "+": op = BinaryOp.Add; left = right = 13; return true;
                 case "-": op = BinaryOp.Sub; left = right = 13; return true;
@@ -1618,7 +1727,7 @@ public sealed partial class Parser
         if (t.Kind == TokenKind.Op)
         {
             if (t.Text == ">") { _p++; return; }
-            if (t.Text == ">>" || t.Text == ">=" || t.Text == ">>=")
+            if (t.Text == ">>" || t.Text == ">=" || t.Text == ">>=" || t.Text == ">>>" || t.Text == ">>>=")
             {
                 // split: leave the second character as its own token
                 string rest = t.Text.Substring(1);
@@ -1761,6 +1870,11 @@ public sealed partial class Parser
         {
             Token st = _toks[_p++];
             return At(new StringLitTypeNode { Value = st.Text }, st);
+        }
+        if (Cur.Kind == TokenKind.Number && int.TryParse(Cur.Text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int intArg) && intArg >= 1 && intArg <= 65536)
+        {
+            Token nt = _toks[_p++];
+            return At(new IntLitTypeNode { Value = intArg }, nt);
         }
         return ParseType();
     }

@@ -1,0 +1,241 @@
+[DOCUMENT]
+TITLE: Cameo Core High-Leverage Language Extensions Specification
+UID: CAMEO-HL-SPEC
+VERSION: 1.0
+PREFIX: CAMEO-HL-
+
+[GRAMMAR]
+ELEMENTS:
+- TAG: REQUIREMENT
+  FIELDS:
+  - TITLE: UID
+    TYPE: String
+    REQUIRED: True
+  - TITLE: STATUS
+    TYPE: String
+    REQUIRED: False
+  - TITLE: TITLE
+    TYPE: String
+    REQUIRED: True
+  - TITLE: STATEMENT
+    TYPE: String
+    REQUIRED: True
+  - TITLE: RATIONALE
+    TYPE: String
+    REQUIRED: False
+  - TITLE: COMMENT
+    TYPE: String
+    REQUIRED: False
+  RELATIONS:
+  - TYPE: Parent
+  - TYPE: File
+
+[SECTION]
+TITLE: Overview
+
+[TEXT]
+This StrictDoc specification defines five high-leverage core extensions to the
+Cameo 1.0 language (`Cameo.Runtime`, `Cameo`, `Cameo.Cli`, and editor grammar)
+that serve as shared infrastructure for hardware formal verification
+(`Cameo.Formal` / `VeloFormal`), embedded firmware (`Cameo.Embed`), mixed-signal
+co-simulation (`Cameo.Cosim`), and cross-language Rust/C++/TypeScript tooling.
+
+[/SECTION]
+
+[SECTION]
+TITLE: High-Leverage Core Cameo Requirements
+
+[REQUIREMENT]
+UID: CAMEO-HL-001
+STATUS: Implemented
+TITLE: Signed Arithmetic Right Shift Operator (>>>)
+STATEMENT: >>>
+The Cameo lexer, parser, AST, bytecode compiler, VM interpreter, IL JIT,
+formatter, and VS Code TextMate grammar SHALL support the signed arithmetic
+right shift binary operator `>>>` (and compound assignment `>>>=`) at the same
+precedence level as `<<` and `>>`.
+
+For 64-bit signed `integer` operands `x >>> n`:
+- When `0 <= n < 64`, `x >>> n` SHALL perform two's-complement sign-extending
+  right shift (`x >> n` in signed 64-bit arithmetic).
+- When `n >= 64`, `x >>> n` SHALL return `-1` if `x < 0` and `0` otherwise.
+- When `n < 0`, `x >>> n` SHALL shift left by `-n` (returning `0` if `-n >= 64`).
+- For `Bv<N>` / `SInt<N>` bitvector operands, `>>>` SHALL preserve bitvector
+  width `N` and sign-extend from bit `N - 1` when signed (or logical shift when
+  unsigned).
+- Nested generic closing tokens `>>>` in type argument lists (e.g.
+  `List<List<List<integer>>>`) SHALL continue to parse unambiguously by
+  splitting `>>>` into `>` + `>>` when closing type parameter lists.
+<<<
+RATIONALE: >>>
+Cameo 1.0 previously provided only logical right shift `>>` (matching Lua 5.4).
+Signed arithmetic right shift `>>>` is essential for RISC-V/ALU formal
+contracts (`SRA`/`SRAI`), DSP/fixed-point arithmetic, and `Cameo.Embed`
+hardware drivers.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Syntax/Lexer.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Syntax/Parser.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Runtime/LuaState.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoHighLeverageTests.cs
+
+[REQUIREMENT]
+UID: CAMEO-HL-002
+STATUS: Implemented
+TITLE: First-Class Arbitrary-Width Bitvector Types (Bv<N> and SInt<N>)
+STATEMENT: >>>
+The Cameo static type checker and runtime SHALL provide first-class,
+immutable, deterministic arbitrary-width bitvector types `Bv<N>` (unsigned
+`N`-bit) and `SInt<N>` (signed two's-complement `N`-bit) for any positive
+compile-time width `N >= 1`.
+
+1. Type Checking:
+   - `Bv<N>` and `SInt<N>` SHALL parse as type expressions with positive
+     integer literal width parameters (`N >= 1`).
+   - Binary arithmetic and bitwise operations (`+`, `-`, `*`, `&`, `|`, `^`,
+     `<<`, `>>`, `>>>`) between `Bv<N>` and `Bv<M>` (or `SInt<N>` and
+     `SInt<M>`) SHALL reject width mismatches (`N != M`) and signedness
+     mismatches at compile time.
+   - Relational comparisons (`<`, `<=`, `>`, `>=`, `==`, `!=`) between
+     matching-width bitvectors SHALL produce `boolean` and reject mismatched
+     widths or signedness at compile time.
+2. Runtime Representation:
+   - Bitvector values constructed via `bit.bv(width, value)` and
+     `bit.sint(width, value)` SHALL be immutable (`isFrozen(v) == true`),
+     exact-width (masked modulo `2^N`), support structural `==` and
+     deterministic `tostring()`, and be available in `--hermetic` and
+     `--sandboxed` modes.
+<<<
+RATIONALE: >>>
+Hardware formal verification (e.g., 39-bit OpenTitan ECC codewords, 128-bit
+AES blocks, 32-bit RISC-V datapaths), MMIO register modeling (`Cameo.Embed`),
+and bus co-simulation (`Cameo.Cosim`) require exact bit-width semantics and
+compile-time width-mismatch detection analogous to `SharpUnits.Quantity<D>`.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: CAMEO-HL-001
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Types/Types.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Types/TypeChecker.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/BitLib.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoHighLeverageTests.cs
+
+[REQUIREMENT]
+UID: CAMEO-HL-003
+STATUS: Implemented
+TITLE: Standard Hardware Bit-Manipulation Intrinsics (`bit` Module)
+STATEMENT: >>>
+The Cameo standard library SHALL provide a deterministic, hermetic `bit` module
+available in `Hermetic`, `Sandboxed`, `Extended`, and `All` library profiles
+with statically typed prelude declarations:
+
+- `bit.bv(width: integer, value: integer) -> Bv<N>`: unsigned `width`-bit vector.
+- `bit.sint(width: integer, value: integer) -> SInt<N>`: signed `width`-bit vector.
+- `bit.bits(x, hi: integer, lo: integer)`: inclusive hardware bit-slice
+  `x[hi:lo]` (MSB-first, `hi >= lo >= 0`), returning an integer or `Bv<hi-lo+1>`.
+- `bit.concat(a, b, ...)`: MSB-first bitvector concatenation preserving exact
+  summed bit width.
+- `bit.rep(count: integer, x)`: hardware bitvector replication `{count{x}}`.
+- `bit.zext(x, width: integer)`: zero-extension to target `width` bits.
+- `bit.sext(x, width: integer)`: sign-extension to target `width` bits.
+- `bit.popcnt(x) -> integer`: exact population count (number of set 1-bits).
+- `bit.ashr(x, shift: integer)`: signed arithmetic right shift helper.
+<<<
+RATIONALE: >>>
+Cameo's `x[start:end]` uses 0-based half-open collection slicing, which
+conflicts with Verilog's inclusive MSB-first `x[hi:lo]`. Providing `bit.*`
+intrinsics avoids syntax ambiguity while giving hardware engineers clean,
+hermetic bit-level primitives across formal, cosim, and embedded scripts.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: CAMEO-HL-002
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/BitLib.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/StdlibRegistry.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoHighLeverageTests.cs
+
+[REQUIREMENT]
+UID: CAMEO-HL-004
+STATUS: Implemented
+TITLE: Standardized Attribute / Decorator Syntax (@name and @name(args...))
+STATEMENT: >>>
+The Cameo lexer, parser, AST, canonical formatter (`cameo fmt`), and VS Code
+TextMate grammar SHALL support standardized declaration attributes using `@`
+prefix syntax:
+
+- `@ident` and `@ident(arg1, arg2, ...)` (supporting literal, identifier, and
+  named `key = value` arguments).
+- One or more attributes MAY precede `fn`, `record`, `union`, `interface`,
+  `enum`, `type`, `let`, `var`, and `export` declarations.
+- Parsed attributes SHALL be preserved on AST declaration nodes and emitted in
+  the canonical JSON AST (`cameo ast --json`) while having zero runtime
+  overhead in the Cameo VM.
+- `cameo fmt` SHALL preserve declaration attributes canonically on their own
+  line aligned with the annotated declaration.
+<<<
+RATIONALE: >>>
+Standardizing `@formal`, `@contract`, `@invariant`, `@unit(...)`, and
+`@embed(...)` attributes in core Cameo allows domain profiles (`Cameo.Formal`,
+`Cameo.Embed`, `Cameo.Netlist`, `VeloFormal`) to attach rich structured
+metadata without forking the Cameo grammar, formatter, or editor tooling.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Syntax/Lexer.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Syntax/Ast.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Syntax/Parser.Cameo.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoFormatter.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoHighLeverageTests.cs
+
+[REQUIREMENT]
+UID: CAMEO-HL-005
+STATUS: Implemented
+TITLE: Canonical Type-Checked JSON AST Export (`cameo ast`)
+STATEMENT: >>>
+The Cameo CLI and `CameoCommands` API SHALL provide a `cameo ast [--no-check]
+<file.cameo>` command that parses (and by default statically type-checks) a
+`.cameo` source file and emits a deterministic, versioned JSON AST
+(`schema: "cameo.ast.v1"`) to stdout containing:
+
+- Top-level metadata (`schema`, `version`, `file`, `ok`, `diagnostics`).
+- Complete statement, declaration, expression, pattern, and type AST nodes
+  with 1-based `line` and `col` source spans.
+- Attached declaration `attributes` (`@name(...)`).
+- Static `symbols` table (declared names, kinds, resolved static types, and
+  source spans) when type checking is enabled.
+<<<
+RATIONALE: >>>
+A canonical JSON AST export makes Cameo 1.0's parser and static type checker
+the single source of truth for non-.NET downstream consumers — including Rust
+(`VeloFormal` / `vf-cameo`), C++ (`Cameo.Embed`), and TypeScript
+(`FieldworkPCB`) — enabling zero-drift cross-language integration and accurate
+source-span mapping in formal counterexamples.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: CAMEO-HL-004
+- TYPE: File
+  VALUE: src/Cameo/CameoAstSerializer.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Parse.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Execute.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoHighLeverageTests.cs
+
+[/SECTION]

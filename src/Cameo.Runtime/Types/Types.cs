@@ -254,6 +254,24 @@ public sealed class QuantityType : TType
     public override string Show() => $"{Def.Name}<{Dimension.DisplayName}>";
 }
 
+/// <summary>
+/// First-class arbitrary-width hardware bitvector type (<c>Bv&lt;N&gt;</c> unsigned or <c>SInt&lt;N&gt;</c> signed)
+/// enforcing compile-time width and signedness safety while erasing cleanly to <see cref="Def"/> (CAMEO-HL-002).
+/// </summary>
+public sealed class BitVecType : TType
+{
+    public RecordType Def { get; }
+    public int Width { get; }
+    public bool Signed { get; }
+    public BitVecType(RecordType def, int width, bool signed)
+    {
+        Def = def;
+        Width = width;
+        Signed = signed;
+    }
+    public override string Show() => Signed ? $"SInt<{Width}>" : $"Bv<{Width}>";
+}
+
 /// <summary>The type of <c>{}</c> before its use determines an array/map type.</summary>
 public sealed class EmptyTableType : TType
 {

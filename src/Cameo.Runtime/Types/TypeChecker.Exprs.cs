@@ -909,7 +909,7 @@ public sealed partial class TypeChecker
                 }
             case StringLitType or EnumType:
                 return IndexString(at, key, lit);
-            case RecordType or InstType or QuantityType:
+            case RecordType or InstType or QuantityType or BitVecType:
                 {
                     AsRecord(ot, out var rec, out _);
                     if (lit != null)
@@ -1419,6 +1419,7 @@ public sealed partial class TypeChecker
         BinaryOp.BAnd => "&", BinaryOp.BOr => "|",
         BinaryOp.BXor => _isCameo ? "^" : "~",
         BinaryOp.Shl => "<<",
+        BinaryOp.AShr => ">>>",
         BinaryOp.Coalesce => "??",
         _ => ">>",
     };
@@ -1429,7 +1430,7 @@ public sealed partial class TypeChecker
         BinaryOp.IDiv => "__idiv", BinaryOp.Mod => "__mod", BinaryOp.Pow => "__pow", BinaryOp.Concat => "__concat",
         BinaryOp.Eq or BinaryOp.Ne => "__eq", BinaryOp.Lt or BinaryOp.Gt => "__lt", BinaryOp.Le or BinaryOp.Ge => "__le",
         BinaryOp.BAnd => "__band", BinaryOp.BOr => "__bor", BinaryOp.BXor => "__bxor", BinaryOp.Shl => "__shl",
-        BinaryOp.Shr => "__shr", _ => null,
+        BinaryOp.Shr => "__shr", BinaryOp.AShr => "__ashr", _ => null,
     };
 
     private TType? MetaResult(TType l, TType r, string name, Node? at = null)
@@ -1627,6 +1628,12 @@ public sealed partial class TypeChecker
         {
             case BinaryOp.Eq:
             case BinaryOp.Ne:
+                if (l is BitVecType lbve && r is BitVecType rbve)
+                {
+                    if (lbve.Width != rbve.Width || lbve.Signed != rbve.Signed)
+                        Err(b, $"cannot compare incompatible bitvector types: {Disp(l)} and {Disp(r)}");
+                    return PrimType.Boolean;
+                }
                 if (l is QuantityType lqe && r is QuantityType rqe && ReferenceEquals(lqe.Def, rqe.Def))
                 {
                     if (lqe.Dimension != rqe.Dimension)
@@ -1643,6 +1650,12 @@ public sealed partial class TypeChecker
             case BinaryOp.Le:
             case BinaryOp.Gt:
             case BinaryOp.Ge:
+                if (l is BitVecType lbvc && r is BitVecType rbvc)
+                {
+                    if (lbvc.Width != rbvc.Width || lbvc.Signed != rbvc.Signed)
+                        Err(b, $"cannot compare incompatible bitvector types: {Disp(l)} and {Disp(r)}");
+                    return PrimType.Boolean;
+                }
                 if (l is QuantityType lqc && r is QuantityType rqc && ReferenceEquals(lqc.Def, rqc.Def))
                 {
                     if (lqc.Dimension != rqc.Dimension)
@@ -1670,7 +1683,26 @@ public sealed partial class TypeChecker
             case BinaryOp.BXor:
             case BinaryOp.Shl:
             case BinaryOp.Shr:
+            case BinaryOp.AShr:
                 {
+                    if (l is BitVecType lbvb)
+                    {
+                        if (op is BinaryOp.Shl or BinaryOp.Shr or BinaryOp.AShr)
+                        {
+                            if (IsNumeric(r) || Loose(r) || r is BitVecType) return lbvb;
+                            Bad();
+                            return lbvb;
+                        }
+                        if (r is BitVecType rbvb)
+                        {
+                            if (lbvb.Width != rbvb.Width || lbvb.Signed != rbvb.Signed)
+                                Err(b, $"cannot use operator '{OpName(op)}' on incompatible bitvector types: {Disp(l)} and {Disp(r)}");
+                            return lbvb;
+                        }
+                        if (ReferenceEquals(r, _bitVecDefinition) || Loose(r)) return lbvb;
+                        Bad();
+                        return lbvb;
+                    }
                     if (op == BinaryOp.Shr && l is FuncType lf && r is FuncType rf)
                     {
                         int reqG = rf.MinArgs;
@@ -1710,6 +1742,18 @@ public sealed partial class TypeChecker
                 }
             default:
                 {
+                    if (op is BinaryOp.Add or BinaryOp.Sub or BinaryOp.Mul && (l is BitVecType || r is BitVecType))
+                    {
+                        if (l is BitVecType lbva && r is BitVecType rbva)
+                        {
+                            if (lbva.Width != rbva.Width || lbva.Signed != rbva.Signed)
+                                Err(b, $"cannot use operator '{OpName(op)}' on incompatible bitvector types: {Disp(l)} and {Disp(r)}");
+                            return lbva;
+                        }
+                        if (l is BitVecType lbvOnly && (ReferenceEquals(r, _bitVecDefinition) || Loose(r))) return lbvOnly;
+                        if (r is BitVecType rbvOnly && (ReferenceEquals(l, _bitVecDefinition) || Loose(l))) return rbvOnly;
+                        return Bad();
+                    }
                     // arithmetic
                     if (TryCheckQuantityBinary(b, op, l, r, out TType qres))
                         return qres;
@@ -1745,6 +1789,7 @@ public sealed partial class TypeChecker
                 if (IsNumeric(t)) return t;
                 if (Loose(t)) return t;
                 if (t is QuantityType qt && ReferenceEquals(qt.Def, _quantityDefinition)) return qt;
+                if (t is BitVecType bvn) return bvn;
                 {
                     TType? m = LookupField(t, "__unm", true);
                     if (m is FuncType f) return f.Returns.Count > 0 && f.TypeParams == null ? f.Returns[0] : PrimType.Unknown;
@@ -1753,6 +1798,7 @@ public sealed partial class TypeChecker
                 return PrimType.Unknown;
             case UnaryOp.BNot:
                 if (IsNumeric(t) || Loose(t)) return PrimType.Integer;
+                if (t is BitVecType bvb) return bvb;
                 if (LookupField(t, "__bnot", true) is FuncType bf) return bf.Returns.Count > 0 && bf.TypeParams == null ? bf.Returns[0] : PrimType.Unknown;
                 Err(u, $"cannot use operator '~' on type {Disp(ot)}");
                 return PrimType.Integer;
@@ -1919,6 +1965,8 @@ public sealed partial class TypeChecker
             return first is InstType selfInst && ReferenceEquals(selfInst.Def, instance.Def);
         if (receiver is QuantityType q && q.Def.IsUserdata)
             return ReferenceEquals(first, q.Def);
+        if (receiver is BitVecType bv && bv.Def.IsUserdata)
+            return ReferenceEquals(first, bv.Def);
         if (receiver is RecordType rec && rec.IsUserdata)
             return ReferenceEquals(first, rec);
         return false;
@@ -1942,6 +1990,7 @@ public sealed partial class TypeChecker
         bool isBuiltIn = IsStringLike(w)
             || (w is InstType inst && inst.Def.IsUserdata)
             || (w is QuantityType q && q.Def.IsUserdata)
+            || (w is BitVecType bv && bv.Def.IsUserdata)
             || (w is RecordType rec && rec.IsUserdata);
         bool isCameoInterfaceOrMethodRec = _cameoMode && !isBuiltIn && AsRecord(w, out var urec, out _)
             && (urec.IsInterface || urec.CameoRecordId != null);
@@ -2192,7 +2241,7 @@ public sealed partial class TypeChecker
                     List<Expr> rargs = ResolveNamedArgs(at, f, args, self, commit: true);
                     Multi res = Apply(at, f, rargs, self, expected);
                     res = AdjustStringSpecial(f, rargs, self != null, res);
-                    return AdjustUnitsSpecial(at, f, self, rargs, res);
+                    return AdjustBitSpecial(at, f, self, rargs, AdjustUnitsSpecial(at, f, self, rargs, res));
                 }
             case PolyType p:
                 {
@@ -2366,6 +2415,85 @@ public sealed partial class TypeChecker
         }
         dim = default;
         return false;
+    }
+
+    // Hardware bitvector compile-time width inference & bounds checking (CAMEO-HL-002 / CAMEO-HL-003)
+    private Multi AdjustBitSpecial(Node at, FuncType f, TType? self, List<Expr> args, Multi result)
+    {
+        if (_bitVecDefinition == null) return result;
+        static bool TryIntLit(Expr e, out int v)
+        {
+            if (e is NumberExpr ne && ne.IsInteger && ne.IntValue >= 0 && ne.IntValue <= 65536) { v = (int)ne.IntValue; return true; }
+            v = 0; return false;
+        }
+        if (ReferenceEquals(f, _bitBv) && args.Count >= 1 && TryIntLit(args[0], out int bw) && bw >= 1)
+            return new Multi(new BitVecType(_bitVecDefinition, bw, false));
+        if (ReferenceEquals(f, _bitSint) && args.Count >= 1 && TryIntLit(args[0], out int sw) && sw >= 1)
+            return new Multi(new BitVecType(_bitVecDefinition, sw, true));
+        if (ReferenceEquals(f, _bitBits) && args.Count >= 3 && TryIntLit(args[1], out int hi) && TryIntLit(args[2], out int lo))
+        {
+            if (hi < lo) { Err(at, $"bit.bits: invalid slice [{hi}:{lo}] (require hi >= lo)"); return result; }
+            if (args[0].TypeInfo is BitVecType sbv)
+            {
+                if (hi >= sbv.Width) Err(at, $"bit.bits: slice [{hi}:{lo}] out of bounds for {Disp(sbv)}");
+                return new Multi(new BitVecType(_bitVecDefinition, hi - lo + 1, false));
+            }
+            if (args[0].TypeInfo is TType t0 && IsNumeric(t0)) return new Multi(PrimType.Integer);
+        }
+        if (ReferenceEquals(f, _bitConcat) && args.Count >= 1)
+        {
+            int sum = 0;
+            bool allKnown = true;
+            foreach (Expr a in args)
+            {
+                if (a.TypeInfo is BitVecType abv) sum += abv.Width;
+                else { allKnown = false; break; }
+            }
+            if (allKnown && sum >= 1) return new Multi(new BitVecType(_bitVecDefinition, sum, false));
+        }
+        if (ReferenceEquals(f, _bitRep) && args.Count >= 2 && TryIntLit(args[0], out int count) && count >= 1 && args[1].TypeInfo is BitVecType rbv)
+            return new Multi(new BitVecType(_bitVecDefinition, count * rbv.Width, false));
+        if (ReferenceEquals(f, _bitZext) && args.Count >= 2 && TryIntLit(args[1], out int zw) && zw >= 1)
+        {
+            if (args[0].TypeInfo is BitVecType zbv && zw < zbv.Width)
+                Err(at, $"bit.zext: target width {zw} is smaller than source width {zbv.Width}");
+            return new Multi(new BitVecType(_bitVecDefinition, zw, false));
+        }
+        if (ReferenceEquals(f, _bitSext) && args.Count >= 2 && TryIntLit(args[1], out int sxw) && sxw >= 1)
+        {
+            if (args[0].TypeInfo is BitVecType sxbv && sxw < sxbv.Width)
+                Err(at, $"bit.sext: target width {sxw} is smaller than source width {sxbv.Width}");
+            return new Multi(new BitVecType(_bitVecDefinition, sxw, true));
+        }
+        if (ReferenceEquals(f, _bitAshr) && args.Count >= 1)
+        {
+            if (args[0].TypeInfo is BitVecType abv) return new Multi(abv);
+            if (args[0].TypeInfo is TType ta && IsNumeric(ta)) return new Multi(PrimType.Integer);
+        }
+        // Instance methods on BitVecType (`x.bits(hi, lo)`, `x.zext(w)`, `x.sext(w)`, `x.asSigned()`, `x.asUnsigned()`)
+        TType? recv = self ?? (args.Count > 0 ? args[0].TypeInfo as TType : null);
+        int arg0 = self != null ? 0 : 1;
+        if (recv is BitVecType mbv)
+        {
+            if (ReferenceEquals(f, _bvBits) && args.Count >= arg0 + 2 && TryIntLit(args[arg0], out int mhi) && TryIntLit(args[arg0 + 1], out int mlo))
+            {
+                if (mhi < mlo || mhi >= mbv.Width) Err(at, $"BitVec.bits: slice [{mhi}:{mlo}] out of bounds for {Disp(mbv)}");
+                else return new Multi(new BitVecType(_bitVecDefinition, mhi - mlo + 1, false));
+            }
+            if (ReferenceEquals(f, _bvZext) && args.Count >= arg0 + 1 && TryIntLit(args[arg0], out int mzw) && mzw >= 1)
+            {
+                if (mzw < mbv.Width) Err(at, $"BitVec.zext: target width {mzw} is smaller than source width {mbv.Width}");
+                return new Multi(new BitVecType(_bitVecDefinition, mzw, false));
+            }
+            if (ReferenceEquals(f, _bvSext) && args.Count >= arg0 + 1 && TryIntLit(args[arg0], out int msw) && msw >= 1)
+            {
+                if (msw < mbv.Width) Err(at, $"BitVec.sext: target width {msw} is smaller than source width {mbv.Width}");
+                return new Multi(new BitVecType(_bitVecDefinition, msw, true));
+            }
+            if (ReferenceEquals(f, _bvAsSigned)) return new Multi(new BitVecType(_bitVecDefinition, mbv.Width, true));
+            if (ReferenceEquals(f, _bvAsUnsigned)) return new Multi(new BitVecType(_bitVecDefinition, mbv.Width, false));
+        }
+        return result;
     }
 
     // SharpUnits compile-time dimensional inference & compatibility checking

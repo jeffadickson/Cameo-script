@@ -392,6 +392,7 @@ public sealed partial class LuaState
                 case OpCode.BXor:
                 case OpCode.Shl:
                 case OpCode.Shr:
+                case OpCode.AShr:
                 case OpCode.Unm:
                 case OpCode.Len:
                 case OpCode.BNot:
@@ -1254,7 +1255,7 @@ public sealed partial class LuaState
                 break;
             case ErrorCategory.Arith:
                 {
-                    if (ins.Op >= OpCode.Add && ins.Op <= OpCode.Shr)
+                    if (ins.Op >= OpCode.Add && ins.Op <= OpCode.AShr)
                     {
                         // pick the operand that is not a number
                         bool bBad = ins.B >= 0 && !IsNumeric(stack[@base + ins.B]);

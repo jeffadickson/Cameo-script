@@ -27,6 +27,8 @@ public sealed class MapTypeNode : TypeNode { public TypeNode Key = null!, Value 
 public sealed class UnionTypeNode : TypeNode { public List<TypeNode> Members = new(); }
 /// <summary>A string literal used as a type argument, e.g. <c>SharpUnits.Quantity&lt;"Ohm"&gt;</c>.</summary>
 public sealed class StringLitTypeNode : TypeNode { public string Value = ""; }
+/// <summary>An integer literal used as a type argument, e.g. <c>Bv&lt;8&gt;</c> or <c>SInt&lt;32&gt;</c>.</summary>
+public sealed class IntLitTypeNode : TypeNode { public int Value; }
 
 public sealed class TypeParam : Node
 {
@@ -422,7 +424,7 @@ public enum BinaryOp
     Add, Sub, Mul, Div, IDiv, Mod, Pow, Concat,
     Eq, Ne, Lt, Le, Gt, Ge, In, NotIn,
     And, Or, Coalesce,
-    BAnd, BOr, BXor, Shl, Shr,
+    BAnd, BOr, BXor, Shl, Shr, AShr,
 }
 
 public sealed class BinaryExpr : Expr
@@ -505,7 +507,25 @@ public sealed class FunctionBody : Node
 // Statements
 // =====================================================================
 
-public closed class Stat : Node { }
+/// <summary>A standardized Cameo declaration attribute: <c>@name</c> or <c>@name(arg1, key = val)</c>.</summary>
+public sealed class AttributeNode : Node
+{
+    public string Name = "";
+    public List<AttributeArg> Args = new();
+}
+
+/// <summary>Positional or named argument inside a declaration attribute.</summary>
+public sealed class AttributeArg : Node
+{
+    public string? Name;
+    public Expr Value = null!;
+}
+
+public closed class Stat : Node
+{
+    /// <summary>Optional declaration attributes (<c>@formal</c>, <c>@unit("Ohm")</c>, etc.).</summary>
+    public List<AttributeNode>? Attributes;
+}
 
 public sealed class Block : Node
 {

@@ -44,6 +44,7 @@ public static class StdlibRegistry
         StringLib.Open(L);
         TableLib.Open(L);
         MathLib.Open(L, hermetic);
+        BitLib.Open(L);
         if (!hermetic) OsLib.Open(L, sandboxed);
         if (!sandboxed) IoLib.Open(L);
         Utf8Lib.Open(L);

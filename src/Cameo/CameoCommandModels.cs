@@ -32,6 +32,10 @@ public sealed record CameoEvalCommand(string Code, IReadOnlyList<string> Argumen
 /// <param name="File">Source path.</param>
 /// <param name="TypeCheck">Whether to type-check before compiling.</param>
 public sealed record CameoDumpCommand(string File, bool TypeCheck = true) : CameoCommand;
+/// <summary>Parse (and optionally type-check) a Cameo file and emit canonical cameo.ast.v1 JSON AST.</summary>
+/// <param name="File">Source path.</param>
+/// <param name="TypeCheck">Whether to run static type checking and populate inferred types/symbols.</param>
+public sealed record CameoAstCommand(string File, bool TypeCheck = true) : CameoCommand;
 /// <summary>Run an interactive or piped Cameo REPL session.</summary>
 /// <param name="AllowNetwork">Enable network library operations.</param>
 /// <param name="AllowProcesses">Enable child programs.</param>

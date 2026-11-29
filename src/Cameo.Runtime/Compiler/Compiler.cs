@@ -1964,6 +1964,7 @@ public sealed class BytecodeCompiler
             BinaryOp.BXor => OpCode.BXor,
             BinaryOp.Shl => OpCode.Shl,
             BinaryOp.Shr => OpCode.Shr,
+            BinaryOp.AShr => OpCode.AShr,
             _ => throw Error(b, "internal error: unknown operator"),
         }, dst, l, r);
     }

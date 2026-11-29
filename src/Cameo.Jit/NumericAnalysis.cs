@@ -86,7 +86,7 @@ internal static class NumericAnalysis
                     Write(i.A, Numeric(RK(i.B), RK(i.C))); break;
                 case OpCode.Div or OpCode.Pow:
                     Write(i.A, Numeric(RK(i.B), RK(i.C), floatOnly: true)); break;
-                case OpCode.BAnd or OpCode.BOr or OpCode.BXor or OpCode.Shl or OpCode.Shr:
+                case OpCode.BAnd or OpCode.BOr or OpCode.BXor or OpCode.Shl or OpCode.Shr or OpCode.AShr:
                     byte numeric = Numeric(RK(i.B), RK(i.C)); Write(i.A, numeric == Any ? Any : Integer); break;
                 case OpCode.Unm:
                     byte operand = Read(i.B); Write(i.A, (operand & ~3) == 0 ? operand : Any); break;

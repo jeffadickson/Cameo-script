@@ -106,6 +106,9 @@ public sealed partial class TypeChecker
     private FuncType? _strMatch, _strFind, _strGmatch, _strUnpack, _strFormat;
     private RecordType? _sharpUnitsLib;
     private RecordType? _quantityDefinition, _symbolicUnitDefinition, _quantitySeriesDefinition;
+    private RecordType? _bitVecDefinition;
+    private FuncType? _bitBv, _bitSint, _bitBits, _bitConcat, _bitRep, _bitZext, _bitSext, _bitAshr;
+    private FuncType? _bvBits, _bvZext, _bvSext, _bvAsSigned, _bvAsUnsigned;
     private FuncType? _unitsQty, _unitsParse, _unitsUnit, _unitsRange, _unitsTol;
     private PolyType? _unitsSeries;
     private FuncType? _qtyInUnit, _qtyToSi, _qtyIsEquivalent;
@@ -248,6 +251,28 @@ public sealed partial class TypeChecker
             _strFormat = LookupField(_stringLib, "format") as FuncType;
         }
         _sharpUnitsLib = _globals.Lookup("SharpUnits")?.TypeDef as RecordType;
+        _bitVecDefinition = _globals.Lookup("BitVec")?.TypeDef as RecordType;
+        if (_bitVecDefinition != null)
+        {
+            EnsureFilled(_bitVecDefinition);
+            _bvBits = LookupField(_bitVecDefinition, "bits") as FuncType;
+            _bvZext = LookupField(_bitVecDefinition, "zext") as FuncType;
+            _bvSext = LookupField(_bitVecDefinition, "sext") as FuncType;
+            _bvAsSigned = LookupField(_bitVecDefinition, "asSigned") as FuncType;
+            _bvAsUnsigned = LookupField(_bitVecDefinition, "asUnsigned") as FuncType;
+        }
+        if (_globals.Lookup("bit")?.TypeDef is RecordType bitLib)
+        {
+            EnsureFilled(bitLib);
+            _bitBv = LookupField(bitLib, "bv") as FuncType;
+            _bitSint = LookupField(bitLib, "sint") as FuncType;
+            _bitBits = LookupField(bitLib, "bits") as FuncType;
+            _bitConcat = LookupField(bitLib, "concat") as FuncType;
+            _bitRep = LookupField(bitLib, "rep") as FuncType;
+            _bitZext = LookupField(bitLib, "zext") as FuncType;
+            _bitSext = LookupField(bitLib, "sext") as FuncType;
+            _bitAshr = LookupField(bitLib, "ashr") as FuncType;
+        }
         if (_sharpUnitsLib != null)
         {
             EnsureFilled(_sharpUnitsLib);
@@ -585,7 +610,7 @@ public sealed partial class TypeChecker
 
     private static string Disp(TType t) => t.Show();
 
-    private static bool IsNominal(TType t) => t is RecordType { IsAnonymous: false } || t is InstType || t is QuantityType || t is EnumType;
+    private static bool IsNominal(TType t) => t is RecordType { IsAnonymous: false } || t is InstType || t is QuantityType || t is BitVecType || t is EnumType;
 
     /// <summary>The "got X, expected Y" part of a type mismatch message, worded as tl does.</summary>
     private static string Mismatch(TType from, TType to)
@@ -744,6 +769,8 @@ public sealed partial class TypeChecker
                 return b is InstType ib && ia.Def == ib.Def && ia.Args.Count == ib.Args.Count && ia.Args.Zip(ib.Args).All(p => Same(p.First, p.Second));
             case QuantityType qa:
                 return b is QuantityType qb && ReferenceEquals(qa.Def, qb.Def) && qa.Dimension == qb.Dimension;
+            case BitVecType bva:
+                return b is BitVecType bvb && bva.Width == bvb.Width && bva.Signed == bvb.Signed;
             case UnionType ua:
                 return b is UnionType ub && ua.Members.Count == ub.Members.Count && ua.Members.All(m => ub.Members.Any(n => Same(m, n)));
             case FuncType fa:
@@ -758,7 +785,7 @@ public sealed partial class TypeChecker
 
     private static bool IsTableLike(TType t) => t switch
     {
-        ArrayType or TupleType or MapType or RecordType or InstType or QuantityType or EmptyTableType => true,
+        ArrayType or TupleType or MapType or RecordType or InstType or QuantityType or BitVecType or EmptyTableType => true,
         UnionType u => u.Members.Any(IsTableLike),
         TypeVar => true,
         _ => false,
@@ -869,6 +896,12 @@ public sealed partial class TypeChecker
         if (t is QuantityType q)
         {
             rec = q.Def;
+            EnsureFilled(rec);
+            return true;
+        }
+        if (t is BitVecType bv)
+        {
+            rec = bv.Def;
             EnsureFilled(rec);
             return true;
         }
@@ -1071,7 +1104,7 @@ public sealed partial class TypeChecker
                 if (from is FuncType ff2) return pt.Overloads.Any(o => FuncAssignable(ff2, o, infer, depth + 1));
                 if (from is PolyType) return true;
                 return false;
-            case RecordType or InstType or QuantityType:
+            case RecordType or InstType or QuantityType or BitVecType:
                 return RecordAssignable(from, to, infer, depth + 1);
             case TypeVar ttv:
                 if (from is TypeVar f2) return ReferenceEquals(f2, ttv);
@@ -1108,6 +1141,8 @@ public sealed partial class TypeChecker
         {
             if (from is QuantityType fq && to is QuantityType tq)
                 return fq.Dimension == tq.Dimension;
+            if (from is BitVecType fbv && to is BitVecType tbv)
+                return fbv.Width == tbv.Width && fbv.Signed == tbv.Signed;
             if (from is InstType fi && to is InstType ti)
             {
                 for (int i = 0; i < Math.Min(fi.Args.Count, ti.Args.Count); i++)
@@ -1386,6 +1421,14 @@ public sealed partial class TypeChecker
             {
                 if (n.TypeArgs != null) Err(n, $"unexpected type argument");
                 return t;
+            }
+            if ((first == "Bv" || first == "SInt") && _bitVecDefinition != null)
+            {
+                bool signed = first == "SInt";
+                if (n.TypeArgs is [IntLitTypeNode il] && il.Value >= 1)
+                    return new BitVecType(_bitVecDefinition, il.Value, signed);
+                Err(n, $"{first}<N> requires a single positive integer width argument (e.g. {first}<8>)");
+                return _bitVecDefinition;
             }
         }
         VarInfo? v = Look(scope, first);
@@ -1867,7 +1910,7 @@ public sealed partial class TypeChecker
             }
     }
 
-    private static bool AsRecordNoFill(TType t) => t is RecordType || t is InstType || t is QuantityType;
+    private static bool AsRecordNoFill(TType t) => t is RecordType || t is InstType || t is QuantityType || t is BitVecType;
 
     // ------------------------------------------------------------------ modules
 

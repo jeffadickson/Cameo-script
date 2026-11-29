@@ -513,11 +513,12 @@ public sealed class Lexer
     }
 
     // Compound assignment (+=, ..=, ...) is an extension to Teal.
+    private static readonly string[] CameoOps4 = { ">>>=" };
     private static readonly string[] Ops3 = { "...", "..=", "//=", "<<=", ">>=" };
     private static readonly string[] Ops2 = { "==", "~=", "!=", "|>", "??", "?.", "<=", ">=", "//", "::", "<<", ">>", "..", "+=", "-=", "*=", "/=", "%=", "^=", "&=", "|=" };
-    private static readonly string[] CameoOps3 = { "...", "..=", "~/=", "**=", "<<=", ">>=" };
+    private static readonly string[] CameoOps3 = { "...", "..=", "~/=", "**=", "<<=", ">>=", ">>>" };
     private static readonly string[] CameoOps2 = { "==", "!=", "~=", "&&", "||", "|>", "??", "?.", "<=", ">=", "~/", "**", "::", "<<", ">>", "..", "+=", "-=", "*=", "/=", "%=", "^=", "&=", "|=" };
-    private const string Ops1 = "+-*/%^#&~|<>=(){}[];:,.?!$";
+    private const string Ops1 = "+-*/%^#&~|<>=(){}[];:,.?!$@";
 
     // At the opening quote of $"...". Splits the string into literal pieces and {expression}
     // sources. Inside an expression, quotes and nested braces belong to the expression, so
@@ -669,6 +670,11 @@ public sealed class Lexer
         {
             _pos++;
             return "~";
+        }
+        if (_cameo)
+        {
+            foreach (string op in CameoOps4)
+                if (string.CompareOrdinal(_src, _pos, op, 0, 4) == 0) { _pos += 4; return op; }
         }
         string[] ops3 = _cameo ? CameoOps3 : Ops3;
         string[] ops2 = _cameo ? CameoOps2 : Ops2;
