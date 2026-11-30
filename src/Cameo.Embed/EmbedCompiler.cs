@@ -593,6 +593,10 @@ public static class EmbedCompiler
                                 TrackStandardHost(importedHosts, "rtos." + nextField);
                             flatCode.Add(new(EmbedOpCode.LoadNamespace, ins.A, (int)EmbedNamespaceId.Rtos, 0));
                         }
+                        else if (gname == "string")
+                        {
+                            flatCode.Add(new(EmbedOpCode.LoadNamespace, ins.A, (int)EmbedNamespaceId.String, 0));
+                        }
                         else if (customHosts.TryGetValue(gname, out var custom))
                         {
                             importedHosts[custom.Id] = new EmbedHostImport(custom.Id, gname, custom.Arity);

@@ -247,6 +247,20 @@ fn sync_check(path: string) -> boolean {
 }
 "#,
         ),
+        (
+            "tolerance_and_string_methods.cameo",
+            r#"
+fn parse_spec(raw: string) -> boolean {
+    let r = 10kOhm +/- 5%
+    let v = 5V ± 0.1V
+    let name = raw.trim("/").removeprefix("reg_").removesuffix(".hex")
+    let a, sep, b = name.partition(":")
+    let cap = a.capitalize()
+    let ok = cap.isalpha() && "123".isdigit() && name.count(":") >= 0
+    return ok && r != nil && v != nil && sep != "" && b != ""
+}
+"#,
+        ),
     ];
 
     let tmp_dir = env::temp_dir().join(format!("cameo-diff-rs-{}", std::process::id()));

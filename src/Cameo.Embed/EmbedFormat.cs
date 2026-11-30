@@ -143,6 +143,8 @@ public enum EmbedNamespaceId : ushort
     Dbg = 3,
     /// <summary>First-class <c>Ptr</c> static constructor namespace (<c>Ptr.of</c>, <c>Ptr.null</c>).</summary>
     Ptr = 4,
+    /// <summary>Static-arena <c>string</c> namespace (zero-heap fixed .bss string pool).</summary>
+    String = 5,
 }
 
 /// <summary>Well-known VM builtin IDs loadable directly via <see cref="EmbedOpCode.LoadBuiltin"/>.</summary>

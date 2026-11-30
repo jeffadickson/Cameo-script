@@ -205,4 +205,20 @@ public sealed class StdlibErgonomicsTests
         Assert.Equal(0, compiled.Image.Bytes.Length % 8);
         Assert.Equal(compiled.Image.Report.Crc32C, Cameo.Embed.EmbedBinaryFormat.Crc32C(compiled.Image.Bytes.AsSpan(16)));
     }
+
+    [Fact]
+    public void Embed_StaticArenaStringMethods_CompilesCleanly()
+    {
+        const string src = """
+            export fn check_name(raw: string) -> boolean {
+                let s = raw.trim("/").removeprefix("reg_").removesuffix(".hex").upper()
+                let a, _, b = s.partition(":")
+                return a.isalpha() && b.isdigit() && s.count(":") == 1
+            }
+            """;
+        var compiled = Cameo.Embed.EmbedCompiler.Compile(src, "str_embed.cameo");
+        Assert.True(compiled.Success, string.Join("; ", compiled.Diagnostics.Select(d => d.Message)));
+        Assert.NotNull(compiled.Image);
+        Assert.True(compiled.Image!.Bytes.Length > Cameo.Embed.EmbedBinaryFormat.HeaderSize);
+    }
 }

@@ -725,6 +725,43 @@ impl Parser {
         let mut left = self.parse_unary()?;
 
         loop {
+            // `+/-` or `±` tolerance expression -> SharpUnits.tolerance(left, tol, isPercent)
+            if self.check(&TokenKind::PlusMinus) && 12 >= min_prec {
+                let sp = self.bump().span;
+                let (tol_arg, is_percent) = if matches!(self.peek().kind, TokenKind::Int(_) | TokenKind::Float(_))
+                    && self.peek_at(1).kind == TokenKind::Percent
+                {
+                    let num = self.parse_primary()?;
+                    self.bump(); // '%'
+                    (num, true)
+                } else {
+                    let arg = self.parse_expr(13)?;
+                    let pct = self.eat(&TokenKind::Percent);
+                    (arg, pct)
+                };
+                let callee = Expr {
+                    kind: ExprKind::Index {
+                        object: Box::new(Expr { kind: ExprKind::Name("SharpUnits".into()), span: sp, inferred_type: None }),
+                        key: Box::new(Expr { kind: ExprKind::String("tolerance".into()), span: sp, inferred_type: None }),
+                        is_dot: true,
+                    },
+                    span: sp,
+                    inferred_type: None,
+                };
+                left = Expr {
+                    kind: ExprKind::Call {
+                        callee: Box::new(callee),
+                        args: vec![
+                            CallArg { name: None, expr: left },
+                            CallArg { name: None, expr: tol_arg },
+                            CallArg { name: None, expr: Expr { kind: ExprKind::Bool(is_percent), span: sp, inferred_type: None } },
+                        ],
+                    },
+                    span: sp,
+                    inferred_type: None,
+                };
+                continue;
+            }
             // `as Type` cast
             if self.check(&TokenKind::As) && 13 >= min_prec {
                 let sp = self.bump().span;
@@ -942,9 +979,28 @@ impl Parser {
                 self.bump();
                 Ok(Expr { kind: ExprKind::Other("InterpStringExpr".into()), span: tok.span, inferred_type: None })
             }
-            TokenKind::UnitLit(_) => {
+            TokenKind::UnitLit(text) => {
                 self.bump();
-                Ok(Expr { kind: ExprKind::Other("UnitLiteralExpr".into()), span: tok.span, inferred_type: None })
+                let callee = Expr {
+                    kind: ExprKind::Index {
+                        object: Box::new(Expr { kind: ExprKind::Name("SharpUnits".into()), span: tok.span, inferred_type: None }),
+                        key: Box::new(Expr { kind: ExprKind::String("parse".into()), span: tok.span, inferred_type: None }),
+                        is_dot: true,
+                    },
+                    span: tok.span,
+                    inferred_type: None,
+                };
+                Ok(Expr {
+                    kind: ExprKind::Call {
+                        callee: Box::new(callee),
+                        args: vec![CallArg {
+                            name: None,
+                            expr: Expr { kind: ExprKind::String(text), span: tok.span, inferred_type: None },
+                        }],
+                    },
+                    span: tok.span,
+                    inferred_type: None,
+                })
             }
             TokenKind::Ident(name) => {
                 self.bump();

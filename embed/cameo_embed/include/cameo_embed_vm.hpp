@@ -239,6 +239,7 @@ enum class Status : uint8_t {
     Breakpoint = 27,
     Stepped = 28,
     WatchpointHit = 29,
+    StringPoolExhausted = 30,
 };
 
 /// Opcodes matching Cameo.Embed.EmbedOpCode bit-for-bit.
@@ -312,6 +313,7 @@ enum class NamespaceId : uint16_t {
     Axi = 2,
     Dbg = 3,
     Ptr = 4,
+    String = 5,
 };
 
 enum class StandardHostId : uint16_t {
@@ -424,6 +426,31 @@ enum class BuiltinId : uint16_t {
     DbgExpectEq = 268,
     DbgHexdumpBuiltin = 269,
     DbgLogHexBuiltin = 270,
+    // Static-arena string.* builtins (350..373, zero-heap .bss arena)
+    StrLen = 350,
+    StrUpper = 351,
+    StrLower = 352,
+    StrCapitalize = 353,
+    StrTitle = 354,
+    StrTrim = 355,
+    StrLTrim = 356,
+    StrRTrim = 357,
+    StrStartsWith = 358,
+    StrEndsWith = 359,
+    StrContains = 360,
+    StrRemovePrefix = 361,
+    StrRemoveSuffix = 362,
+    StrCount = 363,
+    StrIndexOf = 364,
+    StrLastIndexOf = 365,
+    StrIsAlpha = 366,
+    StrIsDigit = 367,
+    StrIsAlnum = 368,
+    StrIsSpace = 369,
+    StrIsLower = 370,
+    StrIsUpper = 371,
+    StrPartition = 372,
+    StrRPartition = 373,
 };
 
 enum class ValueKind : uint8_t {
@@ -625,6 +652,8 @@ struct PoolWatermark {
     uint16_t closure_upvals_used{0};
     uint16_t records_used{0};
     uint16_t record_slots_used{0};
+    uint16_t dyn_strs_used{0};
+    uint16_t str_arena_used{0};
 };
 
 /// Result of a VM invocation (value count + steps consumed + typed status).
@@ -1187,6 +1216,20 @@ class StaticVm {
     uint16_t records_used_{0};
     uint16_t record_slots_used_{0};
 
+    // Static .bss string arena for bounded zero-heap string operations
+    static constexpr uint32_t kDynStringBit = 0x80000000u;
+    static constexpr size_t MaxDynStrings = 64u;
+    static constexpr size_t MaxStringArenaBytes = 2048u;
+    struct DynStringDesc {
+        uint16_t off{0};
+        uint16_t len{0};
+        uint32_t hash{0};
+    };
+    char str_arena_[MaxStringArenaBytes]{};
+    DynStringDesc dyn_strs_[MaxDynStrings]{};
+    uint16_t dyn_strs_used_{0};
+    uint16_t str_arena_used_{0};
+
     Value module_exports_{};
     const volatile bool* abort_flag_{nullptr};
 
@@ -1424,10 +1467,10 @@ public:
 
     /// Snapshot current pool usage (typically right after run_main()) for O(1) periodic reset.
     [[nodiscard]] PoolWatermark mark_pools() const noexcept {
-        return {boxes_used_, closures_used_, closure_upvals_used_, records_used_, record_slots_used_};
+        return {boxes_used_, closures_used_, closure_upvals_used_, records_used_, record_slots_used_, dyn_strs_used_, str_arena_used_};
     }
 
-    /// Reclaim any temporary records/boxes/closures allocated after a saved PoolWatermark.
+    /// Reclaim any temporary records/boxes/closures/strings allocated after a saved PoolWatermark.
     void reset_pools_to(PoolWatermark mark) noexcept {
         if (mark.boxes_used < boxes_used_) {
             for (uint16_t i = mark.boxes_used; i < boxes_used_; ++i) boxes_[i] = Value::nil();
@@ -1458,6 +1501,8 @@ public:
             }
             record_slots_used_ = mark.record_slots_used;
         }
+        if (mark.dyn_strs_used < dyn_strs_used_) dyn_strs_used_ = mark.dyn_strs_used;
+        if (mark.str_arena_used < str_arena_used_) str_arena_used_ = mark.str_arena_used;
     }
 
     /// Execute the top-level chunk (proto 0) to initialize globals/functions and capture exports.
@@ -1729,6 +1774,8 @@ private:
         closure_upvals_used_ = 0;
         records_used_ = 0;
         record_slots_used_ = 0;
+        dyn_strs_used_ = 0;
+        str_arena_used_ = 0;
         module_exports_ = Value::nil();
         active_frame_count_ = 0;
         active_top_ = 0;
@@ -1916,6 +1963,11 @@ private:
     }
 
     [[nodiscard]] StringView string_view_of(uint32_t sid) const noexcept {
+        if ((sid & kDynStringBit) != 0u) {
+            const uint32_t idx = sid & ~kDynStringBit;
+            if (idx >= dyn_strs_used_) return {};
+            return StringView(str_arena_ + dyn_strs_[idx].off, dyn_strs_[idx].len);
+        }
         if (sid >= string_count_) return {};
         const uint8_t* sd = image_ + strings_off_ + static_cast<size_t>(sid) * kStringDescSize;
         const uint32_t off = detail::read_u32(sd + 0);
@@ -1924,9 +1976,27 @@ private:
     }
 
     [[nodiscard]] uint32_t string_hash(uint32_t sid) const noexcept {
+        if ((sid & kDynStringBit) != 0u) {
+            const uint32_t idx = sid & ~kDynStringBit;
+            return idx < dyn_strs_used_ ? dyn_strs_[idx].hash : 0u;
+        }
         if (sid >= string_count_) return 0u;
         const uint8_t* sd = image_ + strings_off_ + static_cast<size_t>(sid) * kStringDescSize;
         return detail::read_u32(sd + 8);
+    }
+
+    [[nodiscard]] bool alloc_dyn_string(const char* data, size_t len, Value& out) noexcept {
+        if (dyn_strs_used_ >= MaxDynStrings) return false;
+        if (len + 1u > MaxStringArenaBytes - str_arena_used_) return false;
+        const uint16_t off = str_arena_used_;
+        for (size_t i = 0; i < len; ++i) str_arena_[off + i] = data[i];
+        str_arena_[off + len] = '\0';
+        const uint16_t idx = dyn_strs_used_++;
+        str_arena_used_ = static_cast<uint16_t>(off + len + 1u);
+        const StringView sv(str_arena_ + off, len);
+        dyn_strs_[idx] = {off, static_cast<uint16_t>(len), fnv1a32(sv)};
+        out = Value::from_string_id(kDynStringBit | static_cast<uint32_t>(idx));
+        return true;
     }
 
     [[nodiscard]] Status validate_proto_code(const detail::ProtoHeader& ph) const noexcept {
@@ -2430,6 +2500,37 @@ private:
             if (detail::eq_sv(field, "hwsched_dispatches")) return Value::from_host_fn(static_cast<uint16_t>(StandardHostId::HwSchedDispatches));
             return Value::nil();
         }
+        if (ns == NamespaceId::String) {
+            return resolve_string_method(field);
+        }
+        return Value::nil();
+    }
+
+    [[nodiscard]] static Value resolve_string_method(StringView field) noexcept {
+        if (detail::eq_sv(field, "len")) return Value::from_builtin_fn(BuiltinId::StrLen);
+        if (detail::eq_sv(field, "upper")) return Value::from_builtin_fn(BuiltinId::StrUpper);
+        if (detail::eq_sv(field, "lower")) return Value::from_builtin_fn(BuiltinId::StrLower);
+        if (detail::eq_sv(field, "capitalize")) return Value::from_builtin_fn(BuiltinId::StrCapitalize);
+        if (detail::eq_sv(field, "title")) return Value::from_builtin_fn(BuiltinId::StrTitle);
+        if (detail::eq_sv(field, "trim")) return Value::from_builtin_fn(BuiltinId::StrTrim);
+        if (detail::eq_sv(field, "ltrim")) return Value::from_builtin_fn(BuiltinId::StrLTrim);
+        if (detail::eq_sv(field, "rtrim")) return Value::from_builtin_fn(BuiltinId::StrRTrim);
+        if (detail::eq_sv(field, "startswith")) return Value::from_builtin_fn(BuiltinId::StrStartsWith);
+        if (detail::eq_sv(field, "endswith")) return Value::from_builtin_fn(BuiltinId::StrEndsWith);
+        if (detail::eq_sv(field, "contains")) return Value::from_builtin_fn(BuiltinId::StrContains);
+        if (detail::eq_sv(field, "removeprefix")) return Value::from_builtin_fn(BuiltinId::StrRemovePrefix);
+        if (detail::eq_sv(field, "removesuffix")) return Value::from_builtin_fn(BuiltinId::StrRemoveSuffix);
+        if (detail::eq_sv(field, "count")) return Value::from_builtin_fn(BuiltinId::StrCount);
+        if (detail::eq_sv(field, "indexOf")) return Value::from_builtin_fn(BuiltinId::StrIndexOf);
+        if (detail::eq_sv(field, "lastIndexOf")) return Value::from_builtin_fn(BuiltinId::StrLastIndexOf);
+        if (detail::eq_sv(field, "isalpha")) return Value::from_builtin_fn(BuiltinId::StrIsAlpha);
+        if (detail::eq_sv(field, "isdigit")) return Value::from_builtin_fn(BuiltinId::StrIsDigit);
+        if (detail::eq_sv(field, "isalnum")) return Value::from_builtin_fn(BuiltinId::StrIsAlnum);
+        if (detail::eq_sv(field, "isspace")) return Value::from_builtin_fn(BuiltinId::StrIsSpace);
+        if (detail::eq_sv(field, "islower")) return Value::from_builtin_fn(BuiltinId::StrIsLower);
+        if (detail::eq_sv(field, "isupper")) return Value::from_builtin_fn(BuiltinId::StrIsUpper);
+        if (detail::eq_sv(field, "partition")) return Value::from_builtin_fn(BuiltinId::StrPartition);
+        if (detail::eq_sv(field, "rpartition")) return Value::from_builtin_fn(BuiltinId::StrRPartition);
         return Value::nil();
     }
 
@@ -3077,6 +3178,199 @@ private:
                                        static_cast<uint64_t>(args[1].as_int())));
                 return Status::Ok;
             }
+            // ---------------- Static-arena string.* builtins (zero-heap .bss) ----------------
+            case BuiltinId::StrLen: {
+                if (nargs < 1 || !args[0].is_string()) return Status::TypeError;
+                emit1(Value::from_int(static_cast<int64_t>(string_view_of(args[0].as_string_id()).size())));
+                return Status::Ok;
+            }
+            case BuiltinId::StrUpper:
+            case BuiltinId::StrLower:
+            case BuiltinId::StrCapitalize:
+            case BuiltinId::StrTitle: {
+                if (nargs < 1 || !args[0].is_string()) return Status::TypeError;
+                const StringView sv = string_view_of(args[0].as_string_id());
+                if (sv.size() == 0u) { emit1(args[0]); return Status::Ok; }
+                char buf[MaxStringArenaBytes];
+                if (sv.size() >= MaxStringArenaBytes) return Status::StringPoolExhausted;
+                auto is_alpha = [](char c) noexcept { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+                auto to_up = [](char c) noexcept { return (c >= 'a' && c <= 'z') ? static_cast<char>(c - 32) : c; };
+                auto to_lo = [](char c) noexcept { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + 32) : c; };
+                bool prev_cased = false;
+                for (size_t i = 0; i < sv.size(); ++i) {
+                    const char ch = sv[i];
+                    if (fn == BuiltinId::StrUpper) buf[i] = to_up(ch);
+                    else if (fn == BuiltinId::StrLower) buf[i] = to_lo(ch);
+                    else if (fn == BuiltinId::StrCapitalize) buf[i] = (i == 0u) ? to_up(ch) : to_lo(ch);
+                    else {
+                        if (is_alpha(ch)) { buf[i] = prev_cased ? to_lo(ch) : to_up(ch); prev_cased = true; }
+                        else { buf[i] = ch; prev_cased = false; }
+                    }
+                }
+                Value res = Value::nil();
+                if (!alloc_dyn_string(buf, sv.size(), res)) return Status::StringPoolExhausted;
+                emit1(res);
+                return Status::Ok;
+            }
+            case BuiltinId::StrTrim:
+            case BuiltinId::StrLTrim:
+            case BuiltinId::StrRTrim: {
+                if (nargs < 1 || !args[0].is_string()) return Status::TypeError;
+                const StringView sv = string_view_of(args[0].as_string_id());
+                const bool has_chars = nargs >= 2 && !args[1].is_nil();
+                if (has_chars && !args[1].is_string()) return Status::TypeError;
+                const StringView chars = has_chars ? string_view_of(args[1].as_string_id()) : StringView{};
+                auto match_ch = [&](char ch) noexcept {
+                    if (!has_chars) return ch == ' ' || (ch >= '\t' && ch <= '\r');
+                    for (size_t k = 0; k < chars.size(); ++k) if (chars[k] == ch) return true;
+                    return false;
+                };
+                size_t a = 0u, b = sv.size();
+                if (fn != BuiltinId::StrRTrim) while (a < b && match_ch(sv[a])) ++a;
+                if (fn != BuiltinId::StrLTrim) while (b > a && match_ch(sv[b - 1u])) --b;
+                if (a == 0u && b == sv.size()) { emit1(args[0]); return Status::Ok; }
+                Value res = Value::nil();
+                if (!alloc_dyn_string(sv.data() + a, b - a, res)) return Status::StringPoolExhausted;
+                emit1(res);
+                return Status::Ok;
+            }
+            case BuiltinId::StrStartsWith:
+            case BuiltinId::StrEndsWith:
+            case BuiltinId::StrContains: {
+                if (nargs < 2 || !args[0].is_string() || !args[1].is_string()) return Status::TypeError;
+                const StringView s = string_view_of(args[0].as_string_id());
+                const StringView sub = string_view_of(args[1].as_string_id());
+                bool ok = false;
+                if (sub.size() <= s.size()) {
+                    if (fn == BuiltinId::StrStartsWith) {
+                        ok = detail::eq_sv(StringView(s.data(), sub.size()), sub);
+                    } else if (fn == BuiltinId::StrEndsWith) {
+                        ok = detail::eq_sv(StringView(s.data() + (s.size() - sub.size()), sub.size()), sub);
+                    } else {
+                        for (size_t p = 0; p + sub.size() <= s.size(); ++p) {
+                            if (detail::eq_sv(StringView(s.data() + p, sub.size()), sub)) { ok = true; break; }
+                        }
+                    }
+                }
+                emit1(Value::from_bool(ok));
+                return Status::Ok;
+            }
+            case BuiltinId::StrRemovePrefix:
+            case BuiltinId::StrRemoveSuffix: {
+                if (nargs < 2 || !args[0].is_string() || !args[1].is_string()) return Status::TypeError;
+                const StringView s = string_view_of(args[0].as_string_id());
+                const StringView aff = string_view_of(args[1].as_string_id());
+                if (aff.size() == 0u || aff.size() > s.size()) { emit1(args[0]); return Status::Ok; }
+                if (fn == BuiltinId::StrRemovePrefix) {
+                    if (!detail::eq_sv(StringView(s.data(), aff.size()), aff)) { emit1(args[0]); return Status::Ok; }
+                    Value res = Value::nil();
+                    if (!alloc_dyn_string(s.data() + aff.size(), s.size() - aff.size(), res)) return Status::StringPoolExhausted;
+                    emit1(res);
+                    return Status::Ok;
+                }
+                if (!detail::eq_sv(StringView(s.data() + (s.size() - aff.size()), aff.size()), aff)) { emit1(args[0]); return Status::Ok; }
+                Value res = Value::nil();
+                if (!alloc_dyn_string(s.data(), s.size() - aff.size(), res)) return Status::StringPoolExhausted;
+                emit1(res);
+                return Status::Ok;
+            }
+            case BuiltinId::StrCount: {
+                if (nargs < 2 || !args[0].is_string() || !args[1].is_string()) return Status::TypeError;
+                const StringView s = string_view_of(args[0].as_string_id());
+                const StringView sub = string_view_of(args[1].as_string_id());
+                if (sub.size() == 0u) { emit1(Value::from_int(static_cast<int64_t>(s.size() + 1u))); return Status::Ok; }
+                int64_t cnt = 0;
+                for (size_t p = 0; p + sub.size() <= s.size();) {
+                    if (detail::eq_sv(StringView(s.data() + p, sub.size()), sub)) { ++cnt; p += sub.size(); }
+                    else { ++p; }
+                }
+                emit1(Value::from_int(cnt));
+                return Status::Ok;
+            }
+            case BuiltinId::StrIndexOf:
+            case BuiltinId::StrLastIndexOf: {
+                if (nargs < 2 || !args[0].is_string() || !args[1].is_string()) return Status::TypeError;
+                const StringView s = string_view_of(args[0].as_string_id());
+                const StringView sub = string_view_of(args[1].as_string_id());
+                if (fn == BuiltinId::StrIndexOf) {
+                    int64_t start = (nargs >= 3 && args[2].is_int()) ? args[2].as_int() : 0;
+                    if (start < 0) { start += static_cast<int64_t>(s.size()); if (start < 0) start = 0; }
+                    if (static_cast<size_t>(start) > s.size() || sub.size() > s.size()) { emit1(Value::from_int(-1)); return Status::Ok; }
+                    for (size_t p = static_cast<size_t>(start); p + sub.size() <= s.size(); ++p) {
+                        if (detail::eq_sv(StringView(s.data() + p, sub.size()), sub)) { emit1(Value::from_int(static_cast<int64_t>(p))); return Status::Ok; }
+                    }
+                    emit1(Value::from_int(-1));
+                    return Status::Ok;
+                }
+                if (sub.size() > s.size()) { emit1(Value::from_int(-1)); return Status::Ok; }
+                for (size_t p = s.size() - sub.size() + 1u; p-- > 0u;) {
+                    if (detail::eq_sv(StringView(s.data() + p, sub.size()), sub)) { emit1(Value::from_int(static_cast<int64_t>(p))); return Status::Ok; }
+                }
+                emit1(Value::from_int(-1));
+                return Status::Ok;
+            }
+            case BuiltinId::StrIsAlpha:
+            case BuiltinId::StrIsDigit:
+            case BuiltinId::StrIsAlnum:
+            case BuiltinId::StrIsSpace:
+            case BuiltinId::StrIsLower:
+            case BuiltinId::StrIsUpper: {
+                if (nargs < 1 || !args[0].is_string()) return Status::TypeError;
+                const StringView s = string_view_of(args[0].as_string_id());
+                if (s.size() == 0u) { emit1(Value::from_bool(false)); return Status::Ok; }
+                bool ok = true;
+                bool has_cased = false;
+                for (size_t i = 0; i < s.size(); ++i) {
+                    const char ch = s[i];
+                    const bool lo = (ch >= 'a' && ch <= 'z');
+                    const bool up = (ch >= 'A' && ch <= 'Z');
+                    const bool di = (ch >= '0' && ch <= '9');
+                    const bool sp = (ch == ' ' || (ch >= '\t' && ch <= '\r'));
+                    if (fn == BuiltinId::StrIsAlpha && !(lo || up)) { ok = false; break; }
+                    if (fn == BuiltinId::StrIsDigit && !di) { ok = false; break; }
+                    if (fn == BuiltinId::StrIsAlnum && !(lo || up || di)) { ok = false; break; }
+                    if (fn == BuiltinId::StrIsSpace && !sp) { ok = false; break; }
+                    if (fn == BuiltinId::StrIsLower) { if (up) { ok = false; break; } if (lo) has_cased = true; }
+                    if (fn == BuiltinId::StrIsUpper) { if (lo) { ok = false; break; } if (up) has_cased = true; }
+                }
+                if (fn == BuiltinId::StrIsLower || fn == BuiltinId::StrIsUpper) ok = ok && has_cased;
+                emit1(Value::from_bool(ok));
+                return Status::Ok;
+            }
+            case BuiltinId::StrPartition:
+            case BuiltinId::StrRPartition: {
+                if (nargs < 2 || !args[0].is_string() || !args[1].is_string()) return Status::TypeError;
+                const StringView s = string_view_of(args[0].as_string_id());
+                const StringView sep = string_view_of(args[1].as_string_id());
+                if (sep.size() == 0u) return Status::TypeError;
+                size_t found = s.size() + 1u;
+                if (sep.size() <= s.size()) {
+                    if (fn == BuiltinId::StrPartition) {
+                        for (size_t p = 0; p + sep.size() <= s.size(); ++p) {
+                            if (detail::eq_sv(StringView(s.data() + p, sep.size()), sep)) { found = p; break; }
+                        }
+                    } else {
+                        for (size_t p = s.size() - sep.size() + 1u; p-- > 0u;) {
+                            if (detail::eq_sv(StringView(s.data() + p, sep.size()), sep)) { found = p; break; }
+                        }
+                    }
+                }
+                Value empty_v = Value::nil();
+                if (!alloc_dyn_string("", 0u, empty_v)) return Status::StringPoolExhausted;
+                Value r0 = empty_v, r1 = empty_v, r2 = empty_v;
+                if (found > s.size()) {
+                    if (fn == BuiltinId::StrPartition) r0 = args[0]; else r2 = args[0];
+                } else {
+                    if (!alloc_dyn_string(s.data(), found, r0)) return Status::StringPoolExhausted;
+                    r1 = args[1];
+                    if (!alloc_dyn_string(s.data() + found + sep.size(), s.size() - found - sep.size(), r2)) return Status::StringPoolExhausted;
+                }
+                if (max_out > 0u) out[0] = r0;
+                if (max_out > 1u) out[1] = r1;
+                if (max_out > 2u) out[2] = r2;
+                got_out = max_out < 3u ? max_out : 3u;
+                return Status::Ok;
+            }
 #if CAMEO_EMBED_ENABLE_FLOAT
             case BuiltinId::IsNan:
                 if (nargs < 1 || !args[0].is_number()) return Status::TypeError;
@@ -3401,6 +3695,8 @@ private:
                                 static_cast<NamespaceId>(t.as_handle()), string_view_of(k.as_string_id()));
                         } else if (t.kind == ValueKind::Ptr && k.is_string()) {
                             stack_[base + static_cast<size_t>(i.a)] = resolve_ptr_method(string_view_of(k.as_string_id()));
+                        } else if (t.kind == ValueKind::String && k.is_string()) {
+                            stack_[base + static_cast<size_t>(i.a)] = resolve_string_method(string_view_of(k.as_string_id()));
                         } else {
                             return fail(Status::TypeError);
                         }
@@ -3416,6 +3712,8 @@ private:
                                 static_cast<NamespaceId>(t.as_handle()), string_view_of(k.as_string_id()));
                         } else if (t.kind == ValueKind::Ptr && k.is_string()) {
                             stack_[base + static_cast<size_t>(i.a)] = resolve_ptr_method(string_view_of(k.as_string_id()));
+                        } else if (t.kind == ValueKind::String && k.is_string()) {
+                            stack_[base + static_cast<size_t>(i.a)] = resolve_string_method(string_view_of(k.as_string_id()));
                         } else {
                             return fail(Status::TypeError);
                         }
@@ -3446,6 +3744,8 @@ private:
                             stack_[base + static_cast<size_t>(i.a)] = record_get(obj.as_handle(), k);
                         } else if (obj.kind == ValueKind::Ptr && k.is_string()) {
                             stack_[base + static_cast<size_t>(i.a)] = resolve_ptr_method(string_view_of(k.as_string_id()));
+                        } else if (obj.kind == ValueKind::String && k.is_string()) {
+                            stack_[base + static_cast<size_t>(i.a)] = resolve_string_method(string_view_of(k.as_string_id()));
                         } else if (obj.kind == ValueKind::Namespace && k.is_string()) {
                             stack_[base + static_cast<size_t>(i.a)] = resolve_namespace_field(
                                 static_cast<NamespaceId>(obj.as_handle()), string_view_of(k.as_string_id()));

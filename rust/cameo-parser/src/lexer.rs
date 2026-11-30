@@ -78,6 +78,7 @@ pub enum TokenKind {
     HashLBrace,   // #{
     EqTilde,      // =~
     BangTilde,    // !~
+    PlusMinus,    // +/- or ±
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -324,6 +325,14 @@ impl<'a> Lexer<'a> {
             (b'.', Some(b'.'), Some(b'.'), _) => {
                 self.bump(); self.bump(); self.bump();
                 TokenKind::DotDotDot
+            }
+            (b'+', Some(b'/'), Some(b'-'), _) => {
+                self.bump(); self.bump(); self.bump();
+                TokenKind::PlusMinus
+            }
+            (0xC2, Some(0xB1), _, _) => {
+                self.bump(); self.bump();
+                TokenKind::PlusMinus
             }
             (b'>', Some(b'>'), _, _) => { self.bump(); self.bump(); TokenKind::Shr }
             (b'<', Some(b'<'), _, _) => { self.bump(); self.bump(); TokenKind::Shl }
