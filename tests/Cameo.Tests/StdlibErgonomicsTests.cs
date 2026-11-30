@@ -150,7 +150,8 @@ public sealed class StdlibErgonomicsTests
             export fn shift_check(x: integer, n: integer) -> integer {
                 var acc = x >>> n
                 acc >>>= 1
-                return acc
+                let c = math.clamp(acc, -10, 10)
+                return c + math.gcd(48, 18) + math.lcm(12, 18)
             }
             """;
         var compiled = Cameo.Embed.EmbedCompiler.Compile(src, "ashr_embed.cameo");

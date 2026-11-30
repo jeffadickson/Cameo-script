@@ -360,7 +360,7 @@ enum class BuiltinId : uint16_t {
     Abs = 100, Floor = 101, Ceil = 102, Min = 103, Max = 104,
     Fmod = 105, ToInteger = 106, Ult = 107,
     IsNan = 108, IsInf = 109, IsFinite = 110, IsClose = 111,
-    Atan2 = 112,
+    Atan2 = 112, Clamp = 113, Gcd = 114, Lcm = 115,
     // First-class Ptr constructors, methods, and typed MMIO offset/bitfield overlays (200..229)
     PtrOf = 200,
     PtrNull = 201,
@@ -2314,6 +2314,9 @@ private:
             if (detail::eq_sv(field, "fmod")) return Value::from_builtin_fn(BuiltinId::Fmod);
             if (detail::eq_sv(field, "tointeger")) return Value::from_builtin_fn(BuiltinId::ToInteger);
             if (detail::eq_sv(field, "ult")) return Value::from_builtin_fn(BuiltinId::Ult);
+            if (detail::eq_sv(field, "clamp")) return Value::from_builtin_fn(BuiltinId::Clamp);
+            if (detail::eq_sv(field, "gcd")) return Value::from_builtin_fn(BuiltinId::Gcd);
+            if (detail::eq_sv(field, "lcm")) return Value::from_builtin_fn(BuiltinId::Lcm);
 #if CAMEO_EMBED_ENABLE_FLOAT
             if (detail::eq_sv(field, "pi")) return Value::from_float(3.14159265358979323846);
             if (detail::eq_sv(field, "huge")) return Value::from_float(std::numeric_limits<double>::infinity());
@@ -3002,6 +3005,42 @@ private:
                     if (lt) best = args[i];
                 }
                 emit1(best);
+                return Status::Ok;
+            }
+            case BuiltinId::Clamp: {
+                if (nargs < 3) return Status::TypeError;
+                bool lo_gt_hi = false;
+                Status st = values_lt(args[2], args[1], lo_gt_hi);
+                if (st != Status::Ok) return st;
+                if (lo_gt_hi) return Status::TypeError;
+                bool lt_lo = false;
+                st = values_lt(args[0], args[1], lt_lo);
+                if (st != Status::Ok) return st;
+                if (lt_lo) { emit1(args[1]); return Status::Ok; }
+                bool gt_hi = false;
+                st = values_lt(args[2], args[0], gt_hi);
+                if (st != Status::Ok) return st;
+                emit1(gt_hi ? args[2] : args[0]);
+                return Status::Ok;
+            }
+            case BuiltinId::Gcd: {
+                if (nargs < 2 || !args[0].is_int() || !args[1].is_int()) return Status::TypeError;
+                const int64_t sa = args[0].as_int(), sb = args[1].as_int();
+                uint64_t a = sa < 0 ? static_cast<uint64_t>(detail::wrap_neg(sa)) : static_cast<uint64_t>(sa);
+                uint64_t b = sb < 0 ? static_cast<uint64_t>(detail::wrap_neg(sb)) : static_cast<uint64_t>(sb);
+                while (b != 0u) { const uint64_t t = a % b; a = b; b = t; }
+                emit1(Value::from_int(static_cast<int64_t>(a)));
+                return Status::Ok;
+            }
+            case BuiltinId::Lcm: {
+                if (nargs < 2 || !args[0].is_int() || !args[1].is_int()) return Status::TypeError;
+                const int64_t sa = args[0].as_int(), sb = args[1].as_int();
+                uint64_t a = sa < 0 ? static_cast<uint64_t>(detail::wrap_neg(sa)) : static_cast<uint64_t>(sa);
+                uint64_t b = sb < 0 ? static_cast<uint64_t>(detail::wrap_neg(sb)) : static_cast<uint64_t>(sb);
+                if (a == 0u || b == 0u) { emit1(Value::from_int(0)); return Status::Ok; }
+                uint64_t x = a, y = b;
+                while (y != 0u) { const uint64_t t = x % y; x = y; y = t; }
+                emit1(Value::from_int(static_cast<int64_t>((a / x) * b)));
                 return Status::Ok;
             }
             case BuiltinId::Fmod: {

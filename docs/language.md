@@ -228,10 +228,19 @@ across `parallel.map` workers.
 For scientific scripting, `FloatArray` supports `freeze`, `List<number>` conversion
 (`FloatArray.from(list)` / `toList()`), cross-worker `parallel.map` transfer, `std`,
 `median`, `quantile`, `cumsum`, `diff`, and 1D `FloatArray.interp(x, xp, fp)`. `math`
-provides `isnan`, `isinf`, `isfinite`, `isclose`, and the explicitly seeded, zero-global-state
-`math.rng(seed)` (`float`, `int`, `normal`, `floats`, `normals`, `clone`) available even
-under `--hermetic`. Non-sandboxed/non-hermetic `CameoEngine` and `cameo` CLI also enable
-`hdf5` (`Cameo.Hdf5`) and `fst` (`Cameo.Fst`, with unified `.` calls on `FstWriter`).
+provides `isnan`, `isinf`, `isfinite`, `isclose`, `clamp`, `lerp`, `gcd`, `lcm`, and the
+explicitly seeded, zero-global-state `math.rng(seed)` (`float`, `int`, `normal`, `floats`,
+`normals`, `clone`) available even under `--hermetic`. Non-sandboxed/non-hermetic
+`CameoEngine` and `cameo` CLI also enable `hdf5` (`Cameo.Hdf5`) and `fst` (`Cameo.Fst`,
+with unified `.` calls on `FstWriter`).
+
+### Structured file I/O, everyday helpers & hardware/formal extensions
+
+- **File load/save & Verilog memory images (`docs/requirements/file-io.md`)**:
+  - Raw binary & lines: `fs.read`, `fs.write`, `fs.append`, `fs.readLines`, `fs.writeLines`.
+  - Format helpers (omitted in `--hermetic`/`--sandboxed`, honoring `FilePolicy`): `json.load`/`json.save`, `csv.load`/`csv.save` (accepting `List`/`Dict` rows), `hex.load`/`hex.save`, and Verilog `$readmemh`/`$readmemb` `hex.readmem`/`hex.writemem` (with pure hermetic string codecs `hex.parseMem`/`hex.formatMem`).
+- **Collection, string & crypto helpers**: `Dict.pop`, `Dict.setDefault`, `Dict.update`, tuple-typed `Dict.items() -> List<{K, V}>`, `string.padStart`, `string.padEnd`, literal 0-based `string.indexOf`/`lastIndexOf`, and hermetic `crypto.sha256`/`sha512`/`hmac`.
+- **Hardware & formal core (`CAMEO-HL-001..005`)**: signed arithmetic right shift `>>>`/`>>>=`, compile-time-checked `Bv<N>`/`SInt<N>`, hermetic `bit.*` (`bv`, `sint`, `bits`, `concat`, `rep`, `zext`, `sext`, `popcnt`, `ashr`, `clz`, `ctz`, `rotl`, `rotr`, `bswap`, `reverse`), declaration `@attributes`, canonical JSON AST export `cameo ast [--no-check] <file.cameo>` (`cameo.ast.v1`, schema at `docs/schemas/cameo.ast.v1.schema.json`), `Cameo.Formal` prelude (`formal.d.tl`: `prev`, `past`, `initstate`, `rose`, `fell`, `stable`, `changed`, `forall`, `exists`, `assume`, `cover`, `assert_prop`, `implies`, `iff`), and synchronized Rust crate `rust/cameo-parser`.
 
 ### Canonical formatter (`cameo fmt`) and VS Code syntax highlighting
 

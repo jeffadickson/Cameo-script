@@ -12,9 +12,13 @@
   - Native physical unit literals (`2.5V`, `100nF`, `4.7kOhm`, `40mm`) and ISO 80000 compile-time dimension/affine safety (`Cameo.Units` / [SharpUnits](https://github.com/jeffadickson/SharpUnits), including `units.range` and `units.tol`).
   - Checked/saturating/wrapping integers, SIMD batch ops, Q32.32 `Fixed64`, and IEEE 754 `Decimal64`/`Decimal128` (`Cameo.SafeNumerics` / [SharpSafeNumerics](https://github.com/jeffadickson/SharpSafeNumerics)).
   - `FloatArray` (SIMD vector math, stats, quantiles, 1D interpolation, freeze), HDF5 (`Cameo.Hdf5`), GTKWave `.fst` waveforms (`Cameo.Fst`), and IL JIT tiering (`Cameo.Jit`).
+- **Hardware & formal verification core (`CAMEO-HL-001..005`)**:
+  - Signed arithmetic right shift `>>>` / `>>>=` (across .NET VM, IL JIT, C++20 `Cameo.Embed`/NexRT, and Rust), first-class compile-time-checked arbitrary-width bitvectors `Bv<N>` / `SInt<N>`, hermetic `bit.*` intrinsics (`bv`, `sint`, `bits`, `concat`, `rep`, `zext`, `sext`, `popcnt`, `ashr`, `clz`, `ctz`, `rotl`, `rotr`, `bswap`, `reverse`), declaration `@attributes`, canonical type-checked JSON AST export (`cameo ast [--no-check]`, schema [`docs/schemas/cameo.ast.v1.schema.json`](docs/schemas/cameo.ast.v1.schema.json)), [`formal.d.tl`](src/Cameo.Runtime/Types/prelude/formal.d.tl) temporal/verification prelude, and synchronized Rust crate [`rust/cameo-parser`](rust/cameo-parser) with differential conformance tests.
+- **Structured file I/O & everyday stdlib**:
+  - Policy-checked railway one-call `fs.read`/`write`/`append`/`readLines`/`writeLines`, `json.load`/`save`, `csv.load`/`save`, `hex.load`/`save`, and IEEE 1800 Verilog `$readmemh`/`$readmemb` `hex.readmem`/`writemem` (plus hermetic `hex.parseMem`/`formatMem`), `Dict.pop`/`setDefault`/`update`, `math.clamp`/`lerp`/`gcd`/`lcm`, `string.padStart`/`padEnd`/`indexOf`/`lastIndexOf`, and hermetic `crypto.sha256`/`sha512`/`hmac`.
 - **Typed .NET host interop**: `Register`, `Expose` (`[Expose]`/`[Hide]`), `DefineValue`, and `DeclareGlobal` wired directly into the static type checker (including compile-time named arguments).
 - **`Cameo.Embed` — static C++20 embedded VM & hardware debugger**:
-  - Compiles a strict zero-heap subset (including immutable/`mut` records and non-recursive scalar-payload `union`s; no units, no dynamic dictionaries/maps, no heap strings, integer-only by default) to 8-byte-aligned Castagnoli CRC-32C `CEMB` v1 packages, freestanding C++20 `.rodata` headers, UART hex streams, and `.cemb.map.json` source-line debug maps.
+  - Compiles a strict zero-heap subset (including immutable/`mut` records, non-recursive scalar-payload `union`s, `>>>`, and `math.clamp`/`gcd`/`lcm`; no units, no dynamic dictionaries/maps, no heap strings, integer-only by default) to 8-byte-aligned Castagnoli CRC-32C `CEMB` v1 packages, freestanding C++20 `.rodata` headers, UART hex streams, and `.cemb.map.json` source-line debug maps.
   - Standalone zero-heap, zero-exceptions, zero-RTTI, zero-constructor C++20 `StaticVm` (`embed/cameo_embed/include/cameo_embed_vm.hpp`) with optional 8-byte `CAMEO_EMBED_COMPACT_32=1` mode (~50% SRAM reduction on 32-bit MCUs).
   - First-class `Ptr` values & zero-overhead struct/bitfield overlays (`read/write*_at`, `bits32_at`, `rmw_bits32_at`), CMSIS-SVD / board register-map generator (`--gen-regmap`), explicit `axi.*` MMIO/burst/watchpoints/`BusTraceRing` → GTKWave `.fst` (`--trace-to-fst`), `dbg.*` bitfields/hexdump/trace, `rtos.*` task/queue/DMA/HWSched inspection, on-target PC breakpoints & resumable single-stepping, power-fail-atomic `JournalFsScriptStore` flash slots, and live UART hot-loading (`--upload`) verified on QEMU ARM Cortex-M3 (`mps2-an385`).
 
@@ -23,8 +27,8 @@
 | Path | Description |
 | --- | --- |
 | `src/Cameo.Runtime` | Core bytecode VM, parser, static type checker, compiler, stdlib, host interop, security policies |
-| `src/Cameo` | Managed `CameoEngine`, formatter (`CameoFormatter`), Language Server (`CameoLspServer`), and command layer (`Cameo.Language`) |
-| `src/Cameo.Cli` | `cameo` CLI (`run`, `check`, `test`, `fmt`, `lsp`, `dump`, `repl`, `embed`, `-e`/`-n`/`-p`) |
+| `src/Cameo` | Managed `CameoEngine`, formatter (`CameoFormatter`), Language Server (`CameoLspServer`), canonical AST serializer (`CameoAstSerializer`), and command layer |
+| `src/Cameo.Cli` | `cameo` CLI (`run`, `check`, `ast`, `test`, `fmt`, `lsp`, `dump`, `repl`, `embed`, `-e`/`-n`/`-p`) |
 | `src/Cameo.Embed` | Embedded profile compiler, `CEMB` v1 emitter, SVD regmap generator, FST exporter, uploader & remote debugger |
 | `src/Cameo.Jit` | .NET IL JIT compiler (`IlCompiler`, `JitLibrary`) |
 | `src/Cameo.Fst` | GTKWave `.fst` waveform reader/writer |
@@ -35,9 +39,10 @@
 | `src/Cameo.Cosim` | Target-agnostic co-simulation contracts (`ICosimModel`, `CosimHub`, checkpoint/rollback, TCP/NDJSON listeners, DRAM/SPI/I2C/AXI4 behavioral mocks) |
 | `src/Cameo.Netlist.Scripting` | Hermetic Cameo 1.0 + ISO 80000 `SharpUnits` netlist scripting frontend (`net.*`) and `CameoScriptMockModel` |
 | `embed/cameo_embed` | Standalone freestanding C++20 `StaticVm` + NexRT adapter (`cameo_embed_vm.hpp`, `cameo_embed_nexrt.hpp`) |
+| `rust/cameo-parser` | Zero-dependency Rust lexer, parser, and canonical `cameo.ast.v1` JSON AST crate with C# differential conformance tests |
 | `examples/` | 24 runnable Cameo 1.0 programs (all `fmt --check` verified) + managed `CameoHost` sample |
 | `editors/vscode/` | VS Code syntax highlighting (`source.cameo`), save-time diagnostics, and built-in `cameo lsp` integration |
-| `docs/` | Cameo 1.0 specification (`spec-v1.md`), language guide (`language.md`), embedded VM guide (`embed.md`), authoring, embedding, JIT |
+| `docs/` | Cameo 1.0 specification (`spec-v1.md`), StrictDoc specs (`requirements/`), JSON Schemas (`schemas/`), language guide (`language.md`), embedded VM guide (`embed.md`) |
 | `tests/Cameo.Tests` | xUnit, CsCheck, and Hedgehog test suite |
 
 ## Quick Start
