@@ -82,6 +82,50 @@ public sealed class StdlibErgonomicsTests
     }
 
     [Fact]
+    public void StringHelpers_AffixesPartitionCaseAndPredicates()
+    {
+        using var engine = CameoEngine.CreateHermetic();
+        var values = engine.RunString("""
+            let p1 = "reg_ctrl".removeprefix("reg_")
+            let p2 = "reg_ctrl".removeprefix("mem_")
+            let s1 = "rom.hex".removesuffix(".hex")
+            let cnt = "banana".count("an")
+            let a, sep, b = "host:8080:extra".partition(":")
+            let ra, rsep, rb = "a.b.c".rpartition(".")
+            let rs = "a/b/c/d".rsplit("/", 1)
+            let tr = "///path///".trim("/")
+            let cap = "hELLo".capitalize()
+            let ttl = "hello_world foo-bar".title()
+            return p1, p2, s1, cnt, a, sep, b, ra, rsep, rb, rs[1], rs[2], tr, cap, ttl,
+                "abc".isalpha(), "123".isdigit(), "ab12".isalnum(), " \t\n".isspace(),
+                "abc_1".islower(), "ABC_1".isupper(), "123".islower(), "".isalpha()
+            """);
+        Assert.Equal("ctrl", values[0].AsString);
+        Assert.Equal("reg_ctrl", values[1].AsString);
+        Assert.Equal("rom", values[2].AsString);
+        Assert.Equal(2L, values[3].I);
+        Assert.Equal("host", values[4].AsString);
+        Assert.Equal(":", values[5].AsString);
+        Assert.Equal("8080:extra", values[6].AsString);
+        Assert.Equal("a.b", values[7].AsString);
+        Assert.Equal(".", values[8].AsString);
+        Assert.Equal("c", values[9].AsString);
+        Assert.Equal("a/b/c", values[10].AsString);
+        Assert.Equal("d", values[11].AsString);
+        Assert.Equal("path", values[12].AsString);
+        Assert.Equal("Hello", values[13].AsString);
+        Assert.Equal("Hello_World Foo-Bar", values[14].AsString);
+        Assert.True(values[15].IsTruthy);
+        Assert.True(values[16].IsTruthy);
+        Assert.True(values[17].IsTruthy);
+        Assert.True(values[18].IsTruthy);
+        Assert.True(values[19].IsTruthy);
+        Assert.True(values[20].IsTruthy);
+        Assert.False(values[21].IsTruthy);
+        Assert.False(values[22].IsTruthy);
+    }
+
+    [Fact]
     public void BitHelpers_ClzCtzRotateBswapReverse_AndSha256()
     {
         using var engine = CameoEngine.CreateHermetic();

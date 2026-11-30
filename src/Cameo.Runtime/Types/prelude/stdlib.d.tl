@@ -329,13 +329,27 @@ global record string
 
    -- extensions (not in PUC Lua); separators and prefixes are literal text, not patterns
    split: function(string, ? string, ? integer): {string}
+   rsplit: function(string, ? string, ? integer): {string}
    lines: function(string): {string}
-   trim: function(string): string
-   ltrim: function(string): string
-   rtrim: function(string): string
+   trim: function(string, ? string): string
+   ltrim: function(string, ? string): string
+   rtrim: function(string, ? string): string
    startswith: function(string, string): boolean
    endswith: function(string, string): boolean
    contains: function(string, string): boolean
+   removeprefix: function(string, string): string
+   removesuffix: function(string, string): string
+   count: function(string, string): integer
+   partition: function(string, string): string, string, string
+   rpartition: function(string, string): string, string, string
+   capitalize: function(string): string
+   title: function(string): string
+   isalpha: function(string): boolean
+   isdigit: function(string): boolean
+   isalnum: function(string): boolean
+   isspace: function(string): boolean
+   islower: function(string): boolean
+   isupper: function(string): boolean
    join: function(string, {(string | number)}): string
    replace: function(string, string, string, ? integer): string, integer
    padStart: function(string, integer, ? string): string

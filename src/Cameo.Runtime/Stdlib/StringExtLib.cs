@@ -29,12 +29,134 @@ public static class StringExtLib
             }
             return c.Return(Value.FromTable(t));
         });
-        L.RegisterInstance<string>(s, "trim", static (ref CallContext c) => c.Return(Trim(c.CheckString(0), true, true)));
-        L.RegisterInstance<string>(s, "ltrim", static (ref CallContext c) => c.Return(Trim(c.CheckString(0), true, false)));
-        L.RegisterInstance<string>(s, "rtrim", static (ref CallContext c) => c.Return(Trim(c.CheckString(0), false, true)));
+        L.RegisterInstance<string>(s, "trim", static (ref CallContext c) => c.Return(Trim(c.CheckString(0), true, true, c.IsNoneOrNil(1) ? null : c.CheckString(1))));
+        L.RegisterInstance<string>(s, "ltrim", static (ref CallContext c) => c.Return(Trim(c.CheckString(0), true, false, c.IsNoneOrNil(1) ? null : c.CheckString(1))));
+        L.RegisterInstance<string>(s, "rtrim", static (ref CallContext c) => c.Return(Trim(c.CheckString(0), false, true, c.IsNoneOrNil(1) ? null : c.CheckString(1))));
         L.RegisterInstance<string>(s, "startswith", static (ref CallContext c) => c.Return(c.CheckString(0).StartsWith(c.CheckString(1), StringComparison.Ordinal)));
         L.RegisterInstance<string>(s, "endswith", static (ref CallContext c) => c.Return(c.CheckString(0).EndsWith(c.CheckString(1), StringComparison.Ordinal)));
         L.RegisterInstance<string>(s, "contains", static (ref CallContext c) => c.Return(c.CheckString(0).Contains(c.CheckString(1), StringComparison.Ordinal)));
+        L.RegisterInstance<string>(s, "removeprefix", static (ref CallContext c) =>
+        {
+            string str = c.CheckString(0), pre = c.CheckString(1);
+            return c.Return(pre.Length > 0 && str.StartsWith(pre, StringComparison.Ordinal) ? str.Substring(pre.Length) : str);
+        });
+        L.RegisterInstance<string>(s, "removesuffix", static (ref CallContext c) =>
+        {
+            string str = c.CheckString(0), suf = c.CheckString(1);
+            return c.Return(suf.Length > 0 && str.EndsWith(suf, StringComparison.Ordinal) ? str.Substring(0, str.Length - suf.Length) : str);
+        });
+        L.RegisterInstance<string>(s, "count", static (ref CallContext c) =>
+        {
+            string str = c.CheckString(0), sub = c.CheckString(1);
+            if (sub.Length == 0) return c.Return(Value.FromInt(str.Length + 1));
+            long n = 0;
+            int pos = 0;
+            while (pos <= str.Length - sub.Length)
+            {
+                int at = str.IndexOf(sub, pos, StringComparison.Ordinal);
+                if (at < 0) break;
+                n++;
+                pos = at + sub.Length;
+            }
+            return c.Return(Value.FromInt(n));
+        });
+        L.RegisterInstance<string>(s, "rsplit", RSplit);
+        L.RegisterInstance<string>(s, "partition", static (ref CallContext c) =>
+        {
+            string str = c.CheckString(0), sep = c.CheckString(1);
+            if (sep.Length == 0) throw c.ArgError(1, "separator must not be empty");
+            int at = str.IndexOf(sep, StringComparison.Ordinal);
+            if (at < 0) return c.Return(str, "", "");
+            return c.Return(str.Substring(0, at), sep, str.Substring(at + sep.Length));
+        });
+        L.RegisterInstance<string>(s, "rpartition", static (ref CallContext c) =>
+        {
+            string str = c.CheckString(0), sep = c.CheckString(1);
+            if (sep.Length == 0) throw c.ArgError(1, "separator must not be empty");
+            int at = str.LastIndexOf(sep, StringComparison.Ordinal);
+            if (at < 0) return c.Return("", "", str);
+            return c.Return(str.Substring(0, at), sep, str.Substring(at + sep.Length));
+        });
+        L.RegisterInstance<string>(s, "capitalize", static (ref CallContext c) =>
+        {
+            string str = c.CheckString(0);
+            if (str.Length == 0) return c.Return(str);
+            var sb = new StringBuilder(str.Length);
+            sb.Append(char.ToUpperInvariant(str[0]));
+            for (int i = 1; i < str.Length; i++) sb.Append(char.ToLowerInvariant(str[i]));
+            return c.Return(sb.ToString());
+        });
+        L.RegisterInstance<string>(s, "title", static (ref CallContext c) =>
+        {
+            string str = c.CheckString(0);
+            if (str.Length == 0) return c.Return(str);
+            var sb = new StringBuilder(str.Length);
+            bool prevCased = false;
+            foreach (char ch in str)
+            {
+                if (char.IsAsciiLetter(ch))
+                {
+                    sb.Append(prevCased ? char.ToLowerInvariant(ch) : char.ToUpperInvariant(ch));
+                    prevCased = true;
+                }
+                else
+                {
+                    sb.Append(ch);
+                    prevCased = false;
+                }
+            }
+            return c.Return(sb.ToString());
+        });
+        L.RegisterInstance<string>(s, "isalpha", static (ref CallContext c) =>
+        {
+            string str = c.CheckString(0);
+            if (str.Length == 0) return c.Return(false);
+            foreach (char ch in str) if (!char.IsAsciiLetter(ch)) return c.Return(false);
+            return c.Return(true);
+        });
+        L.RegisterInstance<string>(s, "isdigit", static (ref CallContext c) =>
+        {
+            string str = c.CheckString(0);
+            if (str.Length == 0) return c.Return(false);
+            foreach (char ch in str) if (!char.IsAsciiDigit(ch)) return c.Return(false);
+            return c.Return(true);
+        });
+        L.RegisterInstance<string>(s, "isalnum", static (ref CallContext c) =>
+        {
+            string str = c.CheckString(0);
+            if (str.Length == 0) return c.Return(false);
+            foreach (char ch in str) if (!char.IsAsciiLetterOrDigit(ch)) return c.Return(false);
+            return c.Return(true);
+        });
+        L.RegisterInstance<string>(s, "isspace", static (ref CallContext c) =>
+        {
+            string str = c.CheckString(0);
+            if (str.Length == 0) return c.Return(false);
+            foreach (char ch in str) if (!IsSpace(ch)) return c.Return(false);
+            return c.Return(true);
+        });
+        L.RegisterInstance<string>(s, "islower", static (ref CallContext c) =>
+        {
+            string str = c.CheckString(0);
+            bool hasCased = false;
+            foreach (char ch in str)
+            {
+                if (char.IsAsciiLetterUpper(ch)) return c.Return(false);
+                if (char.IsAsciiLetterLower(ch)) hasCased = true;
+            }
+            return c.Return(hasCased);
+        });
+        L.RegisterInstance<string>(s, "isupper", static (ref CallContext c) =>
+        {
+            string str = c.CheckString(0);
+            bool hasCased = false;
+            foreach (char ch in str)
+            {
+                if (char.IsAsciiLetterLower(ch)) return c.Return(false);
+                if (char.IsAsciiLetterUpper(ch)) hasCased = true;
+            }
+            return c.Return(hasCased);
+        });
         L.RegisterInstance<string>(s, "join", Join);
         L.RegisterInstance<string>(s, "replace", Replace);
         L.RegisterInstance<string>(s, "padStart", static (ref CallContext c) => Pad(ref c, left: true));
@@ -61,11 +183,19 @@ public static class StringExtLib
 
     private static bool IsSpace(char ch) => ch == ' ' || (ch >= '\t' && ch <= '\r');
 
-    private static string Trim(string s, bool left, bool right)
+    private static string Trim(string s, bool left, bool right, string? chars = null)
     {
         int a = 0, b = s.Length;
-        if (left) while (a < b && IsSpace(s[a])) a++;
-        if (right) while (b > a && IsSpace(s[b - 1])) b--;
+        if (chars == null)
+        {
+            if (left) while (a < b && IsSpace(s[a])) a++;
+            if (right) while (b > a && IsSpace(s[b - 1])) b--;
+        }
+        else
+        {
+            if (left) while (a < b && chars.IndexOf(s[a]) >= 0) a++;
+            if (right) while (b > a && chars.IndexOf(s[b - 1]) >= 0) b--;
+        }
         return a == 0 && b == s.Length ? s : s.Substring(a, b - a);
     }
 
@@ -101,6 +231,45 @@ public static class StringExtLib
             pos = at + sep.Length;
         }
         t.Append(Value.FromString(s.Substring(pos)));
+        return c.Return(Value.FromTable(t));
+    }
+
+    // rsplit(s [, sep [, max]]): right-to-left counterpart to split.
+    private static int RSplit(ref CallContext c)
+    {
+        string s = c.CheckString(0);
+        long max = c.OptInt(2, long.MaxValue);
+        var pieces = new List<string>();
+        if (c.IsNoneOrNil(1))
+        {
+            int i = s.Length;
+            while (true)
+            {
+                while (i > 0 && IsSpace(s[i - 1])) i--;
+                if (i <= 0) break;
+                if (max-- <= 0) { pieces.Add(Trim(s.Substring(0, i), true, false)); break; }
+                int end = i;
+                while (i > 0 && !IsSpace(s[i - 1])) i--;
+                pieces.Add(s.Substring(i, end - i));
+            }
+        }
+        else
+        {
+            string sep = c.CheckString(1);
+            if (sep.Length == 0) throw c.ArgError(1, "separator must not be empty");
+            int end = s.Length;
+            while (max-- > 0 && end >= sep.Length)
+            {
+                int at = s.LastIndexOf(sep, end - 1, StringComparison.Ordinal);
+                if (at < 0) break;
+                pieces.Add(s.Substring(at + sep.Length, end - (at + sep.Length)));
+                end = at;
+            }
+            pieces.Add(s.Substring(0, end));
+        }
+        pieces.Reverse();
+        var t = new Table(pieces.Count, 0);
+        foreach (string piece in pieces) t.Append(Value.FromString(piece));
         return c.Return(Value.FromTable(t));
     }
 
