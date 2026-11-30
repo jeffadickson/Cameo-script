@@ -711,6 +711,7 @@ public static class EmbedCompiler
                     case OpCode.BXor: flatCode.Add(new(EmbedOpCode.BXor, ins.A, ins.B, ins.C)); break;
                     case OpCode.Shl: flatCode.Add(new(EmbedOpCode.Shl, ins.A, ins.B, ins.C)); break;
                     case OpCode.Shr: flatCode.Add(new(EmbedOpCode.Shr, ins.A, ins.B, ins.C)); break;
+                    case OpCode.AShr: flatCode.Add(new(EmbedOpCode.AShr, ins.A, ins.B, ins.C)); break;
                     case OpCode.Unm: flatCode.Add(new(EmbedOpCode.Unm, ins.A, ins.B, 0)); break;
                     case OpCode.Not: flatCode.Add(new(EmbedOpCode.Not, ins.A, ins.B, 0)); break;
                     case OpCode.Len: flatCode.Add(new(EmbedOpCode.Len, ins.A, ins.B, 0)); break;

@@ -224,6 +224,29 @@ export fn sra_contract(rst: boolean, a: SInt<32>, shamt: Bv<5>, out: SInt<32>) -
 }
 "#,
         ),
+        (
+            "stdlib_ergonomics_and_file_io.cameo",
+            r#"
+fn sync_check(path: string) -> boolean {
+    let d = #{ "a": 1, "b": 2 }
+    let _ = d.pop("a")
+    let _ = d.setDefault("c", 3)
+    d.update(#{ "d": 4 })
+    let clamped = math.clamp(15, 0, 10)
+    let g = math.gcd(48, 18)
+    let padded = "42".padStart(4, "0")
+    let idx = padded.indexOf("42")
+    let v8: Bv<8> = bit.bv(8, 0x18)
+    let z = bit.clz(v8) + bit.ctz(v8)
+    let digest = crypto.sha256(padded)
+    let words, err = hex.readmem(path)
+    let _, jerr = json.load(path)
+    let _, cerr = csv.load(path)
+    let _, ferr = fs.readLines(path)
+    return clamped == 10 && g == 6 && idx == 2 && z == 6 && digest != "" && err == nil && jerr == nil && cerr == nil && ferr == nil && words != nil
+}
+"#,
+        ),
     ];
 
     let tmp_dir = env::temp_dir().join(format!("cameo-diff-rs-{}", std::process::id()));

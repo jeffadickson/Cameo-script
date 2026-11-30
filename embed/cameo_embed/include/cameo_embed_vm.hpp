@@ -295,6 +295,7 @@ enum class Op : uint8_t {
     IsKind = 49,
     MathFn = 50,
     LoadBuiltin = 51,
+    AShr = 52,
 };
 
 enum class ConstKind : uint8_t {
@@ -880,6 +881,15 @@ inline constexpr double kTwoPow63 = 9223372036854775808.0;
     const uint64_t ux = static_cast<uint64_t>(x);
     return n >= 0 ? static_cast<int64_t>(ux << static_cast<unsigned>(n))
                   : static_cast<int64_t>(ux >> static_cast<unsigned>(-n));
+}
+
+[[nodiscard]] constexpr int64_t shift_right_arith(int64_t x, int64_t n) noexcept {
+    if (n < 0) return shift_left(x, wrap_neg(n));
+    if (n >= 64) return x < 0 ? -1 : 0;
+    const uint64_t ux = static_cast<uint64_t>(x);
+    if (x >= 0 || n == 0) return static_cast<int64_t>(ux >> static_cast<unsigned>(n));
+    const uint64_t mask = (~uint64_t{0}) << (64u - static_cast<unsigned>(n));
+    return static_cast<int64_t>((ux >> static_cast<unsigned>(n)) | mask);
 }
 
 [[nodiscard]] constexpr bool eq_sv(StringView a, StringView b) noexcept {
@@ -2009,7 +2019,7 @@ private:
 #endif
                 case Op::Add: case Op::Sub: case Op::Mul:
                 case Op::Mod: case Op::IDiv:
-                case Op::BAnd: case Op::BOr: case Op::BXor: case Op::Shl: case Op::Shr:
+                case Op::BAnd: case Op::BOr: case Op::BXor: case Op::Shl: case Op::Shr: case Op::AShr:
                     if (!valid_reg(i.a) || !valid_rk(i.b) || !valid_rk(i.c)) return Status::InvalidBytecode;
                     break;
                 case Op::Jmp:
@@ -3513,7 +3523,7 @@ private:
                         return fail(Status::FloatDisabled);
 #endif
                     }
-                    case Op::BAnd: case Op::BOr: case Op::BXor: case Op::Shl: case Op::Shr: {
+                    case Op::BAnd: case Op::BOr: case Op::BXor: case Op::Shl: case Op::Shr: case Op::AShr: {
                         const Value b = rk(i.b), c = rk(i.c);
                         int64_t x = 0, y = 0;
                         if (b.is_int()) x = b.as_int();
@@ -3535,6 +3545,7 @@ private:
                             case Op::BXor: r = static_cast<int64_t>(static_cast<uint64_t>(x) ^ static_cast<uint64_t>(y)); break;
                             case Op::Shl:  r = detail::shift_left(x, y); break;
                             case Op::Shr:  r = detail::shift_left(x, detail::wrap_neg(y)); break;
+                            case Op::AShr: r = detail::shift_right_arith(x, y); break;
                             default: break;
                         }
                         stack_[base + static_cast<size_t>(i.a)] = Value::from_int(r);

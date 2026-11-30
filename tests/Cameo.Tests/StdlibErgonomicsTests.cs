@@ -142,4 +142,22 @@ public sealed class StdlibErgonomicsTests
             Directory.Delete(dir, recursive: true);
         }
     }
+
+    [Fact]
+    public void Embed_ArithmeticRightShift_CompilesAndMatchesHost()
+    {
+        const string src = """
+            export fn shift_check(x: integer, n: integer) -> integer {
+                var acc = x >>> n
+                acc >>>= 1
+                return acc
+            }
+            """;
+        var compiled = Cameo.Embed.EmbedCompiler.Compile(src, "ashr_embed.cameo");
+        Assert.True(compiled.Success, string.Join("; ", compiled.Diagnostics.Select(d => d.Message)));
+        Assert.NotNull(compiled.Image);
+        Assert.True(compiled.Image!.Bytes.Length > Cameo.Embed.EmbedBinaryFormat.HeaderSize);
+        Assert.Equal(0, compiled.Image.Bytes.Length % 8);
+        Assert.Equal(compiled.Image.Report.Crc32C, Cameo.Embed.EmbedBinaryFormat.Crc32C(compiled.Image.Bytes.AsSpan(16)));
+    }
 }

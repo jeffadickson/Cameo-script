@@ -111,6 +111,8 @@ public enum EmbedOpCode : byte
     MathFn = 50,
     /// <summary>Load built-in VM function ID B (e.g. global <c>ptr(addr)</c>) into R[A].</summary>
     LoadBuiltin = 51,
+    /// <summary>Signed arithmetic right shift: R[A] = RK[B] &gt;&gt;&gt; RK[C].</summary>
+    AShr = 52,
 }
 
 /// <summary>Constant pool entry kind in a CEMB image.</summary>
