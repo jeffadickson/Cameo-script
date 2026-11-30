@@ -356,6 +356,9 @@ global record fs
    move: function(string, string): boolean, IoError
    read: function(string): string, IoError
    write: function(string, string): boolean, IoError
+   append: function(string, string): boolean, IoError
+   readLines: function(string): List<string>, IoError
+   writeLines: function(string, List<string> | {string}): boolean, IoError
    join: function(string...): string
    basename: function(string): string
    dirname: function(string): string
@@ -891,13 +894,16 @@ global record Dict<K, V>
    set: function(self, K, V): Dict<K, V>
    has: function(self, K): boolean
    delete: function(self, K): boolean
+   pop: function(self, K, ? V): V
+   setDefault: function(self, K, V): V
    clear: function(self)
    len: function(self): integer
    isEmpty: function(self): boolean
    keys: function(self): List<K>
    values: function(self): List<V>
-   items: function(self): List<{K | V}>
+   items: function(self): List<{K, V}>
    merge: function(self, Dict<K, V> | {K:V}): Dict<K, V>
+   update: function(self, Dict<K, V> | {K:V}): Dict<K, V>
    clone: function(self): Dict<K, V>
    toTable: function(self): {K:V}
    freeze: function(self): Dict<K, V>

@@ -24,4 +24,10 @@ global record bit
     sext: function(integer | BitVec, integer): BitVec
     popcnt: function(integer | BitVec): integer
     ashr: function(integer | BitVec, integer): integer | BitVec
+    clz: function(integer | BitVec): integer
+    ctz: function(integer | BitVec): integer
+    rotl: function(integer | BitVec, integer): integer | BitVec
+    rotr: function(integer | BitVec, integer): integer | BitVec
+    bswap: function(integer | BitVec): integer | BitVec
+    reverse: function(integer | BitVec): integer | BitVec
 end

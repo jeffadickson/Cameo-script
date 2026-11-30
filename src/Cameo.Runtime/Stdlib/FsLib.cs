@@ -109,6 +109,65 @@ public static class FsLib
             if (!c.L.AuthorizeFile(p, write: true, out string cp)) return Denied(ref c, p);
             return Try(ref c, p, _ => { File.WriteAllBytes(cp, data); return Value.True; });
         });
+        L.Register(fs, "append", static (ref CallContext c) =>
+        {
+            string p = c.CheckText(0);
+            byte[] data = LuaText.ToBytes(c.CheckString(1));
+            if (!c.L.AuthorizeFile(p, write: true, out string cp)) return Denied(ref c, p);
+            return Try(ref c, p, _ =>
+            {
+                using var stream = new FileStream(cp, FileMode.Append, FileAccess.Write, FileShare.Read);
+                stream.Write(data, 0, data.Length);
+                return Value.True;
+            });
+        });
+        L.Register(fs, "readLines", static (ref CallContext c) =>
+        {
+            string p = c.CheckText(0);
+            if (!TryReadAllText(c.L, p, out string text, out Value err))
+                return c.Return(Value.Nil, err);
+            var list = new LuaList(c.L);
+            int pos = 0;
+            while (pos < text.Length)
+            {
+                int nl = text.IndexOf('\n', pos);
+                int end = nl < 0 ? text.Length : nl;
+                int stop = end > pos && text[end - 1] == '\r' ? end - 1 : end;
+                list.Items.Add(Value.FromString(text.Substring(pos, stop - pos)));
+                pos = end + 1;
+            }
+            return c.Return(Value.FromUserdata(list), Value.Nil);
+        });
+        L.Register(fs, "writeLines", static (ref CallContext c) =>
+        {
+            string p = c.CheckText(0);
+            var sb = new System.Text.StringBuilder();
+            if (c[1].O is LuaList list)
+            {
+                foreach (Value v in list.Items)
+                {
+                    sb.Append(v.IsString ? v.AsString : c.L.ToStringMeta(v)).Append('\n');
+                    c.L.CheckStringLength(sb.Length);
+                }
+            }
+            else if (c[1].O is Table tbl)
+            {
+                int n = tbl.Length;
+                for (int i = 1; i <= n; i++)
+                {
+                    Value v = tbl.GetInt(i);
+                    sb.Append(v.IsString ? v.AsString : c.L.ToStringMeta(v)).Append('\n');
+                    c.L.CheckStringLength(sb.Length);
+                }
+            }
+            else
+            {
+                throw c.ArgError(1, "List or table of lines expected");
+            }
+            if (!TryWriteAllBytes(c.L, p, LuaText.ToBytes(sb.ToString()), out Value err))
+                return c.Return(Value.Nil, err);
+            return c.Return(Value.True, Value.Nil);
+        });
 
         // paths: pure text operations, no file access
         L.Register(fs, "join", static (ref CallContext c) =>

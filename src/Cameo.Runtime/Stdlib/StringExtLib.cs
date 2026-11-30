@@ -37,6 +37,21 @@ public static class StringExtLib
         L.RegisterInstance<string>(s, "contains", static (ref CallContext c) => c.Return(c.CheckString(0).Contains(c.CheckString(1), StringComparison.Ordinal)));
         L.RegisterInstance<string>(s, "join", Join);
         L.RegisterInstance<string>(s, "replace", Replace);
+        L.RegisterInstance<string>(s, "padStart", static (ref CallContext c) => Pad(ref c, left: true));
+        L.RegisterInstance<string>(s, "padEnd", static (ref CallContext c) => Pad(ref c, left: false));
+        L.RegisterInstance<string>(s, "indexOf", static (ref CallContext c) =>
+        {
+            string str = c.CheckString(0), sub = c.CheckString(1);
+            int start = (int)Math.Clamp(c.OptInt(2, 0), int.MinValue, int.MaxValue);
+            if (start < 0) start = Math.Max(0, str.Length + start);
+            if (start > str.Length) return c.Return(Value.FromInt(-1));
+            return c.Return(Value.FromInt(str.IndexOf(sub, start, StringComparison.Ordinal)));
+        });
+        L.RegisterInstance<string>(s, "lastIndexOf", static (ref CallContext c) =>
+        {
+            string str = c.CheckString(0), sub = c.CheckString(1);
+            return c.Return(Value.FromInt(str.LastIndexOf(sub, StringComparison.Ordinal)));
+        });
 
         Table u = L.Globals.GetStr("utf8").AsTable;
         L.Register(u, "upper", static (ref CallContext c) => c.Return(MapCase(c.CheckString(0), upper: true)));
@@ -189,5 +204,26 @@ public static class StringExtLib
         int from = starts[(int)i - 1];
         int to = j == n ? s.Length : starts[(int)j];
         return c.Return(s.Substring(from, to - from));
+    }
+
+    private static int Pad(ref CallContext c, bool left)
+    {
+        string str = c.CheckString(0);
+        long target = c.CheckInt(1);
+        string fill = c.OptString(2, " ");
+        if (target <= str.Length || fill.Length == 0) return c.Return(str);
+        c.L.CheckStringLength(target);
+        int need = (int)(target - str.Length);
+        var sb = new StringBuilder((int)target);
+        if (!left) sb.Append(str);
+        int written = 0;
+        while (written < need)
+        {
+            int take = Math.Min(fill.Length, need - written);
+            sb.Append(fill, 0, take);
+            written += take;
+        }
+        if (left) sb.Append(str);
+        return c.Return(sb.ToString());
     }
 }

@@ -111,6 +111,38 @@ public static class MathLib
         L.Register(m, "isnan", static (ref CallContext c) => c.Return(double.IsNaN(c.CheckNumber(0))));
         L.Register(m, "isinf", static (ref CallContext c) => c.Return(double.IsInfinity(c.CheckNumber(0))));
         L.Register(m, "isfinite", static (ref CallContext c) => c.Return(double.IsFinite(c.CheckNumber(0))));
+        L.Register(m, "clamp", static (ref CallContext c) =>
+        {
+            if (c[0].IsInteger && c[1].IsInteger && c[2].IsInteger)
+            {
+                long x = c[0].I, lo = c[1].I, hi = c[2].I;
+                if (lo > hi) throw c.ArgError(1, "clamp lower bound exceeds upper bound");
+                return c.Return(Value.FromInt(Math.Clamp(x, lo, hi)));
+            }
+            double dx = c.CheckNumber(0), dlo = c.CheckNumber(1), dhi = c.CheckNumber(2);
+            if (dlo > dhi) throw c.ArgError(1, "clamp lower bound exceeds upper bound");
+            if (double.IsNaN(dx) || double.IsNaN(dlo) || double.IsNaN(dhi)) return c.Return(Value.FromFloat(double.NaN));
+            return c.Return(Value.FromFloat(Math.Clamp(dx, dlo, dhi)));
+        });
+        L.Register(m, "lerp", static (ref CallContext c) =>
+        {
+            double a = c.CheckNumber(0), b = c.CheckNumber(1), t = c.CheckNumber(2);
+            return c.Return(Value.FromFloat(a + (b - a) * t));
+        });
+        L.Register(m, "gcd", static (ref CallContext c) =>
+        {
+            ulong a = AbsU64(c.CheckInt(0)), b = AbsU64(c.CheckInt(1));
+            while (b != 0) { ulong t = a % b; a = b; b = t; }
+            return c.Return(Value.FromInt(unchecked((long)a)));
+        });
+        L.Register(m, "lcm", static (ref CallContext c) =>
+        {
+            ulong a = AbsU64(c.CheckInt(0)), b = AbsU64(c.CheckInt(1));
+            if (a == 0 || b == 0) return c.Return(Value.FromInt(0));
+            ulong x = a, y = b;
+            while (y != 0) { ulong t = x % y; x = y; y = t; }
+            return c.Return(Value.FromInt(unchecked((long)((a / x) * b))));
+        });
         L.Register(m, "isclose", static (ref CallContext c) =>
         {
             double a = c.CheckNumber(0), b = c.CheckNumber(1);
@@ -207,6 +239,8 @@ public static class MathLib
     internal static ulong ProjectInternal(ulong ran, ulong n, ulong[] s) => Project(ran, n, s);
 
     // An integral float as an integer when it fits (like math.floor), else as a float.
+    private static ulong AbsU64(long v) => v < 0 ? unchecked((ulong)(-v)) : (ulong)v;
+
     private static int FloatToIntResult(ref CallContext c, double d) =>
         LuaNumber.FloatToInteger(d, out long i) ? c.Return(Value.FromInt(i)) : c.Return(Value.FromFloat(d));
 

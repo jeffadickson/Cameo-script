@@ -203,6 +203,89 @@ public static class BitLib
             long iv = c.CheckInt(0);
             return c.Return(LuaState.ShiftRightArith(iv, shift));
         });
+        L.Register(tbl, "clz", static (ref CallContext c) =>
+        {
+            if (c.Count < 1) throw new LuaException("bit.clz(x) requires 1 argument");
+            if (c[0].O is BitVecValue bv)
+            {
+                if (bv.RawBits.IsZero) return c.Return(bv.Width);
+                return c.Return(bv.Width - (int)bv.RawBits.GetBitLength());
+            }
+            return c.Return(BitOperations.LeadingZeroCount(unchecked((ulong)c.CheckInt(0))));
+        });
+        L.Register(tbl, "ctz", static (ref CallContext c) =>
+        {
+            if (c.Count < 1) throw new LuaException("bit.ctz(x) requires 1 argument");
+            if (c[0].O is BitVecValue bv)
+            {
+                if (bv.RawBits.IsZero) return c.Return(bv.Width);
+                int count = 0;
+                BigInteger v = bv.RawBits;
+                while ((v & BigInteger.One).IsZero && count < bv.Width) { v >>= 1; count++; }
+                return c.Return(count);
+            }
+            return c.Return(BitOperations.TrailingZeroCount(unchecked((ulong)c.CheckInt(0))));
+        });
+        L.Register(tbl, "rotl", (ref CallContext c) =>
+        {
+            if (c.Count < 2) throw new LuaException("bit.rotl(x, shift) requires 2 arguments");
+            long shift = c.CheckInt(1);
+            if (c[0].O is BitVecValue bv)
+            {
+                int k = (int)(((shift % bv.Width) + bv.Width) % bv.Width);
+                BigInteger res = k == 0 ? bv.RawBits : BitVecValue.Mask((bv.RawBits << k) | (bv.RawBits >> (bv.Width - k)), bv.Width);
+                return c.Return(Value.FromUserdata(new BitVecValue(bv.Width, bv.Signed, res, mt)));
+            }
+            ulong u = unchecked((ulong)c.CheckInt(0));
+            return c.Return(unchecked((long)BitOperations.RotateLeft(u, (int)shift)));
+        });
+        L.Register(tbl, "rotr", (ref CallContext c) =>
+        {
+            if (c.Count < 2) throw new LuaException("bit.rotr(x, shift) requires 2 arguments");
+            long shift = c.CheckInt(1);
+            if (c[0].O is BitVecValue bv)
+            {
+                int k = (int)(((shift % bv.Width) + bv.Width) % bv.Width);
+                BigInteger res = k == 0 ? bv.RawBits : BitVecValue.Mask((bv.RawBits >> k) | (bv.RawBits << (bv.Width - k)), bv.Width);
+                return c.Return(Value.FromUserdata(new BitVecValue(bv.Width, bv.Signed, res, mt)));
+            }
+            ulong u = unchecked((ulong)c.CheckInt(0));
+            return c.Return(unchecked((long)BitOperations.RotateRight(u, (int)shift)));
+        });
+        L.Register(tbl, "bswap", (ref CallContext c) =>
+        {
+            if (c.Count < 1) throw new LuaException("bit.bswap(x) requires 1 argument");
+            if (c[0].O is BitVecValue bv)
+            {
+                if (bv.Width % 8 != 0) throw new LuaException($"bit.bswap: bitvector width {bv.Width} is not a multiple of 8");
+                int nbytes = bv.Width / 8;
+                BigInteger res = BigInteger.Zero;
+                for (int i = 0; i < nbytes; i++)
+                {
+                    BigInteger b = (bv.RawBits >> (i * 8)) & 0xFF;
+                    res |= b << ((nbytes - 1 - i) * 8);
+                }
+                return c.Return(Value.FromUserdata(new BitVecValue(bv.Width, bv.Signed, res, mt)));
+            }
+            long iv = c.CheckInt(0);
+            return c.Return(System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(iv));
+        });
+        L.Register(tbl, "reverse", (ref CallContext c) =>
+        {
+            if (c.Count < 1) throw new LuaException("bit.reverse(x) requires 1 argument");
+            if (c[0].O is BitVecValue bv)
+            {
+                BigInteger res = BigInteger.Zero;
+                for (int i = 0; i < bv.Width; i++)
+                    if (((bv.RawBits >> i) & BigInteger.One) != 0)
+                        res |= BigInteger.One << (bv.Width - 1 - i);
+                return c.Return(Value.FromUserdata(new BitVecValue(bv.Width, bv.Signed, res, mt)));
+            }
+            ulong u = unchecked((ulong)c.CheckInt(0));
+            ulong r = 0;
+            for (int i = 0; i < 64; i++) r = (r << 1) | ((u >> i) & 1UL);
+            return c.Return(unchecked((long)r));
+        });
 
         L.Globals.SetStr("bit", tbl);
         L.LoadedModules.SetStr("bit", tbl);

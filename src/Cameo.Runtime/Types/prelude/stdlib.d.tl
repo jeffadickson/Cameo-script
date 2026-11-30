@@ -249,6 +249,11 @@ global record math
    isinf: function(number): boolean
    isfinite: function(number): boolean
    isclose: function(number, number, ? number, ? number): boolean
+   clamp: function(integer, integer, integer): integer
+   clamp: function(number, number, number): number
+   lerp: function(number, number, number): number
+   gcd: function(integer, integer): integer
+   lcm: function(integer, integer): integer
    rng: function(integer, ? integer): Rng
 end
 
@@ -333,6 +338,10 @@ global record string
    contains: function(string, string): boolean
    join: function(string, {(string | number)}): string
    replace: function(string, string, string, ? integer): string, integer
+   padStart: function(string, integer, ? string): string
+   padEnd: function(string, integer, ? string): string
+   indexOf: function(string, string, ? integer): integer
+   lastIndexOf: function(string, string): integer
    -- character translation: tr("a-z", "A-Z"); an empty target deletes
    tr: function(string, string, string): string, integer
    -- regular expressions as string methods (see regex for the full interface)

@@ -1237,6 +1237,34 @@ public static class CollectionsLib
             if (removed) d.Version++;
             return c.Return(removed);
         });
+        L.RegisterInstance<LuaDict>(lib, "pop", static (ref CallContext c) =>
+        {
+            LuaDict d = CheckDict(ref c, 0);
+            d.CheckMutable();
+            if (!c[1].IsNil && !(c[1].Kind == ValueKind.Float && double.IsNaN(c[1].N)))
+            {
+                Value k = LuaDict.NormalizeKey(c[1]);
+                if (d.Entries.TryGetValue(k, out Value existing))
+                {
+                    d.Entries.Remove(k);
+                    d.Version++;
+                    return c.Return(existing);
+                }
+            }
+            return c.Return(c.Count >= 3 ? c[2] : Value.Nil);
+        });
+        L.RegisterInstance<LuaDict>(lib, "setDefault", static (ref CallContext c) =>
+        {
+            LuaDict d = CheckDict(ref c, 0);
+            Value k = LuaDict.NormalizeKey(c[1]);
+            if (d.Entries.TryGetValue(k, out Value existing))
+                return c.Return(existing);
+            d.CheckMutable();
+            Value def = c.Count >= 3 ? c[2] : Value.Nil;
+            d.Entries[k] = def;
+            d.Version++;
+            return c.Return(def);
+        });
         L.RegisterInstance<LuaDict>(lib, "clear", static (ref CallContext c) =>
         {
             LuaDict d = CheckDict(ref c, 0);
@@ -1287,6 +1315,23 @@ public static class CollectionsLib
                 foreach (KeyValuePair<Value, Value> kv in c.CheckTable(1).Pairs())
                     merged[LuaDict.NormalizeKey(kv.Key)] = kv.Value;
             return c.Return(Value.FromUserdata(new LuaDict(c.L, merged)));
+        });
+        L.RegisterInstance<LuaDict>(lib, "update", static (ref CallContext c) =>
+        {
+            LuaDict a = CheckDict(ref c, 0);
+            a.CheckMutable();
+            if (c[1].O is LuaDict b)
+            {
+                if (!ReferenceEquals(a, b))
+                    foreach (KeyValuePair<Value, Value> kv in b.Entries) a.Entries[kv.Key] = kv.Value;
+            }
+            else
+            {
+                foreach (KeyValuePair<Value, Value> kv in c.CheckTable(1).Pairs())
+                    a.Entries[LuaDict.NormalizeKey(kv.Key)] = kv.Value;
+            }
+            a.Version++;
+            return c.Return(c[0]);
         });
         L.RegisterInstance<LuaDict>(lib, "clone", static (ref CallContext c) =>
         {
