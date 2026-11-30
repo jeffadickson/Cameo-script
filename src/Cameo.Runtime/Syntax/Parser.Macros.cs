@@ -61,6 +61,7 @@ public sealed partial class Parser
         _classOwner = parent;
         _file = parent._file;
         _toks = tokens;
+        _comments = parent._comments;
         _macros = parent._macros;
         _inMacro = parent._inMacro;
         _allowMacroVars = parent._allowMacroVars;

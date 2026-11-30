@@ -922,6 +922,11 @@ public sealed partial class TypeChecker
                                 Err(at, $"class {rec.Name} is abstract and cannot be created: it does not define {string.Join(", ", missing.Order().Select(m => "'" + m + "'"))}");
                             if (write && DeclaringRecord(ot, lit) is { ReadOnly: { } ro } && ro.Contains(lit))
                                 Err(at, $"property '{lit}' is read-only (it has a getter and no setter)");
+                            if (ot is QuantityType qRange && ReferenceEquals(qRange.Def, _quantityRangeDefinition)
+                                && _quantityDefinition != null && lit is "nominal" or "min" or "max" or "span")
+                            {
+                                return new QuantityType(_quantityDefinition, qRange.Dimension);
+                            }
                             return Generalize(ot, f);
                         }
                         TType? nt = NestedType(ot, lit);
@@ -1670,6 +1675,28 @@ public sealed partial class TypeChecker
                 return PrimType.Boolean;
             case BinaryOp.Concat:
                 {
+                    if (_quantityDefinition != null)
+                    {
+                        bool lQty = l is QuantityType lqt && ReferenceEquals(lqt.Def, _quantityDefinition);
+                        bool rQty = r is QuantityType rqt && ReferenceEquals(rqt.Def, _quantityDefinition);
+                        bool lUntagged = ReferenceEquals(l, _quantityDefinition);
+                        bool rUntagged = ReferenceEquals(r, _quantityDefinition);
+                        if ((lQty || lUntagged) && (rQty || rUntagged))
+                        {
+                            if (l is QuantityType lq2 && r is QuantityType rq2)
+                            {
+                                if (lq2.Dimension != rq2.Dimension)
+                                    Err(b, $"cannot create quantity range from incompatible physical dimensions: {Disp(l)} and {Disp(r)}");
+                                return _quantityRangeDefinition != null ? new QuantityType(_quantityRangeDefinition, lq2.Dimension) : PrimType.Unknown;
+                            }
+                            return (TType?)_quantityRangeDefinition ?? PrimType.Unknown;
+                        }
+                        if (l is QuantityType || r is QuantityType || IsDimensionableUnitsRecord(l) || IsDimensionableUnitsRecord(r))
+                        {
+                            if (IsStringLike(l) || IsNumeric(l) || Loose(l) || IsStringLike(r) || IsNumeric(r) || Loose(r))
+                                return PrimType.String;
+                        }
+                    }
                     bool lo = IsStringLike(l) || IsNumeric(l) || Loose(l);
                     bool ro = IsStringLike(r) || IsNumeric(r) || Loose(r);
                     if (lo && ro) return PrimType.String;
@@ -2522,8 +2549,25 @@ public sealed partial class TypeChecker
         {
             if (args.Count >= 1 && args[0] is StringExpr se && _unitResolver != null)
             {
-                if (!_unitResolver.TryResolveRangeLiteralDimension(se.Value, out _, out string? rerr))
-                    Err(args[0], $"invalid quantity range '{se.Value}': {rerr}");
+                if (_unitResolver.TryResolveRangeLiteralDimension(se.Value, out PhysicalDimension? rdim, out string? rerr))
+                {
+                    if (rdim.HasValue && _quantityRangeDefinition != null)
+                        return new Multi(new QuantityType(_quantityRangeDefinition, rdim.Value));
+                    return result;
+                }
+                Err(args[0], $"invalid quantity range '{se.Value}': {rerr}");
+            }
+            return result;
+        }
+        if (ReferenceEquals(f, _unitsTolerance))
+        {
+            if (args.Count >= 2 && args[0].TypeInfo is QuantityType q0 && ReferenceEquals(q0.Def, _quantityDefinition))
+            {
+                bool isPct = args.Count >= 3 && args[2] is BoolExpr be && be.Value;
+                if (!isPct && args[1].TypeInfo is QuantityType q1 && ReferenceEquals(q1.Def, _quantityDefinition) && q1.Dimension != q0.Dimension)
+                    Err(at, $"tolerance dimension mismatch: {Disp(q0)} and {Disp(q1)}");
+                if (_quantityRangeDefinition != null)
+                    return new Multi(new QuantityType(_quantityRangeDefinition, q0.Dimension));
             }
             return result;
         }
@@ -2600,6 +2644,21 @@ public sealed partial class TypeChecker
                 ReferenceEquals(f, _seriesMean) || ReferenceEquals(f, _seriesRms) ||
                 ReferenceEquals(f, _seriesPeakToPeak) || ReferenceEquals(f, _seriesAt))
                 return new Multi(new QuantityType(_quantityDefinition, sq.Dimension));
+        }
+
+        if (_quantityRangeDefinition != null && recv is QuantityType rq2 && ReferenceEquals(rq2.Def, _quantityRangeDefinition))
+        {
+            if (ReferenceEquals(f, _rangeContains) && args.Count > arg0 && args[arg0].TypeInfo is QuantityType qarg
+                && ReferenceEquals(qarg.Def, _quantityDefinition) && qarg.Dimension != rq2.Dimension)
+            {
+                Err(at, $"cannot check containment of incompatible physical dimensions: {Disp(rq2)} and {Disp(qarg)}");
+            }
+            if (ReferenceEquals(f, _rangeOverlaps) && args.Count > arg0 && args[arg0].TypeInfo is QuantityType rarg
+                && ReferenceEquals(rarg.Def, _quantityRangeDefinition) && rarg.Dimension != rq2.Dimension)
+            {
+                Err(at, $"cannot check overlap of incompatible physical dimensions: {Disp(rq2)} and {Disp(rarg)}");
+            }
+            return result;
         }
 
         return result;

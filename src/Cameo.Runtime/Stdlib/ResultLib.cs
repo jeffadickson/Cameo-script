@@ -196,4 +196,23 @@ internal static class ResultLib
 
     private static TaggedResult Check(ref CallContext c) =>
         c[0].O as TaggedResult ?? throw c.TypeError(0, "Result");
+
+    internal static Value CreateValue(LuaState state, bool success, Value payload)
+    {
+        if (state.ResultMeta == null) Open(state);
+        return Value.FromUserdata(new TaggedResult(state.ResultMeta!, success, payload));
+    }
+
+    internal static bool TryUnwrap(Value v, out bool success, out Value payload)
+    {
+        if (v.O is TaggedResult tr)
+        {
+            success = tr.Success;
+            payload = tr.Payload;
+            return true;
+        }
+        success = false;
+        payload = default;
+        return false;
+    }
 }

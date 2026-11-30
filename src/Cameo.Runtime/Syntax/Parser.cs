@@ -6,6 +6,8 @@ namespace Cameo.Runtime.Syntax;
 public sealed partial class Parser
 {
     private List<Token> _toks;
+    private readonly List<SourceComment> _comments;
+    private readonly List<SourceAnnotation> _chunkAnnotations = new();
     private readonly string _file;
     private readonly string _src;
     private int _p;
@@ -15,7 +17,7 @@ public sealed partial class Parser
         _allowExpressionFunctions = expressionFunctions;
         _src = source;
         _file = fileName;
-        _toks = Lexer.Tokenize(source, fileName, expressionFunctions);
+        _toks = Lexer.Tokenize(source, fileName, expressionFunctions, out _comments);
     }
 
     public static Chunk Parse(string source, string fileName) => ParseLanguage(source, fileName, false);
@@ -145,7 +147,18 @@ public sealed partial class Parser
                 body.Stats.Add(new ReturnStat { Values = [tbl], Line = first.Line, Col = first.Col });
             }
             var main = At(new FunctionBody { Name = "main chunk", IsVarArg = true, Body = body, EndLine = Cur.Line }, first);
-            return At(new Chunk { FileName = _file, Body = body, Main = main, Source = _src, CameoExports = exports, IsCameo = _allowExpressionFunctions }, first);
+            var chunk = At(new Chunk
+            {
+                FileName = _file,
+                Body = body,
+                Main = main,
+                Source = _src,
+                CameoExports = exports,
+                IsCameo = _allowExpressionFunctions,
+                Comments = _comments,
+            }, first);
+            FinalizeAnnotations(chunk);
+            return chunk;
         }
         finally
         {
@@ -366,7 +379,7 @@ public sealed partial class Parser
                 Stat? s = ParseStatement();
                 if (pendingAttrs != null)
                 {
-                    if (s is LocalStat or GlobalStat or FunctionStat or LocalFunctionStat or GlobalFunctionStat or TypeDeclStat)
+                    if (s is LocalStat or GlobalStat or FunctionStat or LocalFunctionStat or GlobalFunctionStat or TypeDeclStat or CallStat)
                         s.Attributes = pendingAttrs;
                     else
                         throw Error("attributes ('@...') may only precede declarations (fn, record, union, interface, enum, type, let, var, export)");
@@ -1239,6 +1252,12 @@ public sealed partial class Parser
                 _p += 2;
                 Expr right = ParseSubExpr(CameoComparePriority);
                 left = At(new BinaryExpr { Op = BinaryOp.NotIn, Left = left, Right = right }, ot);
+                uop = null;
+                continue;
+            }
+            if (_allowExpressionFunctions && ot.Kind == TokenKind.Op && (ot.Text == "+/-" || ot.Text == "±") && 12 > limit)
+            {
+                left = ParseToleranceExpr(left, ot);
                 uop = null;
                 continue;
             }

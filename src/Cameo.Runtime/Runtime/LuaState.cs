@@ -118,6 +118,7 @@ public sealed partial class LuaState
 
     private List<Action<LuaState>>? _extensionOpeners;
     internal List<Interop.IHostTypeMarshaller>? HostTypeMarshallers { get; private set; }
+    internal HashSet<string>? DeclaredHostTypes;
 
     /// <summary>
     /// Registers a custom CLR type marshaller (such as <c>SharpUnits</c> quantities) for
@@ -1314,6 +1315,24 @@ public sealed partial class LuaState
         if (level == 1 && !DirectNativeCall) return "";
         ref Frame f = ref th.Frames[idx];
         return $"{f.Cl.Proto.ChunkName}:{f.Cl.Proto.LineOf(f.PC - 1)}: ";
+    }
+
+    /// <summary>Returns the calling script source file and 1-based line number for host interop telemetry.</summary>
+    public Interop.ScriptSourceSpan? GetCallerLocation(int level = 1)
+    {
+        if (level <= 0) return null;
+        var th = CurrentThread;
+        int idx = th.FrameCount - level;
+        if (idx < 0 || idx >= th.FrameCount) return null;
+        ref Frame f = ref th.Frames[idx];
+        Proto? p = f.Cl?.Proto;
+        if (p == null) return null;
+        int pc = f.PC > 0 ? f.PC - 1 : 0;
+        int line = p.LineOf(pc);
+        string rawName = p.ChunkName ?? "";
+        if (rawName.StartsWith('@') || rawName.StartsWith('='))
+            rawName = rawName[1..];
+        return new Interop.ScriptSourceSpan(LuaText.Decode(rawName), line);
     }
 
     /// <summary>Traceback text for the current point of execution.</summary>

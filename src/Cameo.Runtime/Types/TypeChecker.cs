@@ -105,16 +105,17 @@ public sealed partial class TypeChecker
     private RecordType? _metatableRec;
     private FuncType? _strMatch, _strFind, _strGmatch, _strUnpack, _strFormat;
     private RecordType? _sharpUnitsLib;
-    private RecordType? _quantityDefinition, _symbolicUnitDefinition, _quantitySeriesDefinition;
+    private RecordType? _quantityDefinition, _symbolicUnitDefinition, _quantitySeriesDefinition, _quantityRangeDefinition;
     private RecordType? _bitVecDefinition;
     private FuncType? _bitBv, _bitSint, _bitBits, _bitConcat, _bitRep, _bitZext, _bitSext, _bitAshr;
     private FuncType? _bvBits, _bvZext, _bvSext, _bvAsSigned, _bvAsUnsigned;
-    private FuncType? _unitsQty, _unitsParse, _unitsUnit, _unitsRange, _unitsTol;
+    private FuncType? _unitsQty, _unitsParse, _unitsUnit, _unitsRange, _unitsTol, _unitsTolerance;
     private PolyType? _unitsSeries;
     private FuncType? _qtyInUnit, _qtyToSi, _qtyIsEquivalent;
     private FuncType? _unitPow, _unitRoot, _unitToSi;
     private FuncType? _seriesInUnit, _seriesAutoScale, _seriesRelativeTo;
     private FuncType? _seriesMin, _seriesMax, _seriesMean, _seriesRms, _seriesPeakToPeak, _seriesAt;
+    private FuncType? _rangeContains, _rangeOverlaps;
     private IUnitDimensionResolver? _unitResolver;
 
     private readonly bool _cameoMode;
@@ -184,9 +185,10 @@ public sealed partial class TypeChecker
         if (t is not RecordType rec) return false;
         if (ReferenceEquals(rec, _quantityDefinition) ||
             ReferenceEquals(rec, _symbolicUnitDefinition) ||
-            ReferenceEquals(rec, _quantitySeriesDefinition))
+            ReferenceEquals(rec, _quantitySeriesDefinition) ||
+            ReferenceEquals(rec, _quantityRangeDefinition))
             return true;
-        if (_quantityDefinition == null && rec.Name is "SharpUnits.Quantity" or "SharpUnits.SymbolicUnit" or "SharpUnits.QuantitySeries")
+        if (_quantityDefinition == null && rec.Name is "SharpUnits.Quantity" or "SharpUnits.SymbolicUnit" or "SharpUnits.QuantitySeries" or "SharpUnits.QuantityRange")
         {
             return rec.IsUserdata;
         }
@@ -279,11 +281,13 @@ public sealed partial class TypeChecker
             _quantityDefinition = _sharpUnitsLib.Nested.GetValueOrDefault("Quantity") as RecordType;
             _symbolicUnitDefinition = _sharpUnitsLib.Nested.GetValueOrDefault("SymbolicUnit") as RecordType;
             _quantitySeriesDefinition = _sharpUnitsLib.Nested.GetValueOrDefault("QuantitySeries") as RecordType;
+            _quantityRangeDefinition = _sharpUnitsLib.Nested.GetValueOrDefault("QuantityRange") as RecordType;
             _unitsQty = LookupField(_sharpUnitsLib, "qty") as FuncType;
             _unitsParse = LookupField(_sharpUnitsLib, "parse") as FuncType;
             _unitsUnit = LookupField(_sharpUnitsLib, "unit") as FuncType;
             _unitsRange = LookupField(_sharpUnitsLib, "range") as FuncType;
             _unitsTol = LookupField(_sharpUnitsLib, "tol") as FuncType;
+            _unitsTolerance = LookupField(_sharpUnitsLib, "tolerance") as FuncType;
             _unitsSeries = LookupField(_sharpUnitsLib, "series") as PolyType;
             if (_quantityDefinition != null)
             {
@@ -308,6 +312,11 @@ public sealed partial class TypeChecker
                 _seriesRms = LookupField(_quantitySeriesDefinition, "rms") as FuncType;
                 _seriesPeakToPeak = LookupField(_quantitySeriesDefinition, "peak_to_peak") as FuncType;
                 _seriesAt = LookupField(_quantitySeriesDefinition, "at") as FuncType;
+            }
+            if (_quantityRangeDefinition != null)
+            {
+                _rangeContains = LookupField(_quantityRangeDefinition, "contains") as FuncType;
+                _rangeOverlaps = LookupField(_quantityRangeDefinition, "overlaps") as FuncType;
             }
         }
         _metatableRec = _globals.Lookup("metatable")?.TypeDef as RecordType;
@@ -1327,6 +1336,7 @@ public sealed partial class TypeChecker
     private void CheckUnionValid(UnionTypeNode node, List<TType> members)
     {
         int nTable = 0, nTableIs = 0, nFunc = 0, nUd = 0, nUdIs = 0, nStr = 0;
+        HashSet<RecordType>? unitUdDefs = null;
         bool hasStr = false;
         string? err = null;
         var flat = new List<TType>();
@@ -1341,10 +1351,20 @@ public sealed partial class TypeChecker
                 if (IsUserdataType(m))
                 {
                     if (hasIs) { nUdIs++; if (nUd > 0) err ??= "cannot mix userdata types with and without __is metamethod"; }
+                    else if (IsDimensionableUnitsRecord(rec))
+                    {
+                        unitUdDefs ??= new HashSet<RecordType>(ReferenceEqualityComparer.Instance);
+                        if (!unitUdDefs.Add(rec))
+                        {
+                            nUd++;
+                            err ??= "cannot discriminate a union between multiple userdata types";
+                        }
+                        if (nUdIs > 0) err ??= "cannot mix userdata types with and without __is metamethod";
+                    }
                     else
                     {
                         nUd++;
-                        if (nUd > 1) err ??= "cannot discriminate a union between multiple userdata types";
+                        if (nUd > 1 || unitUdDefs is { Count: > 0 }) err ??= "cannot discriminate a union between multiple userdata types";
                         if (nUdIs > 0) err ??= "cannot mix userdata types with and without __is metamethod";
                     }
                 }

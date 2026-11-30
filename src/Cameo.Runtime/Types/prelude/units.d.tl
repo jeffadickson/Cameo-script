@@ -38,6 +38,7 @@ global record SharpUnits
         metamethod __lt: function(Quantity, Quantity): boolean
         metamethod __le: function(Quantity, Quantity): boolean
         metamethod __eq: function(Quantity, Quantity): boolean
+        metamethod __concat: function(Quantity, Quantity): QuantityRange
         metamethod __tostring: function(Quantity): string
     end
 
@@ -104,6 +105,10 @@ global record SharpUnits
     -- Named compile-time dimension aliases (all interoperable with Quantity<"unit">)
     type Resistance = Quantity<"Ohm">
     type Voltage = Quantity<"V">
+    type VoltageRange = QuantityRange<"V">
+    type ResistanceRange = QuantityRange<"Ohm">
+    type CurrentRange = QuantityRange<"A">
+    type FrequencyRange = QuantityRange<"Hz">
     type Capacitance = Quantity<"F">
     type Inductance = Quantity<"H">
     type Current = Quantity<"A">
@@ -129,6 +134,7 @@ global record SharpUnits
     parse: function(string): Quantity
     range: function(string, ? number): QuantityRange
     tol: function(string, ? number): QuantityRange
+    tolerance: function(Quantity, number | Quantity, ? boolean): QuantityRange
     point: function(number, string, ? string): QuantityPoint
     series: function({number}, string, ? string): QuantitySeries
     series: function(List<number>, string, ? string): QuantitySeries

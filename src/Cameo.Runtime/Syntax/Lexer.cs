@@ -44,16 +44,20 @@ public sealed class Lexer
     private readonly string _src;
     private readonly string _file;
     private readonly bool _cameo;
+    private readonly List<SourceComment>? _comments;
     private int _pos;
     private int _line = 1;
     private int _lineStart;
     private Token? _prev;
 
-    public Lexer(string source, string fileName, bool cameo = false)
+    public Lexer(string source, string fileName, bool cameo = false) : this(source, fileName, cameo, null) { }
+
+    private Lexer(string source, string fileName, bool cameo, List<SourceComment>? comments)
     {
         _src = source;
         _file = fileName;
         _cameo = cameo;
+        _comments = comments;
         // skip shebang
         if (_src.StartsWith("#!"))
             while (_pos < _src.Length && _src[_pos] != '\n') _pos++;
@@ -61,7 +65,20 @@ public sealed class Lexer
 
     public static List<Token> Tokenize(string source, string fileName, bool cameo = false)
     {
-        var lx = new Lexer(source, fileName, cameo);
+        var lx = new Lexer(source, fileName, cameo, null);
+        var list = new List<Token>();
+        while (true)
+        {
+            Token t = lx.Next();
+            list.Add(t);
+            if (t.Kind == TokenKind.Eof) return list;
+        }
+    }
+
+    public static List<Token> Tokenize(string source, string fileName, bool cameo, out List<SourceComment> comments)
+    {
+        comments = new List<SourceComment>();
+        var lx = new Lexer(source, fileName, cameo, comments);
         var list = new List<Token>();
         while (true)
         {
@@ -246,33 +263,47 @@ public sealed class Lexer
             else if (c == ' ' || c == '\t' || c == '\f' || c == '\v') _pos++;
             else if (_cameo && c == '/' && Peek() == '/')
             {
+                int startLine = _line, startCol = _pos - _lineStart + 1;
                 _pos += 2;
+                int bodyStart = _pos;
                 while (_pos < _src.Length && _src[_pos] != '\n' && _src[_pos] != '\r') _pos++;
+                _comments?.Add(new SourceComment(_src.Substring(bodyStart, _pos - bodyStart), startLine, startCol, IsBlock: false));
             }
             else if (_cameo && c == '/' && Peek() == '*')
             {
                 int startLine = _line, startCol = _pos - _lineStart + 1;
                 _pos += 2;
+                int bodyStart = _pos;
+                int bodyEnd = _pos;
                 int depth = 1;
                 while (_pos < _src.Length && depth > 0)
                 {
                     char ch = _src[_pos];
                     if (ch == '\n' || ch == '\r') { NewLine(); continue; }
                     if (ch == '/' && Peek() == '*') { _pos += 2; depth++; continue; }
-                    if (ch == '*' && Peek() == '/') { _pos += 2; depth--; continue; }
+                    if (ch == '*' && Peek() == '/') { bodyEnd = _pos; _pos += 2; depth--; continue; }
                     _pos++;
                 }
                 if (depth > 0) throw Error("unfinished block comment", startLine, startCol);
+                _comments?.Add(new SourceComment(_src.Substring(bodyStart, Math.Max(0, bodyEnd - bodyStart)), startLine, startCol, IsBlock: true));
             }
             else if (!_cameo && c == '-' && Peek() == '-')
             {
+                int startLine = _line, startCol = _pos - _lineStart + 1;
                 _pos += 2;
                 if (Cur == '[')
                 {
                     int level = LongBracketLevel();
-                    if (level >= 0) { ReadLongString(level, "comment"); continue; }
+                    if (level >= 0)
+                    {
+                        string text = ReadLongString(level, "comment");
+                        _comments?.Add(new SourceComment(text, startLine, startCol, IsBlock: true));
+                        continue;
+                    }
                 }
+                int bodyStart = _pos;
                 while (_pos < _src.Length && _src[_pos] != '\n' && _src[_pos] != '\r') _pos++;
+                _comments?.Add(new SourceComment(_src.Substring(bodyStart, _pos - bodyStart), startLine, startCol, IsBlock: false));
             }
             else break;
         }
@@ -516,7 +547,7 @@ public sealed class Lexer
     private static readonly string[] CameoOps4 = { ">>>=" };
     private static readonly string[] Ops3 = { "...", "..=", "//=", "<<=", ">>=" };
     private static readonly string[] Ops2 = { "==", "~=", "!=", "|>", "??", "?.", "<=", ">=", "//", "::", "<<", ">>", "..", "+=", "-=", "*=", "/=", "%=", "^=", "&=", "|=" };
-    private static readonly string[] CameoOps3 = { "...", "..=", "~/=", "**=", "<<=", ">>=", ">>>" };
+    private static readonly string[] CameoOps3 = { "...", "..=", "+/-", "~/=", "**=", "<<=", ">>=", ">>>" };
     private static readonly string[] CameoOps2 = { "==", "!=", "~=", "&&", "||", "|>", "??", "?.", "<=", ">=", "~/", "**", "::", "<<", ">>", "..", "+=", "-=", "*=", "/=", "%=", "^=", "&=", "|=" };
     private const string Ops1 = "+-*/%^#&~|<>=(){}[];:,.?!$@";
 
@@ -683,6 +714,8 @@ public sealed class Lexer
         foreach (string op in ops2)
             if (string.CompareOrdinal(_src, _pos, op, 0, 2) == 0) { _pos += 2; return op; }
         char c = Cur;
+        if (_cameo && c == '\u00C2' && Peek() == '\u00B1') { _pos += 2; return "±"; }
+        if (_cameo && (c == '@' || c == '±')) { _pos++; return c.ToString(); }
         if (Ops1.IndexOf(c) >= 0) { _pos++; return c.ToString(); }
         throw Error($"unexpected character '{c}'");
     }

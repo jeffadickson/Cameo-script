@@ -504,6 +504,20 @@ public sealed class FunctionBody : Node
 }
 
 // =====================================================================
+// Comments & Structured Annotations
+// =====================================================================
+
+public sealed record SourceComment(string Text, int Line, int Col, bool IsBlock);
+
+public sealed record SourceAnnotation(
+    string Name,
+    string RawBody,
+    IReadOnlyDictionary<string, string> Arguments,
+    int Line,
+    int Col,
+    bool FromComment);
+
+// =====================================================================
 // Statements
 // =====================================================================
 
@@ -525,6 +539,8 @@ public closed class Stat : Node
 {
     /// <summary>Optional declaration attributes (<c>@formal</c>, <c>@unit("Ohm")</c>, etc.).</summary>
     public List<AttributeNode>? Attributes;
+    /// <summary>Structured <c>@name(...)</c> / <c>@name[...]</c> annotations attached to this statement.</summary>
+    public List<SourceAnnotation>? Annotations;
 }
 
 public sealed class Block : Node
@@ -725,6 +741,10 @@ public sealed class Chunk : Node
     public List<CameoExportItem>? CameoExports;
     /// <summary>True when this chunk was parsed with the Cameo surface grammar.</summary>
     public bool IsCameo;
+    /// <summary>Preserved comments extracted during tokenization.</summary>
+    public List<SourceComment>? Comments;
+    /// <summary>Structured annotations collected from comment trivia (<c>// @req[...]</c>) and native <c>@name(...)</c> statements.</summary>
+    public List<SourceAnnotation>? Annotations;
 }
 
 // =====================================================================

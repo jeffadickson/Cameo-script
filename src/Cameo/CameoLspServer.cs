@@ -34,14 +34,19 @@ public sealed class CameoLspServer
 
     private readonly Stream _input;
     private readonly Stream _output;
+    private readonly ICameoLspHostProvider? _hostProvider;
     private readonly Dictionary<string, DocumentState> _docs = new(StringComparer.Ordinal);
     private bool _shutdown;
 
     /// <summary>Creates a Language Server instance reading JSON-RPC frames from <paramref name="input"/> and writing responses to <paramref name="output"/>.</summary>
-    public CameoLspServer(Stream input, Stream output)
+    public CameoLspServer(Stream input, Stream output) : this(input, output, null) { }
+
+    /// <summary>Creates a Language Server instance with an optional host provider for domain globals, diagnostics, hover, definitions, and completions.</summary>
+    public CameoLspServer(Stream input, Stream output, ICameoLspHostProvider? hostProvider)
     {
         _input = input ?? throw new ArgumentNullException(nameof(input));
         _output = output ?? throw new ArgumentNullException(nameof(output));
+        _hostProvider = hostProvider;
     }
 
     /// <summary>Runs the JSON-RPC message loop until <c>exit</c> or EOF. Returns 0 on clean shutdown.</summary>
@@ -183,6 +188,7 @@ public sealed class CameoLspServer
             opts.ModulePaths.Add(dir);
 
         using var engine = new CameoEngine(opts);
+        _hostProvider?.ConfigureEngine(engine, uri, filePath);
         var (ast, check) = engine.Analyze(text, filePath);
 
         _docs[uri] = new DocumentState
@@ -200,6 +206,27 @@ public sealed class CameoLspServer
             diags.Add(ToLspDiagnostic(d, lines, severity: 1));
         foreach (Diagnostic w in check.Warnings)
             diags.Add(ToLspDiagnostic(w, lines, severity: 2));
+        if (_hostProvider != null)
+        {
+            foreach (LspHostDiagnostic hd in _hostProvider.GetDiagnostics(uri, filePath, text, ast, check))
+            {
+                int l = Math.Max(0, hd.Line - 1);
+                int sc = Math.Max(0, hd.StartCol - 1);
+                int ec = Math.Max(sc + 1, hd.EndCol - 1);
+                diags.Add(new JsonObject
+                {
+                    ["range"] = new JsonObject
+                    {
+                        ["start"] = new JsonObject { ["line"] = l, ["character"] = sc },
+                        ["end"] = new JsonObject { ["line"] = l, ["character"] = ec }
+                    },
+                    ["severity"] = hd.Severity,
+                    ["code"] = hd.Code,
+                    ["source"] = hd.Source,
+                    ["message"] = hd.Message
+                });
+            }
+        }
         PublishDiagnostics(uri, diags);
     }
 
@@ -250,37 +277,52 @@ public sealed class CameoLspServer
         string[] lines = SplitLines(doc!.Text);
         if (line < 0 || line >= lines.Length) return null;
         string lineText = lines[line];
-        if (!TryExtractIdent(lineText, ch, out string ident, out int start, out _)) return null;
 
         string? detail = null;
-        // Member access hover: receiver.member
-        if (start > 0 && lineText[start - 1] == '.' && TryExtractIdentBefore(lineText, start - 1, out string receiver))
+        if (TryExtractIdent(lineText, ch, out string ident, out int start, out _))
         {
-            TType? recvType = ResolveIdentifierType(doc, receiver, line + 1);
-            if (recvType != null)
+            // Member access hover: receiver.member
+            if (start > 0 && lineText[start - 1] == '.' && TryExtractIdentBefore(lineText, start - 1, out string receiver))
             {
-                TType? memberType = LookupMemberType(recvType, ident);
-                if (memberType != null)
-                    detail = $"{receiver}.{ident}: {FormatType(memberType)}";
+                TType? recvType = ResolveIdentifierType(doc, receiver, line + 1);
+                if (recvType != null)
+                {
+                    TType? memberType = LookupMemberType(recvType, ident);
+                    if (memberType != null)
+                        detail = $"{receiver}.{ident}: {FormatType(memberType)}";
+                }
+            }
+
+            if (detail == null)
+            {
+                SymbolDecl? sym = FindSymbol(doc, ident, line + 1);
+                if (sym != null)
+                    detail = FormatSymbolHover(sym);
+                else if (doc.Check?.Globals != null && doc.Check.Globals.TryGetValue(ident, out var g))
+                    detail = FormatGlobalHover(ident, g.Type, g.TypeDef);
             }
         }
 
-        if (detail == null)
+        if (detail != null)
         {
-            SymbolDecl? sym = FindSymbol(doc, ident, line + 1);
-            if (sym != null)
-                detail = FormatSymbolHover(sym);
-            else if (doc.Check?.Globals != null && doc.Check.Globals.TryGetValue(ident, out var g))
-                detail = FormatGlobalHover(ident, g.Type, g.TypeDef);
+            return new JsonObject
+            {
+                ["contents"] = new JsonObject
+                {
+                    ["kind"] = "markdown",
+                    ["value"] = $"```cameo\n{detail}\n```"
+                }
+            };
         }
 
-        if (detail == null) return null;
+        string? hostMarkdown = _hostProvider?.ResolveHover(doc.Uri, doc.FilePath, doc.Text, line, ch);
+        if (hostMarkdown == null) return null;
         return new JsonObject
         {
             ["contents"] = new JsonObject
             {
                 ["kind"] = "markdown",
-                ["value"] = $"```cameo\n{detail}\n```"
+                ["value"] = hostMarkdown
             }
         };
     }
@@ -290,20 +332,38 @@ public sealed class CameoLspServer
         if (!TryGetDocPos(p, out DocumentState? doc, out int line, out int ch)) return null;
         string[] lines = SplitLines(doc!.Text);
         if (line < 0 || line >= lines.Length) return null;
-        if (!TryExtractIdent(lines[line], ch, out string ident, out _, out _)) return null;
+        if (TryExtractIdent(lines[line], ch, out string ident, out _, out _))
+        {
+            SymbolDecl? sym = FindSymbol(doc, ident, line + 1);
+            if (sym != null)
+            {
+                int defLine = Math.Max(0, sym.Line - 1);
+                string defLineText = defLine < lines.Length ? lines[defLine] : "";
+                int defCol = Utf16Column(defLineText, sym.Col);
+                return new JsonObject
+                {
+                    ["uri"] = doc.Uri,
+                    ["range"] = new JsonObject
+                    {
+                        ["start"] = new JsonObject { ["line"] = defLine, ["character"] = defCol },
+                        ["end"] = new JsonObject { ["line"] = defLine, ["character"] = defCol + sym.Name.Length }
+                    }
+                };
+            }
+        }
 
-        SymbolDecl? sym = FindSymbol(doc, ident, line + 1);
-        if (sym == null) return null;
-        int defLine = Math.Max(0, sym.Line - 1);
-        string defLineText = defLine < lines.Length ? lines[defLine] : "";
-        int defCol = Utf16Column(defLineText, sym.Col);
+        LspHostLocation? hostLoc = _hostProvider?.ResolveDefinition(doc.Uri, doc.FilePath, doc.Text, line, ch);
+        if (hostLoc == null) return null;
+        int hl = Math.Max(0, hostLoc.Line - 1);
+        int hsc = Math.Max(0, hostLoc.StartCol - 1);
+        int hec = Math.Max(hsc + 1, hostLoc.EndCol - 1);
         return new JsonObject
         {
-            ["uri"] = doc.Uri,
+            ["uri"] = hostLoc.Uri,
             ["range"] = new JsonObject
             {
-                ["start"] = new JsonObject { ["line"] = defLine, ["character"] = defCol },
-                ["end"] = new JsonObject { ["line"] = defLine, ["character"] = defCol + sym.Name.Length }
+                ["start"] = new JsonObject { ["line"] = hl, ["character"] = hsc },
+                ["end"] = new JsonObject { ["line"] = hl, ["character"] = hec }
             }
         };
     }
@@ -339,6 +399,22 @@ public sealed class CameoLspServer
                 }
             }
             return items;
+        }
+
+        if (_hostProvider != null)
+        {
+            foreach (LspHostCompletion hc in _hostProvider.GetCompletions(doc.Uri, doc.FilePath, doc.Text, line, ch))
+            {
+                if (!seen.Add(hc.Label)) continue;
+                var obj = new JsonObject
+                {
+                    ["label"] = hc.Label,
+                    ["kind"] = hc.Kind
+                };
+                if (hc.Detail != null) obj["detail"] = hc.Detail;
+                if (hc.Documentation != null) obj["documentation"] = hc.Documentation;
+                items.Add(obj);
+            }
         }
 
         if (doc.Check?.Symbols != null)

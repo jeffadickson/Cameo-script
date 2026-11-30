@@ -1781,4 +1781,140 @@ public sealed partial class Parser
         ExpectClose("}", "{", open);
         if (block.Stats.Count > 0) arm.BlockBody = block;
     }
+
+    // ------------------------------------------------------------------ Structured AST Annotations
+
+    private static readonly System.Text.RegularExpressions.Regex CommentAnnotationRegex =
+        new(@"@(?<name>[A-Za-z_][A-Za-z0-9_]*)\[(?<body>[^\]]*)\]", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static readonly System.Text.RegularExpressions.Regex CommentAttrRegex =
+        new(@"\b(?<key>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:""(?<qval>[^""]*)""|'(?<sval>[^']*)'|(?<uval>[^\s\],]+))",
+            System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private Expr ParseToleranceExpr(Expr left, Token ot)
+    {
+        _p++;
+        Expr tolArg;
+        bool isPercent = false;
+        if (Cur.Kind == TokenKind.Number && TokIsOp(PeekTok(), "%"))
+        {
+            tolArg = MakeNumber(_toks[_p++]);
+            _p++;
+            isPercent = true;
+        }
+        else
+        {
+            tolArg = ParseSubExpr(13);
+            if (IsOp("%"))
+            {
+                _p++;
+                isPercent = true;
+            }
+        }
+        var callee = At(new IndexExpr
+        {
+            Object = At(new NameExpr { Name = "SharpUnits" }, ot),
+            Key = At(new StringExpr { Value = "tolerance" }, ot),
+            IsDot = true,
+        }, ot);
+        var call = At(new CallExpr { Callee = callee }, ot);
+        call.Args.Add(left);
+        call.Args.Add(tolArg);
+        call.Args.Add(At(new BoolExpr { Value = isPercent }, ot));
+        return call;
+    }
+
+    private void FinalizeAnnotations(Chunk chunk)
+    {
+        CollectStatementAttributes(chunk.Body);
+
+        foreach (SourceComment c in _comments)
+        {
+            string decodedText = Vm.LuaText.Decode(c.Text);
+            foreach (System.Text.RegularExpressions.Match m in CommentAnnotationRegex.Matches(decodedText))
+            {
+                string name = m.Groups["name"].Value;
+                string body = m.Groups["body"].Value.Trim();
+                var args = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                ParseAttributesFromBody(body, args);
+                _chunkAnnotations.Add(new SourceAnnotation(name, body, args, c.Line, c.Col, FromComment: true));
+            }
+        }
+        if (_chunkAnnotations.Count > 0)
+        {
+            _chunkAnnotations.Sort((a, b) => a.Line != b.Line ? a.Line.CompareTo(b.Line) : a.Col.CompareTo(b.Col));
+            chunk.Annotations = new List<SourceAnnotation>(_chunkAnnotations);
+        }
+    }
+
+    private void CollectStatementAttributes(Block? block)
+    {
+        if (block == null) return;
+        foreach (Stat st in block.Stats)
+        {
+            if (st.Attributes is { Count: > 0 } attrs)
+            {
+                st.Annotations ??= new List<SourceAnnotation>(attrs.Count);
+                foreach (AttributeNode attr in attrs)
+                {
+                    var args = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    var rawSb = new System.Text.StringBuilder();
+                    int posIdx = 0;
+                    for (int i = 0; i < attr.Args.Count; i++)
+                    {
+                        AttributeArg arg = attr.Args[i];
+                        if (i > 0) rawSb.Append(", ");
+                        if (arg.Name != null) rawSb.Append(arg.Name).Append(" = ");
+                        string valText = ExtractAttributeExprText(arg.Value);
+                        rawSb.Append(valText);
+                        if (arg.Name != null) args[arg.Name] = valText;
+                        else args[posIdx++.ToString(System.Globalization.CultureInfo.InvariantCulture)] = valText;
+                    }
+                    var ann = new SourceAnnotation(attr.Name, rawSb.ToString().Trim(), args, attr.Line, attr.Col, FromComment: false);
+                    st.Annotations.Add(ann);
+                    _chunkAnnotations.Add(ann);
+                }
+            }
+
+            switch (st)
+            {
+                case DoStat d: CollectStatementAttributes(d.Body); break;
+                case WhileStat w: CollectStatementAttributes(w.Body); break;
+                case RepeatStat r: CollectStatementAttributes(r.Body); break;
+                case ForNumStat fn: CollectStatementAttributes(fn.Body); break;
+                case ForInStat fi: CollectStatementAttributes(fi.Body); break;
+                case IfStat ifs:
+                    foreach (var (_, body) in ifs.Clauses) CollectStatementAttributes(body);
+                    CollectStatementAttributes(ifs.Else);
+                    break;
+                case FunctionStat fs: CollectStatementAttributes(fs.Body.Body); break;
+                case LocalFunctionStat lfs: CollectStatementAttributes(lfs.Body.Body); break;
+                case GlobalFunctionStat gfs: CollectStatementAttributes(gfs.Body.Body); break;
+            }
+        }
+    }
+
+    private static string ExtractAttributeExprText(Expr expr) => expr switch
+    {
+        StringExpr s => Vm.LuaText.Decode(s.Value),
+        NumberExpr n => n.IsInteger ? n.IntValue.ToString(System.Globalization.CultureInfo.InvariantCulture) : n.FloatValue.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        BoolExpr b => b.Value ? "true" : "false",
+        NameExpr name => Vm.LuaText.Decode(name.Name),
+        UnaryExpr { Op: UnaryOp.Neg, Operand: NumberExpr neg } =>
+            neg.IsInteger ? (-neg.IntValue).ToString(System.Globalization.CultureInfo.InvariantCulture) : (-neg.FloatValue).ToString(System.Globalization.CultureInfo.InvariantCulture),
+        _ => "",
+    };
+
+    private static void ParseAttributesFromBody(string body, Dictionary<string, string> args)
+    {
+        foreach (System.Text.RegularExpressions.Match m in CommentAttrRegex.Matches(body))
+        {
+            string key = m.Groups["key"].Value;
+            string val = m.Groups["qval"].Success ? m.Groups["qval"].Value
+                : m.Groups["sval"].Success ? m.Groups["sval"].Value
+                : m.Groups["uval"].Value;
+            args[key] = val;
+        }
+    }
 }

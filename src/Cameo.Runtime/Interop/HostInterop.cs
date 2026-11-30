@@ -1,8 +1,9 @@
 using System.Collections;
+using System.Linq.Expressions;
 using System.Reflection;
 using System.Text;
-using Cameo.Runtime.Vm;
 using Cameo.Runtime.Stdlib;
+using Cameo.Runtime.Vm;
 
 namespace Cameo.Runtime.Interop;
 
@@ -39,9 +40,45 @@ internal sealed class HostObject : IUserdata
 }
 
 /// <summary>
-/// Typed .NET host interop (inspired by Starlark-cs): marshals C# delegates, objects, and values
-/// into Cameo.Runtime/Cameo globals while automatically generating matching static type declarations for
-/// the type checker.
+/// Nominal userdata wrapper for .NET types decorated with <see cref="HostHandleAttribute"/>.
+/// Preserves distinct nominal identity across script type checking and runtime calls.
+/// </summary>
+internal sealed class HostHandleUserdata : IUserdata, IFreezable, IValueTransferable
+{
+    internal readonly string HandleTypeName;
+    internal readonly Type ClrType;
+    internal readonly object Handle;
+    internal readonly string TextValue;
+
+    public HostHandleUserdata(string handleTypeName, Type clrType, object handle, string textValue, Table metatable)
+    {
+        HandleTypeName = handleTypeName;
+        ClrType = clrType;
+        Handle = handle;
+        TextValue = textValue;
+        Metatable = metatable;
+    }
+
+    public string TypeName => HandleTypeName;
+    public Table? Metatable { get; set; }
+    public bool IsFrozen => true;
+    public void Freeze(HashSet<object> visited) { }
+
+    public Value TransferTo(LuaState target, Func<Value, Value> copyChild) =>
+        Value.FromUserdata(new HostHandleUserdata(
+            HandleTypeName,
+            ClrType,
+            Handle,
+            TextValue,
+            HostInterop.GetHostHandleMetatable(target, HandleTypeName)));
+
+    public override string ToString() => TextValue;
+}
+
+/// <summary>
+/// Typed .NET host interop (inspired by Starlark-cs): marshals C# delegates, objects, records,
+/// nominal handles, closures, caller spans, and <c>Result&lt;T, E&gt;</c> into Cameo globals while
+/// automatically generating matching static type declarations for the type checker.
 /// </summary>
 internal static class HostInterop
 {
@@ -84,9 +121,15 @@ internal static class HostInterop
 
         MethodInfo method = fn.Method;
         ValidateMethodSignature(state, name, method, asFuture, unitResolver);
+
+        var decl = new StringBuilder();
+        var visiting = new HashSet<string>(StringComparer.Ordinal);
+        CollectMethodAuxTypes(state, method, decl, visiting, unitResolver);
+
         NativeFunction native = BuildNative(name, fn.Target, method, asFuture);
         string sig = BuildFunctionTypeSignature(state, method, asFuture);
-        return (native, $"global {name}: {sig}\n");
+        decl.Append($"global {name}: {sig}\n");
+        return (native, decl.ToString());
     }
 
     // ------------------------------------------------------------------ Expose (object)
@@ -100,6 +143,26 @@ internal static class HostInterop
         ValidateIdentifier(name, nameof(name));
         ArgumentNullException.ThrowIfNull(target);
 
+        var (hostObj, fieldsDecl, auxDecl) = BuildExposedHostObjectCore(state, name, target, unitResolver, collectAuxDecls: true);
+
+        int id = Interlocked.Increment(ref _recordCounter);
+        string recName = $"__Host_{name}_{id}";
+        var sb = new StringBuilder();
+        if (auxDecl.Length > 0) sb.Append(auxDecl);
+        sb.Append("global record ").Append(recName).Append('\n');
+        foreach (string line in fieldsDecl) sb.Append(line).Append('\n');
+        sb.Append("end\n");
+        sb.Append("global ").Append(name).Append(": ").Append(recName).Append('\n');
+        return (hostObj, sb.ToString());
+    }
+
+    private static (HostObject Obj, List<string> FieldsDecl, StringBuilder AuxDecl) BuildExposedHostObjectCore(
+        LuaState state,
+        string hostLabel,
+        object target,
+        Types.IUnitDimensionResolver? unitResolver,
+        bool collectAuxDecls)
+    {
         Type type = target.GetType();
         BindingFlags flags = BindingFlags.Public | BindingFlags.Instance;
         PropertyInfo[] allProps = type.GetProperties(flags)
@@ -117,6 +180,8 @@ internal static class HostInterop
         var setters = new Dictionary<string, Action<LuaState, Value>>(StringComparer.Ordinal);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var fieldsDecl = new List<string>();
+        var auxDecl = new StringBuilder();
+        var visiting = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (PropertyInfo prop in allProps)
         {
@@ -136,7 +201,7 @@ internal static class HostInterop
                 throw new ArgumentException($"Exposed property {type.Name}.{prop.Name} must have a public getter");
 
             UnitAttribute? propUnit = prop.GetCustomAttribute<UnitAttribute>(true);
-            string memberLabel = $"{name}.{scriptName}";
+            string memberLabel = $"{hostLabel}.{scriptName}";
             if (propUnit != null)
                 ValidateUnitAttribute(state, memberLabel, prop.PropertyType, propUnit, unitResolver);
 
@@ -178,6 +243,8 @@ internal static class HostInterop
                 };
             }
 
+            if (collectAuxDecls)
+                EnsureAuxiliaryTypeDeclared(state, prop.PropertyType, auxDecl, visiting, unitResolver);
             fieldsDecl.Add($"    {scriptName}: {ToTealReturnType(state, prop.PropertyType, propUnit)}");
         }
 
@@ -193,23 +260,17 @@ internal static class HostInterop
                 throw new ArgumentException($"Duplicate exposed member name '{scriptName}' on {type.Name}; overloads are not supported — rename with [Expose(\"...\")] or mark [Hide]");
 
             bool asFuture = attr?.AsFuture == true;
-            string memberLabel = $"{name}.{scriptName}";
+            string memberLabel = $"{hostLabel}.{scriptName}";
             ValidateMethodSignature(state, memberLabel, method, asFuture, unitResolver);
+            if (collectAuxDecls)
+                CollectMethodAuxTypes(state, method, auxDecl, visiting, unitResolver);
             methods[scriptName] = BuildNative(memberLabel, target, method, asFuture);
             fieldsDecl.Add($"    {scriptName}: {BuildFunctionTypeSignature(state, method, asFuture)}");
         }
 
         Table meta = GetHostObjectMetatable(state);
-        var hostObj = new HostObject(target, name, meta, methods, getters, setters);
-
-        int id = Interlocked.Increment(ref _recordCounter);
-        string recName = $"__Host_{name}_{id}";
-        var sb = new StringBuilder();
-        sb.Append("global record ").Append(recName).Append('\n');
-        foreach (string line in fieldsDecl) sb.Append(line).Append('\n');
-        sb.Append("end\n");
-        sb.Append("global ").Append(name).Append(": ").Append(recName).Append('\n');
-        return (hostObj, sb.ToString());
+        var hostObj = new HostObject(target, hostLabel, meta, methods, getters, setters);
+        return (hostObj, fieldsDecl, auxDecl);
     }
 
     private static Table GetHostObjectMetatable(LuaState state)
@@ -252,6 +313,41 @@ internal static class HostInterop
         return meta;
     }
 
+    internal static Table GetHostHandleMetatable(LuaState state, string handleTypeName)
+    {
+        string metaKey = "__host_handle:" + handleTypeName;
+        Table meta = state.MetaFor(metaKey);
+        if (!meta.GetStr("__index").IsNil) return meta;
+
+        meta.SetStr("__name", Value.FromText(handleTypeName));
+        meta.SetStr("__index", Value.FromFunction((ref CallContext c) =>
+        {
+            if (c[0].O is not HostHandleUserdata hu || c[1].Kind != ValueKind.String)
+                return c.Return(Value.Nil);
+            return c[1].ToText() switch
+            {
+                "value" or "name" => c.ReturnText(hu.TextValue),
+                _ => c.Return(Value.Nil),
+            };
+        }, $"{handleTypeName}.__index"));
+        meta.SetStr("__tostring", Value.FromFunction((ref CallContext c) =>
+        {
+            if (c[0].O is HostHandleUserdata hu) return c.ReturnText(hu.TextValue);
+            return c.ReturnText(handleTypeName);
+        }, $"{handleTypeName}.__tostring"));
+        meta.SetStr("__eq", Value.FromFunction((ref CallContext c) =>
+            c.Return(c[0].O is HostHandleUserdata a && c[1].O is HostHandleUserdata b && a.ClrType == b.ClrType && string.Equals(a.TextValue, b.TextValue, StringComparison.Ordinal)),
+            $"{handleTypeName}.__eq"));
+        meta.SetStr("__concat", Value.FromFunction((ref CallContext c) =>
+        {
+            string a = c.L.ToStringMeta(c[0]);
+            string b = c.L.ToStringMeta(c[1]);
+            return c.Return(Value.FromString(string.Concat(a, b)));
+        }, $"{handleTypeName}.__concat"));
+
+        return meta;
+    }
+
     // ------------------------------------------------------------------ DefineValue
 
     internal static (Value Val, string Declaration) BindValue(LuaState state, string name, object? value)
@@ -260,9 +356,12 @@ internal static class HostInterop
         if (value == null)
             return (Value.Nil, $"global {name}: any\n");
         Type runtimeType = value.GetType();
+        var auxDecl = new StringBuilder();
+        EnsureAuxiliaryTypeDeclared(state, runtimeType, auxDecl, new HashSet<string>(StringComparer.Ordinal), null);
         Value v = ToLuaValue(state, value, runtimeType);
         string tealType = ToTealValueType(state, value, runtimeType);
-        return (v, $"global {name}: {tealType}\n");
+        auxDecl.Append($"global {name}: {tealType}\n");
+        return (v, auxDecl.ToString());
     }
 
     // ------------------------------------------------------------------ Method binding
@@ -275,6 +374,82 @@ internal static class HostInterop
         return null;
     }
 
+    private static bool IsCallerSpanParam(ParameterInfo p) =>
+        p.GetCustomAttribute<CallerSpanAttribute>(true) != null
+        && (p.ParameterType == typeof(ScriptSourceSpan) || p.ParameterType == typeof(ScriptSourceSpan?));
+
+    private static bool TryGetHostHandleAttribute(Type core, out HostHandleAttribute attr)
+    {
+        HostHandleAttribute? found = core.GetCustomAttribute<HostHandleAttribute>(true);
+        if (found != null)
+        {
+            attr = found;
+            return true;
+        }
+        attr = null!;
+        return false;
+    }
+
+    private static bool IsHostRecordType(Type core) =>
+        core.IsDefined(typeof(HostRecordAttribute), true);
+
+    private static string GetHostRecordName(Type core)
+    {
+        HostRecordAttribute? attr = core.GetCustomAttribute<HostRecordAttribute>(true);
+        string raw = !string.IsNullOrWhiteSpace(attr?.Name) ? attr.Name : core.Name;
+        int tick = raw.IndexOf('`');
+        if (tick >= 0) raw = raw[..tick];
+        return raw;
+    }
+
+    private static bool IsExposedHostObjectType(Type core)
+    {
+        if (core.IsPrimitive || core.IsEnum || core == typeof(string) || core == typeof(decimal)
+            || core == typeof(Value) || core == typeof(FloatArray) || core == typeof(LuaList)
+            || core == typeof(LuaDict) || core == typeof(CameoCallback)
+            || typeof(Delegate).IsAssignableFrom(core)
+            || typeof(IEnumerable).IsAssignableFrom(core)
+            || IsHostRecordType(core)
+            || TryGetHostHandleAttribute(core, out _)
+            || TryGetCameoResultTypes(core, out _, out _))
+            return false;
+
+        BindingFlags flags = BindingFlags.Public | BindingFlags.Instance;
+        return core.GetProperties(flags).Any(p => p.IsDefined(typeof(ExposeAttribute), true))
+            || core.GetMethods(flags).Any(m => !m.IsSpecialName && m.IsDefined(typeof(ExposeAttribute), true));
+    }
+
+    private static string GetExposedHostObjectTypeName(Type core)
+    {
+        string raw = core.Name;
+        int tick = raw.IndexOf('`');
+        if (tick >= 0) raw = raw[..tick];
+        return raw;
+    }
+
+    private static PropertyInfo[] GetHostRecordProperties(Type recordType) =>
+        recordType.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(p => p.GetIndexParameters().Length == 0
+                     && p.DeclaringType != typeof(object)
+                     && p.GetGetMethod() != null
+                     && !p.IsDefined(typeof(HideAttribute), true)
+                     && !string.Equals(p.Name, "EqualityContract", StringComparison.Ordinal))
+            .ToArray();
+
+    private static bool TryGetCameoResultTypes(Type t, out Type okType, out Type errType)
+    {
+        if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(CameoResult<,>))
+        {
+            Type[] args = t.GetGenericArguments();
+            okType = args[0];
+            errType = args[1];
+            return true;
+        }
+        okType = typeof(object);
+        errType = typeof(object);
+        return false;
+    }
+
     private static void ValidateUnitAttribute(
         LuaState state,
         string label,
@@ -283,11 +458,12 @@ internal static class HostInterop
         Types.IUnitDimensionResolver? unitResolver)
     {
         Type core = Nullable.GetUnderlyingType(clrType) ?? clrType;
-        bool validTarget = IsFloatClrType(core)
+        bool validTarget = core == typeof(string)
+            || IsFloatClrType(core)
             || FindMarshaller(state, core) != null
             || (TryGetSequenceElementType(core, out Type? elem) && IsFloatClrType(Nullable.GetUnderlyingType(elem) ?? elem));
         if (!validTarget)
-            throw new ArgumentException($"[Unit(\"{unitAttr.Unit}\")] on '{label}' is only supported on floating-point numeric, numeric sequence, or quantity types (got '{clrType.Name}')");
+            throw new ArgumentException($"[Unit(\"{unitAttr.Unit}\")] on '{label}' is only supported on floating-point numeric, numeric sequence, string, or quantity types (got '{clrType.Name}')");
 
         if (unitResolver != null && !unitResolver.TryResolveUnitDimension(unitAttr.Unit, out _, out string? err))
             throw new ArgumentException($"Invalid [Unit(\"{unitAttr.Unit}\")] on '{label}': {err}");
@@ -308,6 +484,12 @@ internal static class HostInterop
             Type pt = p.ParameterType;
             if (pt.IsByRef || pt.IsPointer || pt.IsByRefLike)
                 throw new ArgumentException($"Unsupported parameter type '{pt.Name}' in '{label}' (parameter '{p.Name}')");
+            if (IsCallerSpanParam(p))
+            {
+                if (p.GetCustomAttribute<UnitAttribute>(true) != null)
+                    throw new ArgumentException($"[CallerSpan] parameter '{p.Name}' in '{label}' cannot have [Unit]");
+                continue;
+            }
             ValidateSupportedParamType(state, label, pt);
             UnitAttribute? uattr = p.GetCustomAttribute<UnitAttribute>(true);
             if (uattr != null)
@@ -339,9 +521,31 @@ internal static class HostInterop
         Type core = Nullable.GetUnderlyingType(pt) ?? pt;
         if (core == typeof(bool) || core == typeof(string) || core == typeof(Value) ||
             core == typeof(FloatArray) || core == typeof(LuaList) || core == typeof(LuaDict) ||
+            core == typeof(CameoCallback) ||
             IsIntegerClrType(core) || IsFloatClrType(core) ||
+            IsHostRecordType(core) || TryGetHostHandleAttribute(core, out _) ||
+            IsExposedHostObjectType(core) ||
             FindMarshaller(state, core) != null)
             return;
+        if (TryGetCameoResultTypes(core, out Type okT, out Type errT))
+        {
+            if (okT != typeof(void)) ValidateSupportedParamType(state, label, okT);
+            ValidateSupportedParamType(state, label, errT);
+            return;
+        }
+        if (typeof(Delegate).IsAssignableFrom(core) && core != typeof(Delegate))
+        {
+            MethodInfo invoke = core.GetMethod("Invoke")!;
+            foreach (ParameterInfo dp in invoke.GetParameters())
+            {
+                if (dp.ParameterType.IsByRef || dp.ParameterType.IsPointer || dp.ParameterType.IsByRefLike)
+                    throw new ArgumentException($"Unsupported callback parameter type '{dp.ParameterType.Name}' in '{label}'");
+                ValidateSupportedParamType(state, label, dp.ParameterType);
+            }
+            if (invoke.ReturnType != typeof(void))
+                ValidateSupportedParamType(state, label, invoke.ReturnType);
+            return;
+        }
         if (TryGetSequenceElementType(core, out Type? elem))
         {
             ValidateSupportedParamType(state, label, elem);
@@ -358,14 +562,25 @@ internal static class HostInterop
     private static NativeFunction BuildNative(string label, object? target, MethodInfo method, bool asFuture)
     {
         ParameterInfo[] parameters = method.GetParameters();
+        var isSpan = new bool[parameters.Length];
         var paramUnits = new UnitAttribute?[parameters.Length];
-        int requiredCount = 0;
+        var scriptToClrIndex = new List<int>(parameters.Length);
+        int requiredScriptCount = 0;
+
         for (int i = 0; i < parameters.Length; i++)
         {
-            if (!parameters[i].HasDefaultValue) requiredCount = i + 1;
+            isSpan[i] = IsCallerSpanParam(parameters[i]);
             paramUnits[i] = parameters[i].GetCustomAttribute<UnitAttribute>(true);
+            if (!isSpan[i])
+            {
+                int scriptIdx = scriptToClrIndex.Count;
+                scriptToClrIndex.Add(i);
+                if (!parameters[i].HasDefaultValue)
+                    requiredScriptCount = scriptIdx + 1;
+            }
         }
 
+        int totalScriptCount = scriptToClrIndex.Count;
         Type returnType = method.ReturnType;
         Type? taskResultType = asFuture && returnType.IsGenericType && returnType.GetGenericTypeDefinition() == typeof(Task<>)
             ? returnType.GetGenericArguments()[0]
@@ -374,22 +589,33 @@ internal static class HostInterop
 
         return new NativeFunction(label, (ref CallContext c) =>
         {
-            if (c.Count < requiredCount)
-                throw new LuaException($"{label}: expected at least {requiredCount} argument(s), got {c.Count}");
-            if (c.Count > parameters.Length)
-                throw new LuaException($"{label}: expected at most {parameters.Length} argument(s), got {c.Count}");
+            if (c.Count < requiredScriptCount)
+                throw new LuaException($"{label}: expected at least {requiredScriptCount} argument(s), got {c.Count}");
+            if (c.Count > totalScriptCount)
+                throw new LuaException($"{label}: expected at most {totalScriptCount} argument(s), got {c.Count}");
 
             object?[] args = new object?[parameters.Length];
+            int scriptCursor = 0;
             for (int i = 0; i < parameters.Length; i++)
             {
                 ParameterInfo p = parameters[i];
-                if (i >= c.Count || (c[i].IsNil && p.HasDefaultValue))
+                if (isSpan[i])
+                {
+                    ScriptSourceSpan? loc = c.L.GetCallerLocation(1);
+                    args[i] = Nullable.GetUnderlyingType(p.ParameterType) != null
+                        ? loc
+                        : (loc ?? default);
+                    continue;
+                }
+
+                int argIdx = scriptCursor++;
+                if (argIdx >= c.Count || (c[argIdx].IsNil && p.HasDefaultValue))
                 {
                     args[i] = p.DefaultValue;
                 }
                 else
                 {
-                    args[i] = FromLuaValue(c.L, c[i], p.ParameterType, paramUnits[i], label, i);
+                    args[i] = FromLuaValue(c.L, c[argIdx], p.ParameterType, paramUnits[i], label, argIdx);
                 }
             }
 
@@ -476,6 +702,165 @@ internal static class HostInterop
         return new LuaException($"{label}: {ex.Message}");
     }
 
+    // ------------------------------------------------------------------ Auxiliary declarations
+
+    private static void CollectMethodAuxTypes(
+        LuaState state,
+        MethodInfo method,
+        StringBuilder sb,
+        HashSet<string> visiting,
+        Types.IUnitDimensionResolver? unitResolver)
+    {
+        foreach (ParameterInfo p in method.GetParameters())
+        {
+            if (IsCallerSpanParam(p)) continue;
+            EnsureAuxiliaryTypeDeclared(state, p.ParameterType, sb, visiting, unitResolver);
+        }
+        if (method.ReturnType != typeof(void))
+            EnsureAuxiliaryTypeDeclared(state, method.ReturnType, sb, visiting, unitResolver);
+    }
+
+    private static void EnsureAuxiliaryTypeDeclared(
+        LuaState state,
+        Type clrType,
+        StringBuilder sb,
+        HashSet<string> visiting,
+        Types.IUnitDimensionResolver? unitResolver)
+    {
+        Type core = Nullable.GetUnderlyingType(clrType) ?? clrType;
+        if (core == typeof(void) || core == typeof(bool) || core == typeof(string) || core == typeof(Value) ||
+            core == typeof(FloatArray) || core == typeof(LuaList) || core == typeof(LuaDict) ||
+            core == typeof(CameoCallback) || IsIntegerClrType(core) || IsFloatClrType(core))
+            return;
+
+        if (core.IsGenericType && core.GetGenericTypeDefinition() == typeof(Task<>))
+        {
+            EnsureAuxiliaryTypeDeclared(state, core.GetGenericArguments()[0], sb, visiting, unitResolver);
+            return;
+        }
+        if (core == typeof(Task)) return;
+
+        if (TryGetCameoResultTypes(core, out Type okType, out Type errType))
+        {
+            EnsureAuxiliaryTypeDeclared(state, okType, sb, visiting, unitResolver);
+            EnsureAuxiliaryTypeDeclared(state, errType, sb, visiting, unitResolver);
+            return;
+        }
+        if (typeof(Delegate).IsAssignableFrom(core) && core != typeof(Delegate))
+        {
+            MethodInfo invoke = core.GetMethod("Invoke")!;
+            foreach (ParameterInfo dp in invoke.GetParameters())
+                EnsureAuxiliaryTypeDeclared(state, dp.ParameterType, sb, visiting, unitResolver);
+            if (invoke.ReturnType != typeof(void))
+                EnsureAuxiliaryTypeDeclared(state, invoke.ReturnType, sb, visiting, unitResolver);
+            return;
+        }
+        if (TryGetSequenceElementType(core, out Type? elem))
+        {
+            EnsureAuxiliaryTypeDeclared(state, elem, sb, visiting, unitResolver);
+            return;
+        }
+        if (TryGetGenericDictionaryTypes(core, out Type? k, out Type? v))
+        {
+            EnsureAuxiliaryTypeDeclared(state, k, sb, visiting, unitResolver);
+            EnsureAuxiliaryTypeDeclared(state, v, sb, visiting, unitResolver);
+            return;
+        }
+
+        state.DeclaredHostTypes ??= new HashSet<string>(StringComparer.Ordinal);
+
+        if (TryGetHostHandleAttribute(core, out HostHandleAttribute hAttr))
+        {
+            ValidateIdentifier(hAttr.Name, core.Name);
+            if (state.DeclaredHostTypes.Contains(hAttr.Name) || !visiting.Add(hAttr.Name)) return;
+            sb.Append($"global record {hAttr.Name}\n");
+            sb.Append("    userdata\n");
+            sb.Append("    value: string\n");
+            sb.Append("    name: string\n");
+            sb.Append($"    metamethod __tostring: function({hAttr.Name}): string\n");
+            sb.Append($"    metamethod __eq: function({hAttr.Name}, {hAttr.Name}): boolean\n");
+            sb.Append($"    metamethod __concat: function({hAttr.Name} | string, {hAttr.Name} | string): string\n");
+            sb.Append("end\n");
+            state.DeclaredHostTypes.Add(hAttr.Name);
+            visiting.Remove(hAttr.Name);
+            return;
+        }
+
+        if (IsHostRecordType(core))
+        {
+            string recName = GetHostRecordName(core);
+            ValidateIdentifier(recName, core.Name);
+            if (state.DeclaredHostTypes.Contains(recName) || !visiting.Add(recName)) return;
+
+            PropertyInfo[] props = GetHostRecordProperties(core);
+            foreach (PropertyInfo p in props)
+                EnsureAuxiliaryTypeDeclared(state, p.PropertyType, sb, visiting, unitResolver);
+
+            sb.Append($"global record {recName}\n");
+            foreach (PropertyInfo p in props)
+            {
+                string fieldName = DefaultScriptMemberName(p.Name);
+                UnitAttribute? u = p.GetCustomAttribute<UnitAttribute>(true);
+                sb.Append($"    {fieldName}: {ToTealReturnType(state, p.PropertyType, u)}\n");
+            }
+            sb.Append("end\n");
+            state.DeclaredHostTypes.Add(recName);
+            visiting.Remove(recName);
+            return;
+        }
+
+        if (IsExposedHostObjectType(core))
+        {
+            string recName = GetExposedHostObjectTypeName(core);
+            ValidateIdentifier(recName, core.Name);
+            if (state.DeclaredHostTypes.Contains(recName) || !visiting.Add(recName)) return;
+
+            BindingFlags flags = BindingFlags.Public | BindingFlags.Instance;
+            PropertyInfo[] allProps = core.GetProperties(flags)
+                .Where(p => p.GetIndexParameters().Length == 0 && p.DeclaringType != typeof(object))
+                .ToArray();
+            MethodInfo[] allMethods = core.GetMethods(flags)
+                .Where(m => !m.IsSpecialName && m.DeclaringType != typeof(object))
+                .ToArray();
+            bool optIn = allProps.Any(p => p.IsDefined(typeof(ExposeAttribute), true))
+                      || allMethods.Any(m => m.IsDefined(typeof(ExposeAttribute), true));
+
+            var fields = new List<string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (PropertyInfo prop in allProps)
+            {
+                if (prop.IsDefined(typeof(HideAttribute), true)) continue;
+                ExposeAttribute? attr = prop.GetCustomAttribute<ExposeAttribute>(true);
+                if (optIn && attr == null) continue;
+                string scriptName = attr?.Name ?? DefaultScriptMemberName(prop.Name);
+                ValidateIdentifier(scriptName, prop.Name);
+                if (!seen.Add(scriptName)) continue;
+                UnitAttribute? u = prop.GetCustomAttribute<UnitAttribute>(true);
+                EnsureAuxiliaryTypeDeclared(state, prop.PropertyType, sb, visiting, unitResolver);
+                fields.Add($"    {scriptName}: {ToTealReturnType(state, prop.PropertyType, u)}");
+            }
+            foreach (MethodInfo method in allMethods)
+            {
+                if (method.IsDefined(typeof(HideAttribute), true)) continue;
+                ExposeAttribute? attr = method.GetCustomAttribute<ExposeAttribute>(true);
+                if (optIn && attr == null) continue;
+                string scriptName = attr?.Name ?? DefaultScriptMemberName(method.Name);
+                ValidateIdentifier(scriptName, method.Name);
+                if (!seen.Add(scriptName)) continue;
+                bool asFuture = attr?.AsFuture == true;
+                ValidateMethodSignature(state, $"{recName}.{scriptName}", method, asFuture, unitResolver);
+                CollectMethodAuxTypes(state, method, sb, visiting, unitResolver);
+                fields.Add($"    {scriptName}: {BuildFunctionTypeSignature(state, method, asFuture)}");
+            }
+
+            sb.Append($"global record {recName}\n");
+            foreach (string line in fields) sb.Append(line).Append('\n');
+            sb.Append("end\n");
+            state.DeclaredHostTypes.Add(recName);
+            visiting.Remove(recName);
+        }
+    }
+
     // ------------------------------------------------------------------ Value marshalling
 
     internal static object? FromLuaValue(LuaState state, Value v, Type targetType, UnitAttribute? unitAttr, string label, int argIndex)
@@ -498,9 +883,20 @@ internal static class HostInterop
         }
         if (core == typeof(string))
         {
-            if (v.Kind != ValueKind.String)
-                throw new LuaException($"{label}: bad argument #{argIndex + 1} (expected string, got {v.TypeName})");
-            return v.ToText();
+            if (v.Kind == ValueKind.String) return v.ToText();
+            if (unitAttr != null && state.HostTypeMarshallers != null)
+            {
+                foreach (IHostTypeMarshaller m in state.HostTypeMarshallers)
+                {
+                    if (m.TryFormatQuantityOrRange(state, v, unitAttr, out string formatted, out string? err))
+                        return formatted;
+                    if (err != null)
+                        throw new LuaException($"{label}: bad argument #{argIndex + 1} ({err})");
+                }
+            }
+            if (v.O is HostHandleUserdata hu && TryGetHostHandleAttribute(hu.ClrType, out var hh) && hh.AllowString)
+                return hu.TextValue;
+            throw new LuaException($"{label}: bad argument #{argIndex + 1} (expected string, got {v.TypeName})");
         }
         if (core == typeof(FloatArray))
         {
@@ -516,6 +912,41 @@ internal static class HostInterop
         {
             if (v.O is LuaDict ld) return ld;
             throw new LuaException($"{label}: bad argument #{argIndex + 1} (expected Dict, got {v.TypeName})");
+        }
+        if (core == typeof(CameoCallback))
+        {
+            if (v.Kind != ValueKind.Function && state.GetMetamethod(v, Meta.Call).IsNil)
+                throw new LuaException($"{label}: bad argument #{argIndex + 1} (expected function, got {v.TypeName})");
+            return new CameoCallback(state, v);
+        }
+        if (typeof(Delegate).IsAssignableFrom(core) && core != typeof(Delegate))
+        {
+            if (v.Kind != ValueKind.Function && state.GetMetamethod(v, Meta.Call).IsNil)
+                throw new LuaException($"{label}: bad argument #{argIndex + 1} (expected function, got {v.TypeName})");
+            return CreateDelegateAdapter(state, v, core, label);
+        }
+        if (TryGetHostHandleAttribute(core, out HostHandleAttribute handleAttr))
+        {
+            if (v.O is HostHandleUserdata hu)
+            {
+                if (hu.ClrType == core) return hu.Handle;
+                throw new LuaException($"{label}: bad argument #{argIndex + 1} (expected {handleAttr.Name}, got {hu.HandleTypeName})");
+            }
+            if (handleAttr.AllowString && v.Kind == ValueKind.String)
+                return ConstructHandleFromString(core, v.ToText(), label, argIndex);
+            throw new LuaException($"{label}: bad argument #{argIndex + 1} (expected {handleAttr.Name}, got {LuaState.TypeNameOf(v)})");
+        }
+        if (TryGetCameoResultTypes(core, out Type okType, out Type errType))
+        {
+            if (!ResultLib.TryUnwrap(v, out bool isOk, out Value payload))
+                throw new LuaException($"{label}: bad argument #{argIndex + 1} (expected Result, got {LuaState.TypeNameOf(v)})");
+            object? okVal = isOk && okType != typeof(void)
+                ? FromLuaValue(state, payload, okType, null, label, argIndex)
+                : (okType.IsValueType ? Activator.CreateInstance(okType) : null);
+            object? errVal = !isOk
+                ? FromLuaValue(state, payload, errType, null, label, argIndex)
+                : (errType.IsValueType ? Activator.CreateInstance(errType) : null);
+            return Activator.CreateInstance(core, isOk, okVal, errVal)!;
         }
         if (IsIntegerClrType(core))
         {
@@ -533,6 +964,19 @@ internal static class HostInterop
                         throw new LuaException($"{label}: bad argument #{argIndex + 1} ({err})");
                     return ConvertFloat(qv, core);
                 }
+                if (unitAttr.AllowString && v.Kind == ValueKind.String && state.HostTypeMarshallers != null)
+                {
+                    string rawText = v.ToText();
+                    string? lastErr = null;
+                    foreach (IHostTypeMarshaller m in state.HostTypeMarshallers)
+                    {
+                        if (m.TryParseQuantityString(state, rawText, unitAttr, out double parsed, out string? perr))
+                            return ConvertFloat(parsed, core);
+                        if (perr != null) lastErr = perr;
+                    }
+                    if (!unitAttr.AllowNumber || !double.TryParse(rawText, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _))
+                        throw new LuaException($"{label}: bad argument #{argIndex + 1} ({lastErr ?? $"invalid quantity string '{rawText}'"})");
+                }
                 if (!unitAttr.AllowNumber)
                     throw new LuaException($"{label}: bad argument #{argIndex + 1} (expected SharpUnits.Quantity<\"{unitAttr.Unit}\">, got {v.TypeName})");
             }
@@ -544,6 +988,10 @@ internal static class HostInterop
         {
             return marshaller.FromLuaValue(state, v, core, unitAttr, label, argIndex);
         }
+        if (IsHostRecordType(core))
+        {
+            return ConvertRecordFromLua(state, v, core, label, argIndex);
+        }
         if (TryGetSequenceElementType(core, out Type? elemType))
         {
             return ConvertSequenceFromLua(state, v, core, elemType, unitAttr, label, argIndex);
@@ -554,6 +1002,145 @@ internal static class HostInterop
         }
 
         throw new LuaException($"{label}: cannot convert argument #{argIndex + 1} to {targetType.Name}");
+    }
+
+    private static Delegate CreateDelegateAdapter(LuaState state, Value fn, Type delegateType, string label)
+    {
+        MethodInfo invoke = delegateType.GetMethod("Invoke")!;
+        ParameterInfo[] ps = invoke.GetParameters();
+        var paramExprs = new ParameterExpression[ps.Length];
+        var paramTypes = new Type[ps.Length];
+        var boxed = new Expression[ps.Length];
+        for (int i = 0; i < ps.Length; i++)
+        {
+            paramTypes[i] = ps[i].ParameterType;
+            paramExprs[i] = Expression.Parameter(ps[i].ParameterType, ps[i].Name ?? $"p{i}");
+            boxed[i] = Expression.Convert(paramExprs[i], typeof(object));
+        }
+
+        MethodInfo dispatch = typeof(HostInterop).GetMethod(nameof(InvokeLuaDelegate), BindingFlags.NonPublic | BindingFlags.Static)!;
+        Expression argsArray = Expression.NewArrayInit(typeof(object), boxed);
+        Expression call = Expression.Call(
+            dispatch,
+            Expression.Constant(state),
+            Expression.Constant(fn),
+            Expression.Constant(paramTypes),
+            Expression.Constant(invoke.ReturnType),
+            Expression.Constant(label),
+            argsArray);
+
+        Expression body = invoke.ReturnType == typeof(void)
+            ? call
+            : Expression.Convert(call, invoke.ReturnType);
+        return Expression.Lambda(delegateType, body, paramExprs).Compile();
+    }
+
+    private static object? InvokeLuaDelegate(
+        LuaState state,
+        Value fn,
+        Type[] paramTypes,
+        Type returnType,
+        string label,
+        object?[] args)
+    {
+        Value[] luaArgs = new Value[args.Length];
+        for (int i = 0; i < args.Length; i++)
+            luaArgs[i] = ToLuaValue(state, args[i], paramTypes[i]);
+        Value[] results = state.Call(fn, luaArgs);
+        if (returnType == typeof(void)) return null;
+        Value retVal = results.Length > 0 ? results[0] : Value.Nil;
+        return FromLuaValue(state, retVal, returnType, null, label, 0);
+    }
+
+    private static object ConstructHandleFromString(Type core, string text, string label, int argIndex)
+    {
+        ConstructorInfo? ctor = core.GetConstructor([typeof(string)]);
+        if (ctor != null) return ctor.Invoke([text]);
+        throw new LuaException($"{label}: handle type '{core.Name}' requires a public (string) constructor for argument #{argIndex + 1}");
+    }
+
+    private static object ConvertRecordFromLua(LuaState state, Value v, Type recordType, string label, int argIndex)
+    {
+        Func<string, (bool Found, Value Val)> lookup;
+        if (v.O is Table tbl)
+        {
+            lookup = key =>
+            {
+                Value val = tbl.GetStr(key);
+                return (!val.IsNil, val);
+            };
+        }
+        else if (v.O is LuaDict ld)
+        {
+            lookup = key =>
+            {
+                bool ok = ld.Entries.TryGetValue(Value.FromText(key), out Value val);
+                return (ok && !val.IsNil, val);
+            };
+        }
+        else
+        {
+            throw new LuaException($"{label}: bad argument #{argIndex + 1} (expected {GetHostRecordName(recordType)} record/table, got {LuaState.TypeNameOf(v)})");
+        }
+
+        // Prefer best matching parameterized constructor (C# positional records).
+        ConstructorInfo[] ctors = recordType.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
+            .OrderByDescending(c => c.GetParameters().Length)
+            .ToArray();
+        PropertyInfo[] props = GetHostRecordProperties(recordType);
+
+        foreach (ConstructorInfo ctor in ctors)
+        {
+            ParameterInfo[] cps = ctor.GetParameters();
+            if (cps.Length == 0)
+            {
+                object inst = ctor.Invoke(null);
+                foreach (PropertyInfo prop in props)
+                {
+                    if (!prop.CanWrite) continue;
+                    string camel = DefaultScriptMemberName(prop.Name);
+                    var (found, val) = lookup(camel);
+                    if (!found) (found, val) = lookup(prop.Name);
+                    if (found)
+                        prop.SetValue(inst, FromLuaValue(state, val, prop.PropertyType, prop.GetCustomAttribute<UnitAttribute>(true), label, argIndex));
+                }
+                return inst;
+            }
+
+            object?[] ctorArgs = new object?[cps.Length];
+            bool allMatched = true;
+            for (int i = 0; i < cps.Length; i++)
+            {
+                ParameterInfo cp = cps[i];
+                string pname = cp.Name ?? "";
+                string camel = DefaultScriptMemberName(pname);
+                var (found, val) = lookup(camel);
+                if (!found && pname.Length > 0) (found, val) = lookup(pname);
+                if (found)
+                {
+                    PropertyInfo? matchingProp = props.FirstOrDefault(p => string.Equals(p.Name, pname, StringComparison.OrdinalIgnoreCase));
+                    UnitAttribute? u = matchingProp?.GetCustomAttribute<UnitAttribute>(true) ?? cp.GetCustomAttribute<UnitAttribute>(true);
+                    ctorArgs[i] = FromLuaValue(state, val, cp.ParameterType, u, label, argIndex);
+                }
+                else if (cp.HasDefaultValue)
+                {
+                    ctorArgs[i] = cp.DefaultValue;
+                }
+                else if (Nullable.GetUnderlyingType(cp.ParameterType) != null || !cp.ParameterType.IsValueType)
+                {
+                    ctorArgs[i] = null;
+                }
+                else
+                {
+                    allMatched = false;
+                    break;
+                }
+            }
+            if (allMatched)
+                return ctor.Invoke(ctorArgs);
+        }
+
+        throw new LuaException($"{label}: bad argument #{argIndex + 1} (cannot construct {GetHostRecordName(recordType)} from table)");
     }
 
     private static object ConvertFloat(double dv, Type core)
@@ -675,6 +1262,7 @@ internal static class HostInterop
         if (value is FloatArray fa) return Value.FromUserdata(fa);
         if (value is LuaList ll) return Value.FromUserdata(ll);
         if (value is LuaDict ld) return Value.FromUserdata(ld);
+        if (value is CameoCallback cb) return cb.Function;
         if (value is IUserdata ud) return Value.FromUserdata(ud);
 
         switch (value)
@@ -692,9 +1280,50 @@ internal static class HostInterop
         }
 
         Type actualType = value.GetType();
+        if (TryGetHostHandleAttribute(actualType, out HostHandleAttribute handleAttr))
+        {
+            string text = value is IHostHandle hh ? hh.HandleValue : (value.ToString() ?? "");
+            return Value.FromUserdata(new HostHandleUserdata(
+                handleAttr.Name,
+                actualType,
+                value,
+                text,
+                GetHostHandleMetatable(state, handleAttr.Name)));
+        }
+        if (TryGetCameoResultTypes(actualType, out Type okType, out Type errType))
+        {
+            bool isOk = (bool)actualType.GetProperty("IsOk")!.GetValue(value)!;
+            object? rawPayload = isOk
+                ? actualType.GetProperty("Value")!.GetValue(value)
+                : actualType.GetProperty("Error")!.GetValue(value);
+            Type payloadClrType = isOk ? okType : errType;
+            Value luaPayload = ToLuaValue(state, rawPayload, payloadClrType);
+            return ResultLib.CreateValue(state, isOk, luaPayload);
+        }
         if (FindMarshaller(state, actualType) is { } marshaller)
         {
             return marshaller.ToLuaValue(state, value, declaredType);
+        }
+        if (IsHostRecordType(actualType))
+        {
+            var tbl = new Table();
+            foreach (PropertyInfo prop in GetHostRecordProperties(actualType))
+            {
+                object? propVal = prop.GetValue(value);
+                tbl.SetStr(DefaultScriptMemberName(prop.Name), ToLuaValue(state, propVal, prop.PropertyType));
+            }
+            CollectionsLib.FreezeValue(Value.FromTable(tbl), new HashSet<object>(ReferenceEqualityComparer.Instance));
+            return Value.FromTable(tbl);
+        }
+        if (IsExposedHostObjectType(actualType))
+        {
+            var (hostObj, _, _) = BuildExposedHostObjectCore(
+                state,
+                GetExposedHostObjectTypeName(actualType),
+                value,
+                null,
+                collectAuxDecls: false);
+            return Value.FromUserdata(hostObj);
         }
 
         if (value is IDictionary nonGenDict)
@@ -762,16 +1391,17 @@ internal static class HostInterop
     private static string BuildFunctionTypeSignature(LuaState state, MethodInfo method, bool asFuture)
     {
         ParameterInfo[] ps = method.GetParameters();
-        var parts = new string[ps.Length];
+        var parts = new List<string>(ps.Length);
         for (int i = 0; i < ps.Length; i++)
         {
+            if (IsCallerSpanParam(ps[i])) continue;
             UnitAttribute? uattr = ps[i].GetCustomAttribute<UnitAttribute>(true);
             string t = ToTealParamType(state, ps[i].ParameterType, uattr);
             string? pname = ps[i].Name;
             bool validName = !string.IsNullOrEmpty(pname) && IsValidTealParamName(pname);
-            parts[i] = validName
+            parts.Add(validName
                 ? (ps[i].HasDefaultValue ? $"{pname}?: {t}" : $"{pname}: {t}")
-                : (ps[i].HasDefaultValue ? $"? {t}" : t);
+                : (ps[i].HasDefaultValue ? $"? {t}" : t));
         }
         string args = string.Join(", ", parts);
         UnitAttribute? retUnit = method.ReturnParameter.GetCustomAttribute<UnitAttribute>(true);
@@ -795,21 +1425,67 @@ internal static class HostInterop
     private static string FormatFloatWithUnit(UnitAttribute unitAttr)
     {
         string qty = $"SharpUnits.Quantity<\"{EscapeTealString(unitAttr.Unit)}\">";
+        if (unitAttr.AllowString && unitAttr.AllowNumber)
+            return $"number | string | {qty}";
+        if (unitAttr.AllowString)
+            return $"string | {qty}";
         return unitAttr.AllowNumber ? $"number | {qty}" : qty;
+    }
+
+    private static string FormatStringWithUnit(UnitAttribute unitAttr)
+    {
+        string escaped = EscapeTealString(unitAttr.Unit);
+        string qty = $"SharpUnits.Quantity<\"{escaped}\">";
+        if (unitAttr.AllowRange)
+            return $"string | {qty} | SharpUnits.QuantityRange<\"{escaped}\">";
+        return $"string | {qty}";
     }
 
     private static string ToTealParamType(LuaState state, Type pt, UnitAttribute? unitAttr)
     {
-        Type core = Nullable.GetUnderlyingType(pt) ?? pt;
+        Type? nullableInner = Nullable.GetUnderlyingType(pt);
+        Type core = nullableInner ?? pt;
+        string baseType = ToTealParamCoreType(state, core, unitAttr);
+        return nullableInner != null ? $"{baseType} | nil" : baseType;
+    }
+
+    private static string ToTealParamCoreType(LuaState state, Type core, UnitAttribute? unitAttr)
+    {
         if (core == typeof(bool)) return "boolean";
         if (IsIntegerClrType(core)) return "integer";
         if (IsFloatClrType(core))
             return unitAttr != null ? FormatFloatWithUnit(unitAttr) : "number";
-        if (core == typeof(string)) return "string";
+        if (core == typeof(string))
+            return unitAttr != null ? FormatStringWithUnit(unitAttr) : "string";
         if (core == typeof(FloatArray)) return "FloatArray";
         if (core == typeof(LuaList)) return "List<any>";
         if (core == typeof(LuaDict)) return "Dict<any, any>";
         if (core == typeof(Value)) return "any";
+        if (core == typeof(CameoCallback)) return "function(...: any): any";
+        if (typeof(Delegate).IsAssignableFrom(core) && core != typeof(Delegate))
+        {
+            MethodInfo invoke = core.GetMethod("Invoke")!;
+            ParameterInfo[] dps = invoke.GetParameters();
+            var dpStrings = new string[dps.Length];
+            for (int i = 0; i < dps.Length; i++)
+            {
+                UnitAttribute? du = dps[i].GetCustomAttribute<UnitAttribute>(true);
+                dpStrings[i] = ToTealReturnType(state, dps[i].ParameterType, du);
+            }
+            string dargs = string.Join(", ", dpStrings);
+            if (invoke.ReturnType == typeof(void))
+                return $"function({dargs})";
+            UnitAttribute? ru = invoke.ReturnParameter.GetCustomAttribute<UnitAttribute>(true);
+            return $"function({dargs}): {ToTealParamType(state, invoke.ReturnType, ru)}";
+        }
+        if (TryGetHostHandleAttribute(core, out HostHandleAttribute handleAttr))
+            return handleAttr.AllowString ? $"string | {handleAttr.Name}" : handleAttr.Name;
+        if (IsHostRecordType(core))
+            return GetHostRecordName(core);
+        if (IsExposedHostObjectType(core))
+            return GetExposedHostObjectTypeName(core);
+        if (TryGetCameoResultTypes(core, out Type okType, out Type errType))
+            return $"Result<{CoreToTealType(state, okType, null)}, {CoreToTealType(state, errType, null)}>";
         if (FindMarshaller(state, core) is { } marshaller)
             return marshaller.GetTealType(core, unitAttr);
         if (TryGetSequenceElementType(core, out Type? elem))
@@ -856,6 +1532,11 @@ internal static class HostInterop
         if (core == typeof(LuaList)) return "List<any>";
         if (core == typeof(LuaDict)) return "Dict<any, any>";
         if (core == typeof(Value)) return "any";
+        if (TryGetHostHandleAttribute(core, out HostHandleAttribute handleAttr)) return handleAttr.Name;
+        if (IsHostRecordType(core)) return GetHostRecordName(core);
+        if (IsExposedHostObjectType(core)) return GetExposedHostObjectTypeName(core);
+        if (TryGetCameoResultTypes(core, out Type okType, out Type errType))
+            return $"Result<{CoreToTealType(state, okType, null)}, {CoreToTealType(state, errType, null)}>";
         if (FindMarshaller(state, core) is { } marshaller)
             return marshaller.GetTealType(core, unitAttr);
         if (TryGetGenericDictionaryTypes(core, out Type? k, out Type? v))
@@ -900,7 +1581,6 @@ internal static class HostInterop
         {
             if (iface.IsGenericType && iface.GetGenericTypeDefinition() == typeof(IEnumerable<>))
             {
-                // Avoid matching dictionaries as sequences of KeyValuePair
                 if (TryGetGenericDictionaryTypes(t, out _, out _))
                 {
                     elemType = typeof(object);

@@ -83,6 +83,62 @@ public static class UnitsLibrary
             try { return c.Return(Wrap(c.L, Bridge.ParseRange(lit, defTol))); }
             catch (Exception ex) when (ex is not LuaException) { throw new LuaException($"units: {ex.Message}"); }
         });
+        L.Register(lib, "tolerance", static (ref CallContext c) =>
+        {
+            Quantity<double> nom = CheckQty(ref c, 0).Qty;
+            bool isPct = c.IsNoneOrNil(2) || c[2].IsTruthy;
+            try
+            {
+                if (isPct)
+                {
+                    if (!c[1].TryToDouble(out double pct))
+                        throw c.ArgError(1, "expected percentage number after '+/-'");
+                    if (pct < 0)
+                        throw new LuaException("units: tolerance percentage must be non-negative");
+                    double nomVal = nom.Value;
+                    Quantity<double> qMin = Quantity<double>.Of(nomVal * (1.0 - pct / 100.0), nom.Unit);
+                    Quantity<double> qMax = Quantity<double>.Of(nomVal * (1.0 + pct / 100.0), nom.Unit);
+                    if (qMin.SiValue > qMax.SiValue) (qMin, qMax) = (qMax, qMin);
+                    var range = new QuantityRange(
+                        nom.ToQuantity(),
+                        qMin.ToQuantity(),
+                        qMax.ToQuantity(),
+                        pct,
+                        $"{Bridge.Format(nom)} +/- {pct.ToString(System.Globalization.CultureInfo.InvariantCulture)}%");
+                    return c.Return(Wrap(c.L, range));
+                }
+                else
+                {
+                    Quantity<double> delta;
+                    if (c[1].O is LuaQuantity dq)
+                    {
+                        if (dq.Qty.Unit.Dimension != nom.Unit.Dimension)
+                            throw new LuaException($"units: tolerance dimension mismatch ({FormatDimensionName(nom.Unit.Dimension)} vs {FormatDimensionName(dq.Qty.Unit.Dimension)})");
+                        delta = Bridge.InUnit(dq.Qty, nom.Unit);
+                    }
+                    else if (c[1].TryToDouble(out double rawDelta))
+                    {
+                        delta = Quantity<double>.Of(rawDelta, nom.Unit);
+                    }
+                    else
+                    {
+                        throw c.ArgError(1, "expected Quantity or number tolerance");
+                    }
+                    double absDelta = Math.Abs(delta.Value);
+                    Quantity<double> qMin = Quantity<double>.Of(nom.Value - absDelta, nom.Unit);
+                    Quantity<double> qMax = Quantity<double>.Of(nom.Value + absDelta, nom.Unit);
+                    double pct = Math.Abs(nom.SiValue) > 1e-18 ? Math.Abs(delta.SiValue / nom.SiValue) * 100.0 : 0.0;
+                    var range = new QuantityRange(
+                        nom.ToQuantity(),
+                        qMin.ToQuantity(),
+                        qMax.ToQuantity(),
+                        pct,
+                        $"{Bridge.Format(nom)} +/- {Bridge.Format(delta)}");
+                    return c.Return(Wrap(c.L, range));
+                }
+            }
+            catch (Exception ex) when (ex is not LuaException) { throw new LuaException($"units: {ex.Message}"); }
+        });
         L.Register(lib, "point", static (ref CallContext c) =>
         {
             double val = c.CheckNumber(0);
@@ -183,6 +239,7 @@ public static class UnitsLibrary
         public bool CanMarshal(Type clrType) =>
             clrType == typeof(Quantity<double>) ||
             clrType == typeof(Quantity) ||
+            clrType == typeof(QuantityRange) ||
             clrType == typeof(SymbolicUnit) ||
             clrType == typeof(QuantityPoint<double>) ||
             clrType == typeof(QuantitySeries<double>);
@@ -190,9 +247,22 @@ public static class UnitsLibrary
         public string GetTealType(Type clrType, UnitAttribute? unitAttr)
         {
             if (clrType == typeof(Quantity<double>) || clrType == typeof(Quantity))
-                return unitAttr != null
+            {
+                string q = unitAttr != null
                     ? $"SharpUnits.Quantity<\"{Escape(unitAttr.Unit)}\">"
                     : "SharpUnits.Quantity";
+                return unitAttr?.AllowString == true ? $"string | {q}" : q;
+            }
+            if (clrType == typeof(QuantityRange))
+            {
+                string r = unitAttr != null
+                    ? $"SharpUnits.QuantityRange<\"{Escape(unitAttr.Unit)}\">"
+                    : "SharpUnits.QuantityRange";
+                string q = unitAttr != null
+                    ? $"SharpUnits.Quantity<\"{Escape(unitAttr.Unit)}\">"
+                    : "SharpUnits.Quantity";
+                return unitAttr?.AllowString == true ? $"string | {r} | {q}" : $"{r} | {q}";
+            }
             if (clrType == typeof(SymbolicUnit))
                 return unitAttr != null
                     ? $"SharpUnits.SymbolicUnit<\"{Escape(unitAttr.Unit)}\">"
@@ -212,6 +282,8 @@ public static class UnitsLibrary
                 return FormatQuantityTealType("SharpUnits.Quantity", q.Unit);
             if (value is Quantity nq)
                 return FormatQuantityTealType("SharpUnits.Quantity", nq.AsGeneric<double>().Unit);
+            if (value is QuantityRange qr)
+                return FormatQuantityTealType("SharpUnits.QuantityRange", qr.Nominal.AsGeneric<double>().Unit);
             if (value is SymbolicUnit su)
                 return FormatQuantityTealType("SharpUnits.SymbolicUnit", su);
             if (value is QuantityPoint<double>)
@@ -225,18 +297,62 @@ public static class UnitsLibrary
         {
             if (targetType == typeof(Quantity<double>) || targetType == typeof(Quantity))
             {
-                if (value.O is not LuaQuantity lq)
+                Quantity<double> qty;
+                if (value.O is LuaQuantity lq)
+                {
+                    qty = lq.Qty;
+                }
+                else if (unitAttr?.AllowString == true && value.Kind == ValueKind.String)
+                {
+                    try { qty = Bridge.Parse(value.ToText()); }
+                    catch (Exception ex) { throw new LuaException($"{label}: bad argument #{argIndex + 1} ({ex.Message})"); }
+                }
+                else
+                {
                     throw new LuaException($"{label}: bad argument #{argIndex + 1} (expected SharpUnits.Quantity, got {value.TypeName})");
+                }
                 if (unitAttr != null)
                 {
                     SymbolicUnit target = Bridge.Unit(unitAttr.Unit);
-                    if (lq.Qty.Unit.Dimension != target.Dimension)
+                    if (qty.Unit.Dimension != target.Dimension)
                     {
                         throw new LuaException(
-                            $"{label}: bad argument #{argIndex + 1} (incompatible physical dimensions: got {FormatDimensionName(lq.Qty.Unit.Dimension)} ({lq.Qty.Unit.Symbol}), expected {FormatDimensionName(target.Dimension)} ({target.Symbol}))");
+                            $"{label}: bad argument #{argIndex + 1} (incompatible physical dimensions: got {FormatDimensionName(qty.Unit.Dimension)} ({qty.Unit.Symbol}), expected {FormatDimensionName(target.Dimension)} ({target.Symbol}))");
                     }
                 }
-                return targetType == typeof(Quantity) ? lq.Qty.ToQuantity() : lq.Qty;
+                return targetType == typeof(Quantity) ? qty.ToQuantity() : qty;
+            }
+            if (targetType == typeof(QuantityRange))
+            {
+                QuantityRange range;
+                if (value.O is LuaRange lr)
+                {
+                    range = lr.Range;
+                }
+                else if (value.O is LuaQuantity lq)
+                {
+                    Quantity q = lq.Qty.ToQuantity();
+                    range = new QuantityRange(q, q, q, 0.0, Bridge.Format(lq.Qty));
+                }
+                else if (unitAttr?.AllowString == true && value.Kind == ValueKind.String)
+                {
+                    try { range = Bridge.ParseRange(value.ToText(), 0.0); }
+                    catch (Exception ex) { throw new LuaException($"{label}: bad argument #{argIndex + 1} ({ex.Message})"); }
+                }
+                else
+                {
+                    throw new LuaException($"{label}: bad argument #{argIndex + 1} (expected SharpUnits.QuantityRange, got {value.TypeName})");
+                }
+                if (unitAttr != null)
+                {
+                    SymbolicUnit target = Bridge.Unit(unitAttr.Unit);
+                    if (range.RationalDimension != target.Dimension)
+                    {
+                        throw new LuaException(
+                            $"{label}: bad argument #{argIndex + 1} (incompatible physical dimensions: got {FormatDimensionName(range.RationalDimension)} ({range.Nominal.Unit?.Symbol ?? ""}), expected {FormatDimensionName(target.Dimension)} ({target.Symbol}))");
+                    }
+                }
+                return range;
             }
             if (targetType == typeof(SymbolicUnit))
             {
@@ -281,11 +397,80 @@ public static class UnitsLibrary
         {
             Quantity<double> q => Wrap(state, q),
             Quantity nq => Wrap(state, nq.AsGeneric<double>()),
+            QuantityRange r => Wrap(state, r),
             SymbolicUnit u => Wrap(state, u),
             QuantityPoint<double> p => Wrap(state, p),
             QuantitySeries<double> s => Wrap(state, s),
             _ => throw new LuaException($"cannot convert host value of type '{declaredType.Name}' to SharpUnits value"),
         };
+
+        public bool TryParseQuantityString(LuaState state, string text, UnitAttribute unitAttr, out double convertedValue, out string? error)
+        {
+            try
+            {
+                Quantity<double> parsed = Bridge.Parse(text);
+                SymbolicUnit target = Bridge.Unit(unitAttr.Unit);
+                if (parsed.Unit.Dimension != target.Dimension)
+                {
+                    convertedValue = 0;
+                    error = $"incompatible physical dimensions: got {FormatDimensionName(parsed.Unit.Dimension)} ({parsed.Unit.Symbol}), expected {FormatDimensionName(target.Dimension)} ({target.Symbol})";
+                    return false;
+                }
+                convertedValue = parsed.In(target).Value;
+                error = null;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                convertedValue = 0;
+                error = ex.Message;
+                return false;
+            }
+        }
+
+        public bool TryFormatQuantityOrRange(LuaState state, Value value, UnitAttribute unitAttr, out string formatted, out string? error)
+        {
+            try
+            {
+                SymbolicUnit target = Bridge.Unit(unitAttr.Unit);
+                if (value.O is LuaQuantity lq)
+                {
+                    if (lq.Qty.Unit.Dimension != target.Dimension)
+                    {
+                        formatted = "";
+                        error = $"incompatible physical dimensions: got {FormatDimensionName(lq.Qty.Unit.Dimension)} ({lq.Qty.Unit.Symbol}), expected {FormatDimensionName(target.Dimension)} ({target.Symbol})";
+                        return false;
+                    }
+                    double val = lq.Qty.In(target).Value;
+                    formatted = $"{val.ToString("G", System.Globalization.CultureInfo.InvariantCulture)}{unitAttr.Unit}";
+                    error = null;
+                    return true;
+                }
+                if (unitAttr.AllowRange && value.O is LuaRange lr)
+                {
+                    if (lr.Range.RationalDimension != target.Dimension)
+                    {
+                        formatted = "";
+                        error = $"incompatible physical dimensions: got {FormatDimensionName(lr.Range.RationalDimension)} ({lr.Range.Nominal.Unit?.Symbol ?? ""}), expected {FormatDimensionName(target.Dimension)} ({target.Symbol})";
+                        return false;
+                    }
+                    double minVal = lr.Range.Min.AsGeneric<double>().In(target).Value;
+                    double maxVal = lr.Range.Max.AsGeneric<double>().In(target).Value;
+                    formatted = $"{minVal.ToString("G", System.Globalization.CultureInfo.InvariantCulture)}{unitAttr.Unit}..{maxVal.ToString("G", System.Globalization.CultureInfo.InvariantCulture)}{unitAttr.Unit}";
+                    error = null;
+                    return true;
+                }
+                formatted = "";
+                error = null;
+                return false;
+            }
+            catch (Exception ex)
+            {
+                formatted = "";
+                error = ex.Message;
+                return false;
+            }
+        }
 
         private static string Escape(string s) =>
             s.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal);
@@ -503,6 +688,27 @@ public static class UnitsLibrary
             return c.Return(Value.Nil);
         });
         RegisterArithmeticMeta(L, mt, includeMulDivUnm: true);
+        L.Register(mt, "__concat", static (ref CallContext c) =>
+        {
+            if (c[0].O is LuaQuantity a && c[1].O is LuaQuantity b)
+            {
+                if (a.Qty.Unit.Dimension != b.Qty.Unit.Dimension)
+                    throw new LuaException($"units: cannot form range from incompatible physical dimensions: {FormatDimensionName(a.Qty.Unit.Dimension)} and {FormatDimensionName(b.Qty.Unit.Dimension)}");
+                try
+                {
+                    Quantity<double> qMin = a.Qty, qMax = Bridge.InUnit(b.Qty, a.Qty.Unit);
+                    if (qMin.SiValue > qMax.SiValue) (qMin, qMax) = (qMax, qMin);
+                    Quantity<double> mid = Quantity<double>.Of((qMin.Value + qMax.Value) * 0.5, qMin.Unit);
+                    double tolPct = Math.Abs(mid.SiValue) > 1e-18 ? ((qMax.SiValue - qMin.SiValue) * 0.5 / Math.Abs(mid.SiValue)) * 100.0 : 0.0;
+                    var range = new QuantityRange(mid.ToQuantity(), qMin.ToQuantity(), qMax.ToQuantity(), tolPct, $"{Bridge.Format(qMin)}..{Bridge.Format(qMax)}");
+                    return c.Return(Wrap(c.L, range));
+                }
+                catch (Exception ex) when (ex is not LuaException) { throw new LuaException($"units: {ex.Message}"); }
+            }
+            string sa = c.L.ToStringMeta(c[0]);
+            string sb = c.L.ToStringMeta(c[1]);
+            return c.Return(Value.FromText(string.Concat(sa, sb)));
+        });
         L.Register(mt, "__tostring", static (ref CallContext c) =>
             c.Return(Value.FromText(Bridge.Format(CheckQty(ref c, 0).Qty))));
         return mt;
@@ -765,6 +971,11 @@ public static class UnitsLibrary
             }
             return c.Return(Value.Nil);
         });
+        L.Register(mt, "__eq", static (ref CallContext c) =>
+            c.Return(c[0].O is LuaRange a && c[1].O is LuaRange b
+                && a.Range.RationalDimension == b.Range.RationalDimension
+                && a.Range.Min.SiValue == b.Range.Min.SiValue
+                && a.Range.Max.SiValue == b.Range.Max.SiValue));
         L.Register(mt, "__tostring", static (ref CallContext c) =>
             c.Return(Value.FromText(CheckRange(ref c, 0).ToString())));
         return mt;

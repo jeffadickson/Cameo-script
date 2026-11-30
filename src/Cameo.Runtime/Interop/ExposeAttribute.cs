@@ -59,11 +59,59 @@ public sealed class UnitAttribute : Attribute
     /// </summary>
     public bool AllowNumber { get; init; } = true;
 
+    /// <summary>
+    /// When <see langword="true"/> on numeric or quantity parameters, string unit literals (e.g. <c>"10kOhm"</c>)
+    /// are also accepted and converted into <see cref="Unit"/> at runtime alongside <c>SharpUnits.Quantity</c>.
+    /// </summary>
+    public bool AllowString { get; init; } = false;
+
+    /// <summary>
+    /// When <see langword="true"/> on a <c>string</c> parameter, both <c>SharpUnits.Quantity</c> and
+    /// <c>SharpUnits.QuantityRange</c> values are accepted and formatted canonically alongside <c>string</c>.
+    /// </summary>
+    public bool AllowRange { get; init; } = false;
+
     public UnitAttribute(string unit)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(unit);
         Unit = unit;
     }
+}
+
+/// <summary>Source location captured automatically when invoking a host method with <see cref="CallerSpanAttribute"/>.</summary>
+public readonly record struct ScriptSourceSpan(string File, int Line);
+
+/// <summary>
+/// Marks a trailing/internal parameter of type <see cref="ScriptSourceSpan"/> (or nullable <see cref="ScriptSourceSpan"/>)
+/// to be automatically injected from the calling script frame instead of appearing in the script signature.
+/// </summary>
+[AttributeUsage(AttributeTargets.Parameter)]
+public sealed class CallerSpanAttribute : Attribute;
+
+/// <summary>
+/// Marks a lightweight .NET handle struct/class as a nominal script userdata type checked at compile time.
+/// </summary>
+[AttributeUsage(AttributeTargets.Struct | AttributeTargets.Class)]
+public sealed class HostHandleAttribute(string name) : Attribute
+{
+    public string Name { get; } = name;
+    /// <summary>When true, strings are also accepted and promoted into this handle type at runtime/typecheck.</summary>
+    public bool AllowString { get; init; } = false;
+}
+
+/// <summary>Provides the canonical textual handle identifier for <see cref="HostHandleAttribute"/> values.</summary>
+public interface IHostHandle
+{
+    string HandleValue { get; }
+}
+
+/// <summary>
+/// Marks a .NET record or DTO class/struct for immutable record/table marshaling with automatic static type declarations.
+/// </summary>
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct)]
+public sealed class HostRecordAttribute : Attribute
+{
+    public string? Name { get; init; }
 }
 
 /// <summary>
@@ -91,4 +139,18 @@ public interface IHostTypeMarshaller
     string GetTealValueType(object value, Type runtimeType);
     object? FromLuaValue(LuaState state, Value value, Type targetType, UnitAttribute? unitAttr, string label, int argIndex);
     Value ToLuaValue(LuaState state, object value, Type declaredType);
+
+    bool TryParseQuantityString(LuaState state, string text, UnitAttribute unitAttr, out double convertedValue, out string? error)
+    {
+        convertedValue = 0;
+        error = null;
+        return false;
+    }
+
+    bool TryFormatQuantityOrRange(LuaState state, Value value, UnitAttribute unitAttr, out string formatted, out string? error)
+    {
+        formatted = "";
+        error = null;
+        return false;
+    }
 }
