@@ -190,8 +190,9 @@ public static class TextToolsLib
             if (!firstField) sb.Append(sep);
             string s = v.IsNil ? "" : v.IsString ? v.AsString : state.ToStringMeta(v);
             bool quote = s.Length > 0 && (s.AsSpan().IndexOfAny(sep, '"', '\n') >= 0 || s.Contains('\r') || s[0] == ' ' || s[^1] == ' ');
-            if (!quote) { sb.Append(s); return; }
+            if (!quote) { sb.Append(s); state.CheckStringLength(sb.Length); return; }
             sb.Append('"').Append(s.Replace("\"", "\"\"")).Append('"');
+            state.CheckStringLength(sb.Length);
         }
         int n = rowList.Count;
         bool records = n > 0 && ((rowList[0].O is Table firstRow && firstRow.Length == 0 && firstRow.Pairs().Any()) || rowList[0].O is LuaDict);
@@ -343,13 +344,15 @@ public static class TextToolsLib
         Array.Fill(map, -2); // -2: unchanged, -1: delete
         for (int i = 0; i < from.Length; i++)
         {
-            if (map[from[i]] != -2) continue; // the first mention of a character wins
-            map[from[i]] = to.Length == 0 ? -1 : to[Math.Min(i, to.Length - 1)];
+            char fc = from[i];
+            if (fc >= 256 || map[fc] != -2) continue; // the first mention of a character wins
+            map[fc] = to.Length == 0 ? -1 : to[Math.Min(i, to.Length - 1)];
         }
         var sb = new StringBuilder(s.Length);
         long count = 0;
         foreach (char ch in s)
         {
+            if (ch >= 256) { sb.Append(ch); continue; }
             int m = map[ch];
             if (m == -2) { sb.Append(ch); continue; }
             count++;
@@ -414,7 +417,14 @@ public static class TextToolsLib
             }
         }
         while (braces-- > 0) sb.Append(')');
-        return new Regex(sb.Append('$').ToString(), RegexOptions.CultureInvariant);
+        try
+        {
+            return new Regex(sb.Append('$').ToString(), RegexOptions.CultureInvariant, RegexLib.MatchTimeout);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new LuaException($"invalid glob pattern: {ex.Message}");
+        }
     }
 
     private static readonly EnumerationOptions Everything = new()

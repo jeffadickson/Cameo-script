@@ -1144,7 +1144,9 @@ public static class CollectionsLib
         {
             LuaList a = CheckList(ref c, 0);
             LuaList b = CheckList(ref c, 1);
-            var combined = new List<Value>(a.Items.Count + b.Items.Count);
+            long total = (long)a.Items.Count + b.Items.Count;
+            c.L.CheckArrayLength(total);
+            var combined = new List<Value>((int)total);
             combined.AddRange(a.Items);
             combined.AddRange(b.Items);
             return c.Return(Value.FromUserdata(new LuaList(c.L, combined)));

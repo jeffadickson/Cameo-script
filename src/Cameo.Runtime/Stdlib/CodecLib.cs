@@ -245,6 +245,7 @@ public static class CodecLib
         long start = 0;
         int? fixedLength = null;
         long fill = 0;
+        int maxWords = Math.Min(MaxMemWords, c.L.Limits.MaxArrayLength);
         if (!c.IsNoneOrNil(optionsArgIndex))
         {
             Table o = c.CheckTable(optionsArgIndex);
@@ -266,8 +267,8 @@ public static class CodecLib
             Value lenVal = o.GetStr("length");
             if (!lenVal.IsNil)
             {
-                if (!lenVal.TryToInteger(out long len) || len < 0 || len > MaxMemWords)
-                    throw c.ArgError(optionsArgIndex, $"field 'length' must be an integer between 0 and {MaxMemWords}");
+                if (!lenVal.TryToInteger(out long len) || len < 0 || len > maxWords)
+                    throw c.ArgError(optionsArgIndex, $"field 'length' must be an integer between 0 and {maxWords}");
                 fixedLength = (int)len;
             }
             Value fillVal = o.GetStr("fill");
@@ -282,7 +283,11 @@ public static class CodecLib
         var words = fixedLength.HasValue ? new List<Value>(fixedLength.Value) : new List<Value>();
         if (fixedLength.HasValue)
         {
-            for (int k = 0; k < fixedLength.Value; k++) words.Add(fillValue);
+            for (int k = 0; k < fixedLength.Value; k++)
+            {
+                if ((k & 0x3FF) == 0 && c.L.PollStep()) c.L.CheckAbortOrStep();
+                words.Add(fillValue);
+            }
         }
 
         int i = text.StartsWith("ï»¿", StringComparison.Ordinal) ? 3 : 0;
@@ -292,6 +297,7 @@ public static class CodecLib
 
         while (i < text.Length)
         {
+            if (c.L.PollStep()) c.L.CheckAbortOrStep();
             char ch = text[i];
             if (ch is ' ' or '\t' or '\r' or '\n')
             {
@@ -340,8 +346,8 @@ public static class CodecLib
                 if (rawAddr > (ulong)long.MaxValue || (long)rawAddr < start)
                     return c.Return(Value.Nil, makeError("invalid_mem", $"address '{token}' on line {line} is below start address 0x{start:x}"));
                 long rel = (long)rawAddr - start;
-                if (rel > MaxMemWords)
-                    return c.Return(Value.Nil, makeError("invalid_mem", $"address '{token}' on line {line} exceeds maximum memory depth"));
+                if (rel > maxWords)
+                    return c.Return(Value.Nil, makeError("invalid_mem", $"address '{token}' on line {line} exceeds maximum memory depth ({maxWords})"));
                 cursor = rel;
                 continue;
             }
@@ -370,11 +376,15 @@ public static class CodecLib
 
             if (fixedLength.HasValue && cursor >= fixedLength.Value)
                 return c.Return(Value.Nil, makeError("invalid_mem", $"word at address 0x{start + cursor:x} on line {line} exceeds length {fixedLength.Value}"));
-            if (cursor >= MaxMemWords)
-                return c.Return(Value.Nil, makeError("invalid_mem", $"memory image exceeds maximum depth of {MaxMemWords} words"));
+            if (cursor >= maxWords)
+                return c.Return(Value.Nil, makeError("invalid_mem", $"memory image exceeds maximum depth of {maxWords} words"));
 
             int idx = (int)cursor;
-            while (words.Count <= idx) words.Add(fillValue);
+            while (words.Count <= idx)
+            {
+                if ((words.Count & 0x3FF) == 0 && c.L.PollStep()) c.L.CheckAbortOrStep();
+                words.Add(fillValue);
+            }
             words[idx] = Value.FromInt(unchecked((long)parsed));
             cursor++;
         }

@@ -97,6 +97,9 @@ public sealed class BitVecValue : IUserdata, IFreezable
 /// </summary>
 public static class BitLib
 {
+    public const int MaxWidth = 65536;
+    private const int MaxBigIntStringLength = 65536;
+
     public static void Open(LuaState L)
     {
         Table mt = CreateMetatable(L);
@@ -117,43 +120,55 @@ public static class BitLib
         L.Register(tbl, "bits", (ref CallContext c) =>
         {
             if (c.Count < 3) throw new LuaException("bit.bits(x, hi, lo) requires 3 arguments");
-            int hi = (int)c.CheckInt(1);
-            int lo = (int)c.CheckInt(2);
-            if (lo < 0 || hi < lo) throw new LuaException($"bit.bits: invalid slice [{hi}:{lo}] (require hi >= lo >= 0)");
-            int sliceW = hi - lo + 1;
+            long hiLong = c.CheckInt(1);
+            long loLong = c.CheckInt(2);
+            if (loLong < 0 || hiLong < loLong) throw new LuaException($"bit.bits: invalid slice [{hiLong}:{loLong}] (require hi >= lo >= 0)");
             if (c[0].O is BitVecValue bv)
             {
-                if (hi >= bv.Width) throw new LuaException($"bit.bits: slice [{hi}:{lo}] out of bounds for {bv.TypeName}");
+                if (hiLong >= bv.Width) throw new LuaException($"bit.bits: slice [{hiLong}:{loLong}] out of bounds for {bv.TypeName}");
+                int hi = (int)hiLong, lo = (int)loLong;
+                int sliceW = hi - lo + 1;
                 BigInteger sliced = BitVecValue.Mask(bv.RawBits >> lo, sliceW);
                 return c.Return(Value.FromUserdata(new BitVecValue(sliceW, false, sliced, mt)));
             }
             long iv = c.CheckInt(0);
-            if (hi >= 64) throw new LuaException($"bit.bits: slice [{hi}:{lo}] out of bounds for 64-bit integer");
-            ulong u = (ulong)iv >> lo;
-            ulong mask = sliceW >= 64 ? ulong.MaxValue : ((1UL << sliceW) - 1UL);
+            if (hiLong >= 64) throw new LuaException($"bit.bits: slice [{hiLong}:{loLong}] out of bounds for 64-bit integer");
+            int hi64 = (int)hiLong, lo64 = (int)loLong;
+            int sliceW64 = hi64 - lo64 + 1;
+            ulong u = (ulong)iv >> lo64;
+            ulong mask = sliceW64 >= 64 ? ulong.MaxValue : ((1UL << sliceW64) - 1UL);
             return c.Return((long)(u & mask));
         });
         L.Register(tbl, "concat", (ref CallContext c) =>
         {
             if (c.Count == 0) throw new LuaException("bit.concat requires at least 1 argument");
-            BigInteger acc = BigInteger.Zero;
-            int totalW = 0;
+            long totalW = 0;
             for (int i = 0; i < c.Count; i++)
             {
                 if (c[i].O is not BitVecValue bv)
                     throw new LuaException($"bit.concat: argument #{i + 1} must be a bitvector (Bv<N> or SInt<N>)");
-                acc = (acc << bv.Width) | bv.RawBits;
                 totalW += bv.Width;
+                if (totalW > MaxWidth)
+                    throw new LuaException($"bit.concat: resulting width {totalW} exceeds maximum {MaxWidth}");
             }
-            return c.Return(Value.FromUserdata(new BitVecValue(totalW, false, acc, mt)));
+            BigInteger acc = BigInteger.Zero;
+            for (int i = 0; i < c.Count; i++)
+            {
+                var bv = (BitVecValue)c[i].O!;
+                acc = (acc << bv.Width) | bv.RawBits;
+            }
+            return c.Return(Value.FromUserdata(new BitVecValue((int)totalW, false, acc, mt)));
         });
         L.Register(tbl, "rep", (ref CallContext c) =>
         {
             if (c.Count < 2) throw new LuaException("bit.rep(count, x) requires 2 arguments");
-            int count = (int)c.CheckInt(0);
-            if (count < 1) throw new LuaException($"bit.rep: count must be >= 1, got {count}");
+            long countLong = c.CheckInt(0);
+            if (countLong < 1) throw new LuaException($"bit.rep: count must be >= 1, got {countLong}");
             if (c[1].O is not BitVecValue bv)
                 throw new LuaException("bit.rep: second argument must be a bitvector (Bv<N> or SInt<N>)");
+            if (countLong > MaxWidth / bv.Width)
+                throw new LuaException($"bit.rep: resulting width exceeds maximum {MaxWidth}");
+            int count = (int)countLong;
             BigInteger acc = BigInteger.Zero;
             for (int i = 0; i < count; i++) acc = (acc << bv.Width) | bv.RawBits;
             return c.Return(Value.FromUserdata(new BitVecValue(bv.Width * count, false, acc, mt)));
@@ -301,10 +316,11 @@ public static class BitLib
         L.Register(methods, "bits", (ref CallContext c) =>
         {
             var bv = RequireBv(ref c, 0, "bits");
-            int hi = (int)c.CheckInt(1);
-            int lo = (int)c.CheckInt(2);
-            if (lo < 0 || hi < lo || hi >= bv.Width)
-                throw new LuaException($"BitVec.bits: slice [{hi}:{lo}] out of bounds for {bv.TypeName}");
+            long hiLong = c.CheckInt(1);
+            long loLong = c.CheckInt(2);
+            if (loLong < 0 || hiLong < loLong || hiLong >= bv.Width)
+                throw new LuaException($"BitVec.bits: slice [{hiLong}:{loLong}] out of bounds for {bv.TypeName}");
+            int hi = (int)hiLong, lo = (int)loLong;
             int w = hi - lo + 1;
             return c.Return(Value.FromUserdata(new BitVecValue(w, false, BitVecValue.Mask(bv.RawBits >> lo, w), mt)));
         });
@@ -400,14 +416,18 @@ public static class BitLib
         {
             var x = RequireBv(ref c, 0, "<<");
             long n = ExtractShift(ref c, 1);
-            BigInteger res = n >= x.Width ? BigInteger.Zero : n < 0 ? (x.RawBits >> (int)Math.Min(-n, x.Width)) : (x.RawBits << (int)n);
+            BigInteger res = (n >= x.Width || n <= -x.Width) ? BigInteger.Zero
+                : n < 0 ? (x.RawBits >> (int)(-n))
+                : (x.RawBits << (int)n);
             return c.Return(Value.FromUserdata(new BitVecValue(x.Width, x.Signed, res, mt)));
         });
         L.Register(mt, "__shr", (ref CallContext c) =>
         {
             var x = RequireBv(ref c, 0, ">>");
             long n = ExtractShift(ref c, 1);
-            BigInteger res = n >= x.Width ? BigInteger.Zero : n < 0 ? (x.RawBits << (int)Math.Min(-n, x.Width)) : (x.RawBits >> (int)n);
+            BigInteger res = (n >= x.Width || n <= -x.Width) ? BigInteger.Zero
+                : n < 0 ? (x.RawBits << (int)(-n))
+                : (x.RawBits >> (int)n);
             return c.Return(Value.FromUserdata(new BitVecValue(x.Width, x.Signed, res, mt)));
         });
         L.Register(mt, "__ashr", (ref CallContext c) =>
@@ -452,7 +472,7 @@ public static class BitLib
     private static int RequireWidth(ref CallContext c, int idx, string fn)
     {
         long w = c.CheckInt(idx);
-        if (w < 1 || w > 65536) throw new LuaException($"{fn}: width must be in 1..65536, got {w}");
+        if (w < 1 || w > MaxWidth) throw new LuaException($"{fn}: width must be in 1..{MaxWidth}, got {w}");
         return (int)w;
     }
 
@@ -464,6 +484,8 @@ public static class BitLib
         if (v.IsString)
         {
             string s = v.AsString.Trim();
+            if (s.Length > MaxBigIntStringLength)
+                throw new LuaException($"{fn}: numeric string length {s.Length} exceeds maximum {MaxBigIntStringLength}");
             if (s.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
             {
                 if (BigInteger.TryParse("0" + s[2..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var hex))
