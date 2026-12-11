@@ -96,6 +96,7 @@ public static class JsonLib
         });
         L.Register(json, "isArray", (ref CallContext c) => c.Return(c[0].O is Table t && ReferenceEquals(t.Metatable, shared.ArrayMeta)));
 
+        L.Register(json, "decodeAs", SchemaDecoderLib.DecodeJsonAs);
         L.Globals.SetStr("json", json);
         L.LoadedModules.SetStr("json", json);
     }

@@ -548,6 +548,75 @@ public sealed class SimulatedEmbedHost
                     return c.Return(Value.False);
             return c.Return(Value.True);
         }, "MemView.fill8"));
+        mvMethods.SetStr("crc32", Value.FromFunction((ref CallContext c) =>
+        {
+            SimulatedMemView mv = CheckView(ref c, 0);
+            uint crc = 0xFFFFFFFFu;
+            for (ulong i = 0; i < mv.Length; i++)
+            {
+                if (!TryRead(unchecked(mv.BaseAddress + i), 1, out ulong bv))
+                    return c.Return(Value.FromInt(0), Value.False);
+                crc ^= (byte)bv;
+                for (int bit = 0; bit < 8; bit++)
+                    crc = (crc & 1u) != 0 ? ((crc >> 1) ^ 0x82F63B78u) : (crc >> 1);
+            }
+            return c.Return(Value.FromInt(~crc), Value.True);
+        }, "MemView.crc32"));
+        mvMethods.SetStr("copy_from", Value.FromFunction((ref CallContext c) =>
+        {
+            SimulatedMemView dst = CheckView(ref c, 0);
+            SimulatedMemView src = CheckView(ref c, 1);
+            ulong count = Math.Min(dst.Length, src.Length);
+            ulong copied = 0;
+            for (ulong i = 0; i < count; i++)
+            {
+                if (!TryRead(unchecked(src.BaseAddress + i), 1, out ulong bv))
+                    return c.Return(Value.FromInt((long)copied), Value.False);
+                if (!TryWrite(unchecked(dst.BaseAddress + i), 1, bv))
+                    return c.Return(Value.FromInt((long)copied), Value.False);
+                copied++;
+            }
+            return c.Return(Value.FromInt((long)copied), Value.True);
+        }, "MemView.copy_from"));
+        mvMethods.SetStr("equals", Value.FromFunction((ref CallContext c) =>
+        {
+            SimulatedMemView a = CheckView(ref c, 0);
+            SimulatedMemView b = CheckView(ref c, 1);
+            if (a.Length != b.Length)
+                return c.Return(Value.False, Value.True);
+            for (ulong i = 0; i < a.Length; i++)
+            {
+                if (!TryRead(unchecked(a.BaseAddress + i), 1, out ulong av) ||
+                    !TryRead(unchecked(b.BaseAddress + i), 1, out ulong bv))
+                    return c.Return(Value.False, Value.False);
+                if ((byte)av != (byte)bv)
+                    return c.Return(Value.False, Value.True);
+            }
+            return c.Return(Value.True, Value.True);
+        }, "MemView.equals"));
+        mvMethods.SetStr("hexdump", Value.FromFunction((ref CallContext c) =>
+        {
+            SimulatedMemView mv = CheckView(ref c, 0);
+            long len = Math.Min((long)mv.Length, 256);
+            long dumped = 0;
+            for (long row = 0; row < len; row += 16)
+            {
+                long end = Math.Min(row + 16, len);
+                var sb = new StringBuilder();
+                sb.Append($"0x{unchecked(mv.BaseAddress + (ulong)row):X8}:");
+                bool any = false;
+                for (long i = row; i < end; i++)
+                {
+                    if (!TryRead(unchecked(mv.BaseAddress + (ulong)i), 1, out ulong bv)) break;
+                    sb.Append($" {(byte)bv:X2}");
+                    dumped++;
+                    any = true;
+                }
+                if (any) _hexdumpLines.Add(sb.ToString());
+                else break;
+            }
+            return c.Return(Value.FromInt(dumped));
+        }, "MemView.hexdump"));
 
         ptrMethods.SetStr("slice", Value.FromFunction((ref CallContext c) =>
             c.Return(MakeView(CheckPtr(ref c, 0).Address, c.CheckInt(1))), "Ptr.slice"));

@@ -202,6 +202,39 @@ public static class ContextLib
             return FutureLib.WaitFor(ref c, race, throws: false, timeout: -1);
         });
 
+        L.Register(ctxMethods, "select", static (ref CallContext c) =>
+        {
+            LuaContext ctx = CheckCtx(ref c, 0);
+            List<LuaFuture> all = FutureLib.ExtractFutureList(ref c, 1);
+            if (ctx.Error is { } already)
+                return c.Return(Value.FromInt(-1), Value.Nil, already.ToValue(c.L));
+            int winIdx = -1;
+            for (int i = 0; i < all.Count; i++)
+            {
+                if (all[i].IsDone) { winIdx = i; break; }
+            }
+            if (winIdx < 0)
+            {
+                bool settled = c.L.Scheduler.RunUntil(() =>
+                {
+                    if (ctx.IsCancelled) return true;
+                    for (int i = 0; i < all.Count; i++)
+                    {
+                        if (all[i].IsDone) { winIdx = i; return true; }
+                    }
+                    return false;
+                });
+                if (ctx.IsCancelled)
+                    return c.Return(Value.FromInt(-1), Value.Nil, ctx.Error!.ToValue(c.L));
+                if (!settled || winIdx < 0)
+                    return c.Return(Value.FromInt(-1), Value.Nil, new FutureError(FutureErrorKind.Deadlock, "nothing left to run that could complete any future").ToValue(c.L));
+            }
+            LuaFuture winner = all[winIdx];
+            if (winner.Error is { } e)
+                return c.Return(Value.FromInt(winIdx), Value.Nil, e.ToValue(c.L));
+            return c.Return(Value.FromInt(winIdx), winner.Value, Value.Nil);
+        });
+
         L.Globals.SetStr("Context", Value.FromTable(ctxMethods));
         L.LoadedModules.SetStr("Context", Value.FromTable(ctxMethods));
 

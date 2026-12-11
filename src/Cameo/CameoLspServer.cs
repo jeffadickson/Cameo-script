@@ -95,6 +95,10 @@ public sealed class CameoLspServer
         "shutdown" => HandleShutdown(),
         "textDocument/hover" => HandleHover(p),
         "textDocument/definition" => HandleDefinition(p),
+        "textDocument/references" => HandleReferences(p),
+        "textDocument/prepareRename" => HandlePrepareRename(p),
+        "textDocument/rename" => HandleRename(p),
+        "textDocument/codeAction" => HandleCodeAction(p),
         "textDocument/completion" => HandleCompletion(p),
         "textDocument/signatureHelp" => HandleSignatureHelp(p),
         "textDocument/formatting" => HandleFormatting(p),
@@ -156,6 +160,9 @@ public sealed class CameoLspServer
             ["textDocumentSync"] = 1,
             ["hoverProvider"] = true,
             ["definitionProvider"] = true,
+            ["referencesProvider"] = true,
+            ["renameProvider"] = new JsonObject { ["prepareProvider"] = true },
+            ["codeActionProvider"] = true,
             ["documentFormattingProvider"] = true,
             ["completionProvider"] = new JsonObject
             {
@@ -325,6 +332,167 @@ public sealed class CameoLspServer
                 ["value"] = hostMarkdown
             }
         };
+    }
+
+    private List<(int Line, int StartCol, int EndCol)> FindIdentifierOccurrences(DocumentState doc, string ident)
+    {
+        var hits = new List<(int Line, int StartCol, int EndCol)>();
+        List<Token> toks;
+        try { toks = Lexer.Tokenize(doc.Text, doc.FilePath, cameo: true); }
+        catch { return hits; }
+
+        for (int i = 0; i < toks.Count; i++)
+        {
+            Token tok = toks[i];
+            if (tok.Kind != TokenKind.Name || tok.Text != ident) continue;
+            // Skip member-access field names (`obj.ident` / `obj?.ident`) unless preceded by nothing or another context
+            if (i > 0 && toks[i - 1].Kind == TokenKind.Op && toks[i - 1].Text is "." or "?.")
+                continue;
+            int line0 = Math.Max(0, tok.Line - 1);
+            int startCol = Math.Max(0, tok.Col - 1);
+            hits.Add((line0, startCol, startCol + ident.Length));
+        }
+        return hits;
+    }
+
+    private JsonNode? HandleReferences(JsonObject? p)
+    {
+        if (!TryGetDocPos(p, out DocumentState? doc, out int line, out int ch)) return new JsonArray();
+        string[] lines = SplitLines(doc!.Text);
+        if (line < 0 || line >= lines.Length) return new JsonArray();
+        if (!TryExtractIdent(lines[line], ch, out string ident, out _, out _)) return new JsonArray();
+
+        bool includeDecl = p?["context"]?["includeDeclaration"]?.GetValue<bool>() ?? true;
+        SymbolDecl? decl = FindSymbol(doc, ident, line + 1);
+        var arr = new JsonArray();
+        foreach (var (ln, sc, ec) in FindIdentifierOccurrences(doc, ident))
+        {
+            if (!includeDecl && decl != null && ln == decl.Line - 1 && sc == Math.Max(0, decl.Col - 1))
+                continue;
+            arr.Add(new JsonObject
+            {
+                ["uri"] = doc.Uri,
+                ["range"] = new JsonObject
+                {
+                    ["start"] = new JsonObject { ["line"] = ln, ["character"] = sc },
+                    ["end"] = new JsonObject { ["line"] = ln, ["character"] = ec },
+                }
+            });
+        }
+        return arr;
+    }
+
+    private JsonNode? HandlePrepareRename(JsonObject? p)
+    {
+        if (!TryGetDocPos(p, out DocumentState? doc, out int line, out int ch)) return null;
+        string[] lines = SplitLines(doc!.Text);
+        if (line < 0 || line >= lines.Length) return null;
+        if (!TryExtractIdent(lines[line], ch, out string ident, out int start, out int end)) return null;
+        if (FindSymbol(doc, ident, line + 1) == null) return null;
+        return new JsonObject
+        {
+            ["range"] = new JsonObject
+            {
+                ["start"] = new JsonObject { ["line"] = line, ["character"] = start },
+                ["end"] = new JsonObject { ["line"] = line, ["character"] = end },
+            },
+            ["placeholder"] = ident,
+        };
+    }
+
+    private JsonNode? HandleRename(JsonObject? p)
+    {
+        if (!TryGetDocPos(p, out DocumentState? doc, out int line, out int ch)) return null;
+        string? newName = p?["newName"]?.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(newName) || !(char.IsLetter(newName[0]) || newName[0] == '_')
+            || !newName.All(c => char.IsLetterOrDigit(c) || c == '_'))
+            return null;
+        string[] lines = SplitLines(doc!.Text);
+        if (line < 0 || line >= lines.Length) return null;
+        if (!TryExtractIdent(lines[line], ch, out string ident, out _, out _)) return null;
+
+        var edits = new JsonArray();
+        foreach (var (ln, sc, ec) in FindIdentifierOccurrences(doc, ident))
+        {
+            edits.Add(new JsonObject
+            {
+                ["range"] = new JsonObject
+                {
+                    ["start"] = new JsonObject { ["line"] = ln, ["character"] = sc },
+                    ["end"] = new JsonObject { ["line"] = ln, ["character"] = ec },
+                },
+                ["newText"] = newName,
+            });
+        }
+        return new JsonObject
+        {
+            ["changes"] = new JsonObject
+            {
+                [doc.Uri] = edits,
+            }
+        };
+    }
+
+    private JsonNode? HandleCodeAction(JsonObject? p)
+    {
+        var actions = new JsonArray();
+        string? uri = p?["textDocument"]?["uri"]?.GetValue<string>();
+        if (uri == null || !_docs.TryGetValue(uri, out DocumentState? doc)) return actions;
+        string[] lines = SplitLines(doc.Text);
+        if (p?["context"]?["diagnostics"] is not JsonArray diags) return actions;
+
+        foreach (JsonNode? dn in diags)
+        {
+            if (dn is not JsonObject d) continue;
+            string msg = d["message"]?.GetValue<string>() ?? "";
+            if (d["range"]?["start"] is not JsonObject st) continue;
+            int line = st["line"]?.GetValue<int>() ?? -1;
+            int col = st["character"]?.GetValue<int>() ?? -1;
+            if (line < 0 || line >= lines.Length || col < 0) continue;
+            string lineText = lines[line];
+
+            void AddQuickFix(string title, int sCol, int eCol, string replacement)
+            {
+                actions.Add(new JsonObject
+                {
+                    ["title"] = title,
+                    ["kind"] = "quickfix",
+                    ["edit"] = new JsonObject
+                    {
+                        ["changes"] = new JsonObject
+                        {
+                            [uri] = new JsonArray
+                            {
+                                new JsonObject
+                                {
+                                    ["range"] = new JsonObject
+                                    {
+                                        ["start"] = new JsonObject { ["line"] = line, ["character"] = sCol },
+                                        ["end"] = new JsonObject { ["line"] = line, ["character"] = eCol },
+                                    },
+                                    ["newText"] = replacement,
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+
+            if (msg.Contains("omit redundant 'readonly'", StringComparison.OrdinalIgnoreCase) &&
+                col + 8 <= lineText.Length && lineText.Substring(col, 8) == "readonly")
+            {
+                int endCol = col + 8;
+                while (endCol < lineText.Length && lineText[endCol] == ' ') endCol++;
+                AddQuickFix("Remove redundant 'readonly'", col, endCol, "");
+            }
+            else if (msg.Contains("unused variable ", StringComparison.OrdinalIgnoreCase) ||
+                     msg.Contains("unused argument ", StringComparison.OrdinalIgnoreCase))
+            {
+                if (TryExtractIdent(lineText, col, out string uname, out int sCol, out int eCol) && !uname.StartsWith('_'))
+                    AddQuickFix($"Prefix unused '{uname}' with '_'", sCol, eCol, "_" + uname);
+            }
+        }
+        return actions;
     }
 
     private JsonNode? HandleDefinition(JsonObject? p)

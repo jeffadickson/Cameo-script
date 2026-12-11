@@ -46,6 +46,7 @@ public static class StdlibRegistry
         MathLib.Open(L, hermetic);
         BitLib.Open(L);
         BytesBufferLib.Open(L);
+        TestLib.Open(L, hermetic);
         if (!hermetic) OsLib.Open(L, sandboxed);
         if (!sandboxed) IoLib.Open(L);
         Utf8Lib.Open(L);

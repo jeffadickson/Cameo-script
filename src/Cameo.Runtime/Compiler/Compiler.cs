@@ -1223,6 +1223,11 @@ public sealed class BytecodeCompiler
             case NameExpr n:
                 LoadName(n, dst);
                 break;
+            case IndexExpr ix when ix.ConstIntEnumValue is { } enumVal:
+                SetLine(ix);
+                if (enumVal >= int.MinValue && enumVal <= int.MaxValue) Emit(OpCode.LoadInt, dst, (int)enumVal);
+                else Emit(OpCode.LoadK, dst, KInt(enumVal));
+                break;
             case IndexExpr ix:
                 {
                     int obj = ExprToAnyReg(ix.Object);
@@ -2197,6 +2202,9 @@ public sealed class BytecodeCompiler
                 optionalSkip = EmitJump();
             }
             else ExprTo(c.Callee, @base);
+        if (c.DecodedSchemaJson != null)
+            args = [.. c.Args, new StringExpr { Value = c.DecodedSchemaJson, Line = c.Line, Col = c.Col }];
+        else
             args = c.Args;
         }
         bool open = false;

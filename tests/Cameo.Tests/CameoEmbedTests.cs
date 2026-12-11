@@ -834,19 +834,18 @@ public sealed class CameoEmbedTests
         Assert.False(mutErr.Success);
         Assert.Contains(mutErr.Diagnostics, d => d.Code == "CAMEOTYPE");
 
-        // Inline-method records must report a clean profile error instead of leaking __cameo_record
-        var methodErr = EmbedCompiler.Compile("""
+        // Inline-method records are statically devirtualized to zero-metatable direct calls in Cameo.Embed
+        var methodRes = EmbedCompiler.Compile("""
             record Counter {
                 val: integer
                 fn inc() -> integer { return self.val + 1 }
             }
-            export fn bad() -> integer {
-                let c = Counter { val = 1 }
+            export fn run() -> integer {
+                let c = Counter { val = 41 }
                 return c.inc()
             }
             """);
-        Assert.False(methodErr.Success);
-        Assert.Contains(methodErr.Diagnostics, d => d.Code == "CAMEOEMB001" && d.Message.Contains("inline methods", StringComparison.OrdinalIgnoreCase));
+        Assert.True(methodRes.Success, string.Join("\n", methodRes.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
 
         // Runtime `is` test on a readonly record must report a clean profile error
         var isErr = EmbedCompiler.Compile("""

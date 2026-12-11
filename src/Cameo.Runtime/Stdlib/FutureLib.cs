@@ -67,6 +67,7 @@ public static class FutureLib
         L.Register(f, "processors", static (ref CallContext c) => c.Return(Environment.ProcessorCount));
         L.Register(f, "allOf", AllOf);
         L.Register(f, "anyOf", AnyOf);
+        L.Register(f, "race", Race);
 
         RegisterInstance(f, "await", Await);
         RegisterInstance(f, "get", static (ref CallContext c) => Wait(ref c, throws: true));
@@ -631,5 +632,50 @@ public static class FutureLib
         var result = new LuaFuture(L);
         foreach (LuaFuture f in all) Mirror(f, result, L);
         return Ret(ref c, result);
+    }
+
+    // Waits for the first future in `futures` to settle and returns (0-based index, value, err).
+    private static int Race(ref CallContext c)
+    {
+        List<LuaFuture> all = Futures(ref c);
+        if (all.Count == 0)
+            return c.Return(Value.FromInt(-1), Value.Nil, new FutureError(FutureErrorKind.Deadlock, "Future.race requires at least one future").ToValue(c.L));
+        int winIdx = -1;
+        for (int i = 0; i < all.Count; i++)
+        {
+            if (all[i].IsDone) { winIdx = i; break; }
+        }
+        if (winIdx < 0)
+        {
+            bool settled = c.L.Scheduler.RunUntil(() =>
+            {
+                for (int i = 0; i < all.Count; i++)
+                {
+                    if (all[i].IsDone) { winIdx = i; return true; }
+                }
+                return false;
+            });
+            if (!settled || winIdx < 0)
+                return c.Return(Value.FromInt(-1), Value.Nil, new FutureError(FutureErrorKind.Deadlock, "nothing left to run that could complete any future").ToValue(c.L));
+        }
+        LuaFuture winner = all[winIdx];
+        if (winner.Error is { } e)
+            return c.Return(Value.FromInt(winIdx), Value.Nil, e.ToValue(c.L));
+        return c.Return(Value.FromInt(winIdx), winner.Value, Value.Nil);
+    }
+
+    internal static List<LuaFuture> ExtractFutureList(ref CallContext c, int argIdx)
+    {
+        var list = new List<LuaFuture>();
+        if (c[argIdx].O is LuaList ll)
+        {
+            for (int i = 0; i < ll.Items.Count; i++)
+                list.Add(ll.Items[i].O as LuaFuture ?? throw c.ArgError(argIdx, $"element {i} is not a Future"));
+            return list;
+        }
+        Table t = c.CheckTable(argIdx);
+        for (int i = 1, n = t.Length; i <= n; i++)
+            list.Add(t.GetInt(i).O as LuaFuture ?? throw c.ArgError(argIdx, $"element {i} is not a Future"));
+        return list;
     }
 }

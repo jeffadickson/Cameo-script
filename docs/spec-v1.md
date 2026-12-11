@@ -78,7 +78,7 @@ UnionCase     := Ident [ "(" [ UnionField { "," UnionField } ] ")" ] ;
 UnionField    := [ Ident ":" ] Type ;
 
 InterfaceDecl := [ "global" ] "interface" Ident [ TypeParams ] [ ("extends" | "is") TypeList ] "{" { InterfaceMember } "}" ;
-EnumDecl      := [ "global" ] "enum" Ident "{" StringLit { "," StringLit } [ "," ] "}" ;
+EnumDecl      := [ "global" ] "enum" Ident [ ":" "integer" ] "{" ... "}" ;
 TypeAliasDecl := [ "global" ] "type" Ident [ TypeParams ] "=" Type ;
 
 LetDecl       := "let" ( BindingList [ ":" TypeList ] "=" ExprList | DestructurePattern "=" Expr ) ;

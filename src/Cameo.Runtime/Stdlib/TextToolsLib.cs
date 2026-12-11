@@ -67,6 +67,7 @@ public static class TextToolsLib
                 return c.Return(Value.True, Value.Nil);
             });
         }
+        L.Register(csv, "decodeAs", SchemaDecoderLib.DecodeCsvAs);
         L.Globals.SetStr("csv", csv);
         L.LoadedModules.SetStr("csv", csv);
     }

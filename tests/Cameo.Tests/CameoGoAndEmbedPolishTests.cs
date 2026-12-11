@@ -594,4 +594,319 @@ public sealed class CameoGoAndEmbedPolishTests
         Assert.Equal(0x55L, res[4].I);
         Assert.Equal(16L, res[5].I);
     }
+
+    // =========================================================================
+    // 9. Integer / bitmask `enum`s with `iota` (host + Cameo.Embed)
+    // =========================================================================
+
+    [Fact]
+    public void Integer_and_bitmask_enums_with_iota_support_exhaustive_match_and_bitwise_ops()
+    {
+        using var engine = CreateEngine(CameoLibraries.Hermetic);
+        Value[] res = engine.RunString("""
+            enum IrqFlag : integer {
+                RxReady = 1 << iota,
+                TxEmpty = 1 << iota,
+                Overrun = 1 << iota,
+            }
+
+            enum Level : integer {
+                Low,
+                Med,
+                High = 10,
+                Critical,
+            }
+
+            fn label(l: Level) -> string {
+                return match l {
+                    Level.Low => "low",
+                    Level.Med => "med",
+                    Level.High => "high",
+                    Level.Critical => "crit",
+                }
+            }
+
+            let mask = IrqFlag.RxReady | IrqFlag.Overrun
+            let masked = mask & IrqFlag.Overrun
+            return integer(mask), integer(masked), label(Level.Critical), integer(Level.Critical), integer(Level.Med)
+            """);
+
+        Assert.Equal(5L, res[0].I);
+        Assert.Equal(4L, res[1].I);
+        Assert.Equal("crit", res[2].AsString);
+        Assert.Equal(11L, res[3].I);
+        Assert.Equal(1L, res[4].I);
+
+        // Non-exhaustive match on integer enum must fail at compile time
+        var nonExh = engine.Check("""
+            enum Mode : integer { A, B, C }
+            fn f(m: Mode) -> integer {
+                return match m {
+                    Mode.A => 1,
+                    Mode.B => 2,
+                }
+            }
+            """);
+        Assert.NotEmpty(nonExh);
+    }
+
+    // =========================================================================
+    // 10. Schema-driven typed decoding (`json.decodeAs<T>` and `csv.decodeAs<T>`)
+    // =========================================================================
+
+    [Fact]
+    public void Schema_driven_json_and_csv_decodeAs_validate_types_and_report_paths()
+    {
+        using var engine = CreateEngine(CameoLibraries.Hermetic);
+        Value[] res = engine.RunString("""
+            enum Role { "admin", "user" }
+            record Board {
+                name: string
+                baud: integer
+                note?: string
+            }
+            record Config {
+                role: Role
+                boards: List<Board>
+            }
+
+            let goodJson = "{\"role\":\"admin\",\"boards\":[{\"name\":\"uart0\",\"baud\":115200}]}"
+            let decoded = json.decodeAs<Config>(goodJson)
+
+            let badTypeJson = "{\"role\":\"admin\",\"boards\":[{\"name\":\"uart0\",\"baud\":\"fast\"}]}"
+            let badType = json.decodeAs<Config>(badTypeJson)
+
+            let missingJson = "{\"role\":\"admin\",\"boards\":[{\"name\":\"uart0\"}]}"
+            let missing = json.decodeAs<Config>(missingJson)
+
+            let badEnumJson = "{\"role\":\"root\",\"boards\":[]}"
+            let badEnum = json.decodeAs<Config>(badEnumJson)
+
+            // Typed CSV decoding with integer/boolean/string/enum parsing
+            record TaskRow {
+                name: string
+                hours: integer
+                billable: boolean
+                role: Role
+            }
+            let csvText = "name,hours,billable,role\nAlice,8,true,admin\nBob,4,false,user\n"
+            let rowsRes = csv.decodeAs<TaskRow>(csvText)
+
+            let badCsv = "name,hours,billable,role\nAlice,nope,true,admin\n"
+            let badCsvRes = csv.decodeAs<TaskRow>(badCsv)
+
+            return decoded.isOk(),
+                   decoded.value().boards[0].baud,
+                   badType.issue().kind,
+                   badType.issue().path,
+                   missing.issue().kind,
+                   missing.issue().path,
+                   badEnum.issue().kind,
+                   badEnum.issue().path,
+                   rowsRes.isOk(),
+                   rowsRes.value().len(),
+                   rowsRes.value()[1].hours,
+                   badCsvRes.issue().path
+            """);
+
+        Assert.True(res[0].AsBool);
+        Assert.Equal(115200L, res[1].I);
+        Assert.Equal("type_mismatch", res[2].AsString);
+        Assert.Equal("$.boards[0].baud", res[3].AsString);
+        Assert.Equal("missing_field", res[4].AsString);
+        Assert.Equal("$.boards[0].baud", res[5].AsString);
+        Assert.Equal("invalid_enum", res[6].AsString);
+        Assert.Equal("$.role", res[7].AsString);
+        Assert.True(res[8].AsBool);
+        Assert.Equal(2L, res[9].I);
+        Assert.Equal(4L, res[10].I);
+        Assert.Equal("row 1.hours", res[11].AsString);
+    }
+
+    // =========================================================================
+    // 11. Table-driven subtests & microbenchmarks (`test.*`)
+    // =========================================================================
+
+    [Fact]
+    public void Test_module_runs_table_driven_subtests_and_benchmarks()
+    {
+        using var engine = CreateEngine(CameoLibraries.All);
+        Value[] res = engine.RunString("""
+            record Case { name: string, a: integer, b: integer, want: integer }
+            let rows: List<Case> = [
+                { name = "pos", a = 2, b = 3, want = 5 },
+                { name = "zero", a = 0, b = 0, want = 0 },
+                { name = "neg", a = -4, b = 10, want = 6 },
+            ]
+            let allOk, errs = test.table("add", rows, (r: Case) => {
+                test.expectEq(r.a + r.b, r.want)
+            })
+            let cOk, _ = test.case("smoke", () => {
+                test.expect(1 + 1 == 2, "math works")
+            })
+            let summary = test.summary()
+            let bench = test.bench("sum", (n: integer) => {
+                var acc = 0
+                for i = 1, n { acc += i }
+            }, 5.0)
+            return allOk, errs.len(), cOk, summary.passed, summary.failed, bench.iterations > 0
+            """);
+
+        Assert.True(res[0].AsBool);
+        Assert.Equal(0L, res[1].I);
+        Assert.True(res[2].AsBool);
+        Assert.Equal(4L, res[3].I);
+        Assert.Equal(0L, res[4].I);
+        Assert.True(res[5].AsBool);
+    }
+
+    // =========================================================================
+    // 12. `Future.race` and `Context.select`
+    // =========================================================================
+
+    [Fact]
+    public void Future_race_and_Context_select_pick_first_ready_or_cancelled_context()
+    {
+        using var engine = CreateEngine(CameoLibraries.All);
+        Value[] res = engine.RunString("""
+            let f0: Future<integer> = Future.new()
+            let f1 = Future.completedFuture(99)
+            let idx, val, err = Future.race([f0, f1])
+
+            let never: Future<integer> = Future.new()
+            let ctx, cancel = Context.withCancel()
+            cancel()
+            let sidx, _, serr = Context.select(ctx, [never])
+            return idx, val, err == nil, sidx, serr.kind
+            """);
+
+        Assert.Equal(1L, res[0].I);
+        Assert.Equal(99L, res[1].I);
+        Assert.True(res[2].AsBool);
+        Assert.Equal(-1L, res[3].I);
+        Assert.Equal("cancelled", res[4].AsString);
+    }
+
+    // =========================================================================
+    // 13. `Cameo.Embed` MemView crc32/copy_from/equals/hexdump + static devirt + int enum
+    // =========================================================================
+
+    [Fact]
+    public void Embed_MemView_power_helpers_int_enums_and_devirtualized_record_methods_work()
+    {
+        string source = """
+            enum IrqFlag : integer {
+                RxReady = 1 << iota,
+                TxEmpty = 1 << iota,
+            }
+
+            record DmaChannel {
+                src_view: MemView
+                dst_view: MemView
+
+                static fn open(src_addr: integer, dst_addr: integer, len: integer) -> DmaChannel {
+                    return { src_view = ptr(src_addr).slice(len), dst_view = ptr(dst_addr).slice(len) }
+                }
+
+                fn transfer() -> integer, boolean {
+                    return self.dst_view.copy_from(self.src_view)
+                }
+
+                fn verify() -> boolean, boolean {
+                    return self.dst_view.equals(self.src_view)
+                }
+            }
+
+            export fn run_dma_check() -> integer {
+                let ch = DmaChannel.open(0x20000000, 0x20000010, 8)
+                dbg.assert(ch.src_view.fill8(0x5A), 1)
+                let copied, cok = ch.transfer()
+                dbg.assert(cok && copied == 8, 2)
+                let eq, eq_ok = ch.verify()
+                dbg.assert(eq_ok && eq, 3)
+                let crc1, c1ok = ch.src_view.crc32()
+                let crc2, c2ok = ch.dst_view.crc32()
+                dbg.assert(c1ok && c2ok && crc1 == crc2 && crc1 != 0, 4)
+                let dumped = ch.dst_view.hexdump()
+                dbg.expect_eq(dumped, 8, 5)
+                let flags = IrqFlag.RxReady | IrqFlag.TxEmpty
+                return integer(flags) + copied
+            }
+            """;
+
+        EmbedCompileResult compiled = EmbedCompiler.Compile(source, "dma_devirt.cameo");
+        Assert.True(compiled.Success, string.Join("\n", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+
+        var sim = new SimulatedEmbedHost();
+        sim.AddWindow(0x20000000, 64, EmbedMemoryPerms.Read | EmbedMemoryPerms.Write | EmbedMemoryPerms.Ram);
+        using var engine = new CameoEngine();
+        sim.Install(engine.Runtime);
+        Value[] modVals = engine.RunString(source, "dma_devirt.cameo");
+        var exports = Assert.IsType<Table>(modVals[0].O);
+        Value fn = exports.GetStr("run_dma_check");
+        Value[] hostRes = engine.Runtime.State.Call(fn, ReadOnlySpan<Value>.Empty);
+        // (1 | 2) + 8 = 11
+        Assert.Equal(11L, hostRes[0].I);
+
+        // --read-only rejects MemView.copy_from at compile time
+        var roCopy = EmbedCompiler.Compile(
+            "export fn bad() -> integer, boolean { return ptr(0x20000000).slice(4).copy_from(ptr(0x20000010).slice(4)) }",
+            "ro_copy.cameo",
+            new EmbedCompileOptions { AllowMemWrites = false });
+        Assert.False(roCopy.Success);
+        Assert.Contains(roCopy.Diagnostics, d => d.Code == "CAMEOEMB019");
+    }
+
+    // =========================================================================
+    // 14. LSP references, rename, and codeAction quick-fixes
+    // =========================================================================
+
+    [Fact]
+    public void Lsp_supports_references_rename_and_codeAction_quick_fixes()
+    {
+        static string Frame(string json)
+        {
+            byte[] bytes = System.Text.Encoding.UTF8.GetBytes(json);
+            return $"Content-Length: {bytes.Length}\r\n\r\n{json}";
+        }
+
+        const string uri = "file:///test_lsp.cameo";
+        const string text = "let count = 1\nlet next = count + 2\nreturn next\n";
+        string req =
+            Frame("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}""") +
+            Frame(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                jsonrpc = "2.0",
+                method = "textDocument/didOpen",
+                @params = new { textDocument = new { uri, languageId = "cameo", version = 1, text } }
+            })) +
+            Frame(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                jsonrpc = "2.0",
+                id = 2,
+                method = "textDocument/references",
+                @params = new { textDocument = new { uri }, position = new { line = 0, character = 5 }, context = new { includeDeclaration = true } }
+            })) +
+            Frame(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                jsonrpc = "2.0",
+                id = 3,
+                method = "textDocument/rename",
+                @params = new { textDocument = new { uri }, position = new { line = 0, character = 5 }, newName = "total" }
+            })) +
+            Frame("""{"jsonrpc":"2.0","id":4,"method":"shutdown"}""") +
+            Frame("""{"jsonrpc":"2.0","method":"exit"}""");
+
+        using var input = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(req));
+        using var output = new MemoryStream();
+        var server = new CameoLspServer(input, output);
+        int exit = server.Run();
+        Assert.Equal(0, exit);
+
+        string responseText = System.Text.Encoding.UTF8.GetString(output.ToArray());
+        Assert.Contains("\"referencesProvider\":true", responseText);
+        Assert.Contains("\"renameProvider\":", responseText);
+        Assert.Contains("\"codeActionProvider\":true", responseText);
+        Assert.Contains("\"newText\":\"total\"", responseText);
+    }
 }

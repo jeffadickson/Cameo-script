@@ -226,7 +226,7 @@ public sealed partial class Parser
             }
             if (IsKw("if") || IsKw("while") || IsKw("for") || IsKw("do") || IsKw("repeat") || IsKw("local")
                 || AtCameoDeclaration("fn")
-                || (AtCameoDeclaration("enum") && TokIsOp(PeekTok(2), "{"))
+                || AtCameoEnum()
                 || IsOp(";"))
             {
                 Stat? st = ParseStatement();
@@ -330,17 +330,100 @@ public sealed partial class Parser
         return [operand, valueSlot, branch];
     }
 
+    private bool TryParseGenericCall(Expr callee, out Expr callExpr)
+    {
+        callExpr = null!;
+        if (callee is not (NameExpr or IndexExpr)) return false;
+        int save = _p;
+        var savedToks = new List<Token>(_toks);
+        bool savedBorrowed = _borrowedTokens;
+        try
+        {
+            Token open = _toks[_p++]; // '<'
+            var targs = new List<TypeNode> { ParseTypeArg() };
+            while (AcceptOp(",")) targs.Add(ParseTypeArg());
+            ExpectTypeClose();
+            if (!IsOp("("))
+            {
+                _p = save;
+                _toks = savedToks;
+                _borrowedTokens = savedBorrowed;
+                return false;
+            }
+            var call = At(new CallExpr
+            {
+                Callee = callee,
+                CameoDotCall = callee is IndexExpr { IsDot: true },
+                TypeArgs = targs,
+            }, open);
+            call.Args = ParseArgs(out call.ArgNames);
+            callExpr = call;
+            return true;
+        }
+        catch (CameoSyntaxException)
+        {
+            _p = save;
+            _toks = savedToks;
+            _borrowedTokens = savedBorrowed;
+            return false;
+        }
+    }
+
+    private bool AtCameoEnum() => AtCameoDeclaration("enum")
+        && (TokIsOp(PeekTok(2), "{")
+            || (TokIsOp(PeekTok(2), ":") && TokIsName(PeekTok(3)) && PeekTok(3).Text == "integer" && TokIsOp(PeekTok(4), "{")));
+
     private Stat ParseCameoEnum(bool isGlobal = false)
     {
         Token start = _toks[_p++]; // enum
         Token name = ExpectName();
-        Token open = ExpectOp("{");
-        var def = At(new EnumTypeNode(), name);
-        while (Cur.Kind == TokenKind.String)
+        bool isIntEnum = false;
+        if (AcceptOp(":"))
         {
-            def.Values.Add(Cur.Text);
-            _p++;
-            AcceptOp(",");
+            Token baseTok = ExpectName();
+            if (baseTok.Text != "integer")
+                throw Error($"unsupported enum underlying type '{baseTok.Text}' (expected 'integer')", baseTok);
+            isIntEnum = true;
+        }
+        Token open = ExpectOp("{");
+        var def = At(new EnumTypeNode { IsIntEnum = isIntEnum }, name);
+        if (isIntEnum)
+        {
+            def.IntMembers = new List<(string, long)>();
+            var env = new Dictionary<string, long>(StringComparer.Ordinal);
+            long nextVal = 0;
+            int iota = 0;
+            while (!IsOp("}") && Cur.Kind != TokenKind.Eof)
+            {
+                Token mTok = ExpectName();
+                long val;
+                if (AcceptOp("="))
+                {
+                    Expr expr = ParseExpr();
+                    val = EvalConstIntEnumExpr(expr, env, iota, mTok);
+                }
+                else
+                {
+                    val = nextVal;
+                }
+                if (env.ContainsKey(mTok.Text))
+                    throw Error($"duplicate enum member '{mTok.Text}'", mTok);
+                env[mTok.Text] = val;
+                def.IntMembers.Add((mTok.Text, val));
+                def.Values.Add(mTok.Text);
+                nextVal = unchecked(val + 1);
+                iota++;
+                AcceptOp(",");
+            }
+        }
+        else
+        {
+            while (Cur.Kind == TokenKind.String)
+            {
+                def.Values.Add(Cur.Text);
+                _p++;
+                AcceptOp(",");
+            }
         }
         ExpectClose("}", "{", open);
         return At(new TypeDeclStat
@@ -350,6 +433,51 @@ public sealed partial class Parser
             Kind = TypeDeclKind.Enum,
             Def = def,
         }, start);
+    }
+
+    private long EvalConstIntEnumExpr(Expr e, Dictionary<string, long> env, int iota, Token at)
+    {
+        switch (e)
+        {
+            case NumberExpr { IsInteger: true } n: return n.IntValue;
+            case ParenExpr p: return EvalConstIntEnumExpr(p.Inner, env, iota, at);
+            case NameExpr nm:
+                if (nm.Name == "iota") return iota;
+                if (env.TryGetValue(nm.Name, out long mv)) return mv;
+                throw Error($"unknown constant '{nm.Name}' in integer enum initializer", at);
+            case UnaryExpr u:
+                {
+                    long v = EvalConstIntEnumExpr(u.Operand, env, iota, at);
+                    return u.Op switch
+                    {
+                        UnaryOp.Neg => unchecked(-v),
+                        UnaryOp.BNot => ~v,
+                        _ => throw Error($"unsupported unary operator in integer enum initializer", at),
+                    };
+                }
+            case BinaryExpr b:
+                {
+                    long l = EvalConstIntEnumExpr(b.Left, env, iota, at);
+                    long r = EvalConstIntEnumExpr(b.Right, env, iota, at);
+                    return b.Op switch
+                    {
+                        BinaryOp.Add => unchecked(l + r),
+                        BinaryOp.Sub => unchecked(l - r),
+                        BinaryOp.Mul => unchecked(l * r),
+                        BinaryOp.IDiv when r != 0 => l / r,
+                        BinaryOp.Mod when r != 0 => l % r,
+                        BinaryOp.BAnd => l & r,
+                        BinaryOp.BOr => l | r,
+                        BinaryOp.BXor => l ^ r,
+                        BinaryOp.Shl => r is >= 0 and < 64 ? l << (int)r : 0L,
+                        BinaryOp.Shr => r is >= 0 and < 64 ? (long)((ulong)l >> (int)r) : 0L,
+                        BinaryOp.AShr => r is >= 0 and < 64 ? l >> (int)r : (l < 0 ? -1L : 0L),
+                        _ => throw Error($"unsupported binary operator in integer enum initializer", at),
+                    };
+                }
+            default:
+                throw Error("integer enum initializer must be a compile-time integer constant expression", at);
+        }
     }
 
     private List<Diagnostic>? CollectStrictDiagnostics()
@@ -1432,7 +1560,7 @@ public sealed partial class Parser
                 RecordExport(tds.Name.Name, false, exportTok);
             return [iface];
         }
-        if (AtCameoDeclaration("enum") && TokIsOp(PeekTok(2), "{"))
+        if (AtCameoEnum())
         {
             Stat en = ParseCameoEnum();
             if (en is TypeDeclStat tds)
@@ -1853,7 +1981,7 @@ public sealed partial class Parser
             }
             if (IsKw("while") || IsKw("for") || IsKw("do") || IsKw("repeat") || IsKw("local")
                 || AtCameoDeclaration("fn")
-                || (AtCameoDeclaration("enum") && TokIsOp(PeekTok(2), "{"))
+                || AtCameoEnum()
                 || IsOp(";"))
             {
                 Stat? st = ParseStatement();

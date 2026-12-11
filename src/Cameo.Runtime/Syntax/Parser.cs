@@ -464,7 +464,7 @@ public sealed partial class Parser
         if (AtCameoDeclaration("fn")) return ParseCameoFunction();
         if (AtCameoDeclaration("record")) return ParseCameoRecord();
         if (AtCameoDeclaration("interface")) return ParseCameoInterface(isGlobal: false);
-        if (AtCameoDeclaration("enum") && TokIsOp(PeekTok(2), "{")) return ParseCameoEnum();
+        if (AtCameoEnum()) return ParseCameoEnum();
         if (AtCameoTypeAlias()) return ParseCameoTypeAlias(isGlobal: false);
         if (!_allowExpressionFunctions && AtClassDeclaration()) RewriteClass(); // a class becomes a record, a metatable and functions
         Token t = Cur;
@@ -712,7 +712,7 @@ public sealed partial class Parser
             s.Body = ParseFunctionBody(t, n.Text, false);
             return s;
         }
-        if (_allowExpressionFunctions && IsName("enum") && TokIsName(PeekTok()) && TokIsOp(PeekTok(2), "{"))
+        if (_allowExpressionFunctions && AtCameoEnum())
             return ParseCameoEnum(isGlobal: true);
         if (AtCameoTypeAlias())
             return ParseCameoTypeAlias(isGlobal: true);
@@ -1565,6 +1565,9 @@ public sealed partial class Parser
                         e = mc;
                         continue;
                     }
+                case "<" when _allowExpressionFunctions && TryParseGenericCall(e, out Expr genericCall):
+                    e = genericCall;
+                    continue;
                 case "(":
                     {
                         // As in tl, a '(' at the start of a new line begins a new statement

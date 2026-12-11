@@ -316,6 +316,7 @@ internal sealed class Resolver
                 n.Symbol = Lookup(n.Name);
                 break;
             case IndexExpr i:
+                if (i.ConstIntEnumValue.HasValue) break;
                 Expression(i.Object);
                 Expression(i.Key);
                 break;

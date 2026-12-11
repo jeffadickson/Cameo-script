@@ -112,6 +112,7 @@ global record Future<T>
    processors: function(): integer
    allOf: function<U>({Future<U>} | List<Future<U>>): Future<{U}>
    anyOf: function<U>({Future<U>} | List<Future<U>>): Future<U>
+   race: function<U>({Future<U>} | List<Future<U>>): integer, U, FutureError
 
    -- railway style: returns the value, or nil and a typed error; never raises
    await: function(self, ? number, ? boolean): T, FutureError
@@ -994,6 +995,30 @@ global record Context
    deriveCancel: function(self): Context, function(): boolean
    deriveTimeout: function(self, number): Context, function(): boolean
    await: function<T>(self, Future<T>): T, FutureError
+   select: function<T>(Context, {Future<T>} | List<Future<T>>): integer, T, FutureError
+end
+
+global record TestSummary
+   passed: integer
+   failed: integer
+   total: integer
+end
+
+global record BenchResult
+   name: string
+   iterations: integer
+   totalMs: number
+   nsPerOp: number
+end
+
+global record test
+   expect: function(any, ? string): boolean
+   expectEq: function(any, any, ? string): boolean
+   expectErr: function(any, ? string): boolean
+   case: function(string, function()): boolean, string
+   table: function<T>(string, List<T> | {T}, function(T)): boolean, List<string>
+   summary: function(): TestSummary
+   bench: function(string, function(integer), ? number): BenchResult
 end
 
 global freeze: function<T>(T): T

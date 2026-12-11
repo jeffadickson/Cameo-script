@@ -33,13 +33,13 @@ public static class EmbedCompiler
     {
         "write8", "write16", "write32", "write64",
         "write8_at", "write16_at", "write32_at", "write64_at", "rmw_bits32_at",
-        "fill8",
+        "fill8", "copy_from",
     };
 
     private static readonly HashSet<string> PtrAllMethods = new(StringComparer.Ordinal)
     {
         "addr", "is_null", "is_aligned", "align_up", "add", "sub", "diff", "slice",
-        "base", "len", "is_empty", "fill8",
+        "base", "len", "is_empty", "fill8", "crc32", "copy_from", "equals", "hexdump",
         "read8", "read16", "read32", "read64",
         "try_read8", "try_read16", "try_read32", "try_read64",
         "read8s", "read16s", "read32s",
@@ -1129,7 +1129,7 @@ public static class EmbedCompiler
                         }
                         else
                         {
-                            if (rec.IsReadonly && rec.CameoMethodStats is not { Count: > 0 })
+                            if (rec.IsReadonly || rec.CameoMethodStats is { Count: > 0 })
                                 readonlyRecords.Add(tds.Name.Name);
                             var deps = new HashSet<string>(StringComparer.Ordinal);
                             foreach (var f in rec.Fields)
@@ -1273,12 +1273,6 @@ public static class EmbedCompiler
                     foreach (var r in fn.Returns) CheckType(r);
                     break;
                 case RecordTypeNode rec:
-                    if (!rec.IsAlgebraicUnion && rec.CameoMethodStats is { Count: > 0 })
-                    {
-                        diags.Add(new("CAMEOEMB001",
-                            "Records with inline methods require runtime metatables and are excluded from Cameo.Embed; use plain or immutable records with top-level 'fn' functions",
-                            fileName, rec.Line, rec.Col));
-                    }
                     if (!rec.IsAlgebraicUnion)
                     {
                         foreach (var f in rec.Fields) CheckType(f.Type);
@@ -1530,8 +1524,8 @@ public static class EmbedCompiler
             for (int i = 0; i < block.Stats.Count; i++)
             {
                 Stat s = block.Stats[i];
-                if (s is TypeDeclStat { Def: RecordTypeNode { IsReadonly: true, IsAlgebraicUnion: false } rec } tds &&
-                    rec.CameoMethodStats is not { Count: > 0 })
+                if (s is TypeDeclStat { Def: RecordTypeNode { IsAlgebraicUnion: false } rec } tds &&
+                    (rec.IsReadonly || rec.CameoMethodStats is { Count: > 0 }))
                 {
                     roNames.Add(tds.Name.Name);
                     if (rec.CameoMetatableVar is not null) roMtVars.Add(rec.CameoMetatableVar);
@@ -1621,6 +1615,7 @@ public static class EmbedCompiler
                 switch (s)
                 {
                     case DoStat ds: StripBlockDecls(ds.Body); break;
+                    case DeferStat dfs: StripBlockDecls(dfs.Body); break;
                     case WhileStat ws: StripBlockDecls(ws.Body); break;
                     case RepeatStat rs: StripBlockDecls(rs.Body); break;
                     case IfStat ifs:
@@ -1688,6 +1683,31 @@ public static class EmbedCompiler
                         item.Value = RewriteExpr(item.Value);
                     }
                     return te;
+                // Static devirtualization: rewrite `obj.method(args)` on Cameo inline-method records
+                // directly into `RecordName.method(obj, args)` with zero metatables and zero heap.
+                case CallExpr { CameoDotCall: true, DotDispatch: CameoDotDispatch.Method, DevirtRecordName: { } dRec, Callee: IndexExpr { IsDot: true, Key: StringExpr mKey } dIx } dce
+                    when roNames.Contains(dRec):
+                {
+                    Expr recv = RewriteExpr(dIx.Object);
+                    var newArgs = new List<Expr>(dce.Args.Count + 1) { recv };
+                    foreach (Expr a in dce.Args) newArgs.Add(RewriteExpr(a));
+                    return new CallExpr
+                    {
+                        Callee = new IndexExpr
+                        {
+                            Object = new NameExpr { Name = dRec, Line = dce.Line, Col = dce.Col },
+                            Key = new StringExpr { Value = mKey.Value, Line = mKey.Line, Col = mKey.Col },
+                            IsDot = true,
+                            Line = dce.Line,
+                            Col = dce.Col,
+                        },
+                        Args = newArgs,
+                        CameoDotCall = false,
+                        DotDispatch = CameoDotDispatch.Function,
+                        Line = dce.Line,
+                        Col = dce.Col,
+                    };
+                }
                 case CallExpr ce:
                     ce.Callee = RewriteExpr(ce.Callee);
                     for (int i = 0; i < ce.Args.Count; i++) ce.Args[i] = RewriteExpr(ce.Args[i]);
@@ -1791,6 +1811,9 @@ public static class EmbedCompiler
                         break;
                     case DoStat ds:
                         RewriteBlock(ds.Body);
+                        break;
+                    case DeferStat dfs:
+                        RewriteBlock(dfs.Body);
                         break;
                     case WhileStat ws:
                         ws.Cond = RewriteExpr(ws.Cond);

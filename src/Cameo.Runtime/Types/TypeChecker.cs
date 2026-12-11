@@ -1068,8 +1068,9 @@ public sealed partial class TypeChecker
             case StringLitType:
                 return IsStringLike(from);
             case EnumType e:
+                if (e.IsIntEnum) return ReferenceEquals(from, e);
                 if (from is StringLitType sl) return e.Values.Contains(sl.Value);
-                if (from is EnumType fe) return fe.Values.All(e.Values.Contains);
+                if (from is EnumType fe) return !fe.IsIntEnum && fe.Values.All(e.Values.Contains);
                 return false;
             case ArrayType a:
                 if (from is ArrayType fa) return Assignable(fa.Elem, a.Elem, infer, depth + 1);
@@ -1416,8 +1417,20 @@ public sealed partial class TypeChecker
 
     private EnumType MakeEnum(string name, EnumTypeNode e)
     {
-        var en = new EnumType { Name = name };
-        foreach (string v in e.Values) if (en.Values.Add(v)) en.Order.Add(v);
+        var en = new EnumType { Name = name, IsIntEnum = e.IsIntEnum };
+        if (e.IsIntEnum && e.IntMembers != null)
+        {
+            en.IntValues = new Dictionary<string, long>(StringComparer.Ordinal);
+            foreach (var (mname, mval) in e.IntMembers)
+            {
+                if (en.Values.Add(mname)) en.Order.Add(mname);
+                en.IntValues[mname] = mval;
+            }
+        }
+        else
+        {
+            foreach (string v in e.Values) if (en.Values.Add(v)) en.Order.Add(v);
+        }
         return en;
     }
 

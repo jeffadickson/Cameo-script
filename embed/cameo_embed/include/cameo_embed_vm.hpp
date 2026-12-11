@@ -482,6 +482,10 @@ enum class BuiltinId : uint16_t {
     MemViewWrite32 = 333,
     MemViewWrite64 = 334,
     MemViewFill8 = 335,
+    MemViewCrc32 = 336,
+    MemViewCopyFrom = 337,
+    MemViewEquals = 338,
+    MemViewHexdump = 339,
     // Static-arena string.* builtins (350..373, zero-heap .bss arena)
     StrLen = 350,
     StrUpper = 351,
@@ -2516,6 +2520,10 @@ private:
         if (detail::eq_sv(field, "write32")) return Value::from_builtin_fn(BuiltinId::MemViewWrite32);
         if (detail::eq_sv(field, "write64")) return Value::from_builtin_fn(BuiltinId::MemViewWrite64);
         if (detail::eq_sv(field, "fill8")) return Value::from_builtin_fn(BuiltinId::MemViewFill8);
+        if (detail::eq_sv(field, "crc32")) return Value::from_builtin_fn(BuiltinId::MemViewCrc32);
+        if (detail::eq_sv(field, "copy_from")) return Value::from_builtin_fn(BuiltinId::MemViewCopyFrom);
+        if (detail::eq_sv(field, "equals")) return Value::from_builtin_fn(BuiltinId::MemViewEquals);
+        if (detail::eq_sv(field, "hexdump")) return Value::from_builtin_fn(BuiltinId::MemViewHexdump);
         return Value::nil();
     }
 
@@ -3099,6 +3107,117 @@ private:
                     }
                 }
                 emit1(Value::from_bool(true));
+                return Status::Ok;
+            }
+            case BuiltinId::MemViewCrc32: {
+                if (nargs < 1 || !args[0].is_memview()) return Status::TypeError;
+                const uint16_t vid = args[0].as_handle();
+                if (vid >= memviews_used_ || !memviews_[vid].used) return Status::TypeError;
+                const uint64_t vbase = memviews_[vid].base;
+                const uint64_t vlen = memviews_[vid].len;
+                uint32_t crc = 0xFFFFFFFFu;
+                for (uint64_t idx = 0; idx < vlen; ++idx) {
+                    if (abort_flag_ && *abort_flag_) return Status::Aborted;
+                    if (++steps > step_budget) return Status::StepLimitExceeded;
+                    uint64_t bv = 0;
+                    if (!bus_read(vbase + idx, 1u, bv)) {
+                        emit2(Value::from_int(0), Value::from_bool(false));
+                        return Status::Ok;
+                    }
+                    crc ^= static_cast<uint8_t>(bv);
+                    for (unsigned bit = 0; bit < 8u; ++bit) {
+                        crc = (crc & 1u) ? ((crc >> 1) ^ 0x82F63B78u) : (crc >> 1);
+                    }
+                }
+                emit2(Value::from_int(static_cast<int64_t>(static_cast<uint32_t>(~crc))), Value::from_bool(true));
+                return Status::Ok;
+            }
+            case BuiltinId::MemViewCopyFrom: {
+                if (nargs < 2 || !args[0].is_memview() || !args[1].is_memview()) return Status::TypeError;
+                const uint16_t dst_id = args[0].as_handle();
+                const uint16_t src_id = args[1].as_handle();
+                if (dst_id >= memviews_used_ || !memviews_[dst_id].used ||
+                    src_id >= memviews_used_ || !memviews_[src_id].used) return Status::TypeError;
+                const uint64_t dbase = memviews_[dst_id].base;
+                const uint64_t sbase = memviews_[src_id].base;
+                const uint64_t count = (memviews_[dst_id].len < memviews_[src_id].len)
+                    ? memviews_[dst_id].len : memviews_[src_id].len;
+                uint64_t copied = 0;
+                for (uint64_t idx = 0; idx < count; ++idx) {
+                    if (abort_flag_ && *abort_flag_) return Status::Aborted;
+                    if (++steps > step_budget) return Status::StepLimitExceeded;
+                    uint64_t bv = 0;
+                    if (!bus_read(sbase + idx, 1u, bv) || !bus_write(dbase + idx, 1u, bv)) {
+                        emit2(Value::from_int(static_cast<int64_t>(copied)), Value::from_bool(false));
+                        return Status::Ok;
+                    }
+                    ++copied;
+                }
+                emit2(Value::from_int(static_cast<int64_t>(copied)), Value::from_bool(true));
+                return Status::Ok;
+            }
+            case BuiltinId::MemViewEquals: {
+                if (nargs < 2 || !args[0].is_memview() || !args[1].is_memview()) return Status::TypeError;
+                const uint16_t a_id = args[0].as_handle();
+                const uint16_t b_id = args[1].as_handle();
+                if (a_id >= memviews_used_ || !memviews_[a_id].used ||
+                    b_id >= memviews_used_ || !memviews_[b_id].used) return Status::TypeError;
+                if (memviews_[a_id].len != memviews_[b_id].len) {
+                    emit2(Value::from_bool(false), Value::from_bool(true));
+                    return Status::Ok;
+                }
+                const uint64_t abase = memviews_[a_id].base;
+                const uint64_t bbase = memviews_[b_id].base;
+                const uint64_t len = memviews_[a_id].len;
+                for (uint64_t idx = 0; idx < len; ++idx) {
+                    if (abort_flag_ && *abort_flag_) return Status::Aborted;
+                    if (++steps > step_budget) return Status::StepLimitExceeded;
+                    uint64_t av = 0, bv = 0;
+                    if (!bus_read(abase + idx, 1u, av) || !bus_read(bbase + idx, 1u, bv)) {
+                        emit2(Value::from_bool(false), Value::from_bool(false));
+                        return Status::Ok;
+                    }
+                    if (static_cast<uint8_t>(av) != static_cast<uint8_t>(bv)) {
+                        emit2(Value::from_bool(false), Value::from_bool(true));
+                        return Status::Ok;
+                    }
+                }
+                emit2(Value::from_bool(true), Value::from_bool(true));
+                return Status::Ok;
+            }
+            case BuiltinId::MemViewHexdump: {
+                if (nargs < 1 || !args[0].is_memview()) return Status::TypeError;
+                const uint16_t vid = args[0].as_handle();
+                if (vid >= memviews_used_ || !memviews_[vid].used) return Status::TypeError;
+                const uint64_t addr = memviews_[vid].base;
+                int64_t len = static_cast<int64_t>(memviews_[vid].len);
+                if (len <= 0) { emit1(Value::from_int(0)); return Status::Ok; }
+                if (len > 256) len = 256;
+                int64_t dumped = 0;
+                for (int64_t row = 0; row < len; row += 16) {
+                    char line[80]{};
+                    size_t pos = 0;
+                    line[pos++] = '0';
+                    line[pos++] = 'x';
+                    detail::write_hex_digits(line + pos, addr + static_cast<uint64_t>(row), 8u);
+                    pos += 8u;
+                    line[pos++] = ':';
+                    const int64_t row_end = (row + 16 < len) ? (row + 16) : len;
+                    bool any = false;
+                    for (int64_t i = row; i < row_end; ++i) {
+                        uint64_t b = 0;
+                        if (!bus_read(addr + static_cast<uint64_t>(i), 1u, b)) break;
+                        line[pos++] = ' ';
+                        detail::write_hex_digits(line + pos, b, 2u);
+                        pos += 2u;
+                        ++dumped;
+                        any = true;
+                    }
+                    if (!any) break;
+                    line[pos++] = '\n';
+                    if (debug_writer_) (void)debug_writer_(debug_writer_ctx_, line, pos);
+                }
+                emit1(Value::from_int(dumped));
                 return Status::Ok;
             }
 

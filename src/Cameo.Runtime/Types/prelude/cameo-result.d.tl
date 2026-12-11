@@ -1,3 +1,12 @@
+global record DecodeError
+   enum Kind
+      "syntax" "type_mismatch" "missing_field" "invalid_enum" "invalid_value"
+   end
+   kind: Kind
+   path: string
+   message: string
+end
+
 global record WrappedError
    userdata
    message: function(self): string

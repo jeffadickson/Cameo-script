@@ -126,7 +126,14 @@ public sealed class UnionCaseDecl : Node
     public List<(string? FieldName, TypeNode Type)> Fields = new();
 }
 
-public sealed class EnumTypeNode : TypeNode { public List<string> Values = new(); }
+public sealed class EnumTypeNode : TypeNode
+{
+    public List<string> Values = new();
+    /// <summary>True for Cameo integer/bitmask enums (<c>enum Name : integer { A = 1 &lt;&lt; 0, ... }</c>).</summary>
+    public bool IsIntEnum;
+    /// <summary>Resolved compile-time member values for integer enums.</summary>
+    public List<(string Name, long Value)>? IntMembers;
+}
 
 /// <summary><c>require("module").A.B</c> used as a type.</summary>
 public sealed class RequireTypeNode : TypeNode
@@ -227,6 +234,8 @@ public sealed class IndexExpr : Expr
     public bool IsArrayDestructure;
     /// <summary>Compile-time index adjustment (e.g. +1 when indexing a 1-based Table-backed Tuple in 0-based Cameo mode).</summary>
     public int CameoTupleOffset;
+    /// <summary>Compile-time folded integer enum member value (e.g. <c>IrqFlag.RxReady</c>).</summary>
+    public long? ConstIntEnumValue;
 }
 
 /// <summary>How a direct Cameo dot call (<c>obj.name(...)</c>) binds <c>self</c>.</summary>
@@ -254,6 +263,12 @@ public sealed class CallExpr : Expr
     public List<string?>? ArgNames;
     /// <summary>Set by the type checker for zero-overhead distinct newtype constructor/unwrap conversions (<c>TaskId(x)</c>, <c>integer(t)</c>).</summary>
     public bool IsNewTypeCast;
+    /// <summary>Optional explicit generic type arguments on a Cameo call (<c>json.decodeAs&lt;Config&gt;(text)</c>).</summary>
+    public List<TypeNode>? TypeArgs;
+    /// <summary>Compile-time serialized schema descriptor attached by the type checker for <c>json.decodeAs</c> / <c>csv.decodeAs</c>.</summary>
+    public string? DecodedSchemaJson;
+    /// <summary>Resolved record type name for static devirtualization of inline record methods in <c>Cameo.Embed</c>.</summary>
+    public string? DevirtRecordName;
 }
 
 /// <summary><c>obj:name(args)</c></summary>
@@ -264,6 +279,8 @@ public sealed class MethodCallExpr : Expr
     public List<Expr> Args = new();
     /// <summary>Optional parallel parameter names for Cameo named arguments.</summary>
     public List<string?>? ArgNames;
+    /// <summary>Resolved record type name for static devirtualization in <c>Cameo.Embed</c>.</summary>
+    public string? DevirtRecordName;
 }
 
 public sealed class FunctionExpr : Expr

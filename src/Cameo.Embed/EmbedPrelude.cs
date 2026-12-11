@@ -128,6 +128,10 @@ public static class EmbedPrelude
            write32: function(MemView, integer, integer): boolean
            write64: function(MemView, integer, integer): boolean
            fill8: function(MemView, integer): boolean
+           crc32: function(MemView): integer, boolean
+           copy_from: function(MemView, MemView): integer, boolean
+           equals: function(MemView, MemView): boolean, boolean
+           hexdump: function(MemView): integer
         end
         global ptr: function(integer): Ptr
         global peek8: function(addr: integer | Ptr): integer, boolean

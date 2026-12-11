@@ -66,6 +66,10 @@ public sealed class EnumType : TType
     public string Name = "enum";
     public HashSet<string> Values = new();
     public List<string> Order = new();
+    /// <summary>True for Cameo integer/bitmask enums (<c>enum Name : integer { ... }</c>).</summary>
+    public bool IsIntEnum;
+    /// <summary>Member name -> integer value map when <see cref="IsIntEnum"/> is true.</summary>
+    public Dictionary<string, long>? IntValues;
     public override string Show() => Name;
 }
 

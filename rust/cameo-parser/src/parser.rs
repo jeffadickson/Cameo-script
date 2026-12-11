@@ -968,6 +968,29 @@ impl Parser {
                         inferred_type: None,
                     };
                 }
+                TokenKind::Lt if matches!(expr.kind, ExprKind::Name(_) | ExprKind::Index { .. }) => {
+                    let save_pos = self.pos;
+                    let save_toks = self.tokens.clone();
+                    let sp = self.bump().span; // '<'
+                    let mut ok = true;
+                    if self.parse_type().is_ok() {
+                        while self.eat(&TokenKind::Comma) {
+                            if self.parse_type().is_err() { ok = false; break; }
+                        }
+                        if ok && self.expect_generic_gt().is_ok() && self.check(&TokenKind::LParen) {
+                            let args = self.parse_call_args()?;
+                            expr = Expr {
+                                kind: ExprKind::Call { callee: Box::new(expr), args },
+                                span: sp,
+                                inferred_type: None,
+                            };
+                            continue;
+                        }
+                    }
+                    self.pos = save_pos;
+                    self.tokens = save_toks;
+                    break;
+                }
                 TokenKind::LParen => {
                     let sp = self.peek().span;
                     let args = self.parse_call_args()?;

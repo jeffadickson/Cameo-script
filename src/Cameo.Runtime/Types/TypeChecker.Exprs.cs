@@ -105,6 +105,18 @@ public sealed partial class TypeChecker
                 }
             case IndexExpr ix:
                 {
+                    if (ix.IsDot && ix.Object is NameExpr enumObj && ix.Key is StringExpr memberKey
+                        && Look(_scope, enumObj.Name) is { TypeDef: EnumType { IsIntEnum: true } intEnum })
+                    {
+                        MarkUsed(_scope, enumObj.Name);
+                        if (intEnum.IntValues != null && intEnum.IntValues.TryGetValue(memberKey.Value, out long eval))
+                        {
+                            ix.ConstIntEnumValue = eval;
+                            return intEnum;
+                        }
+                        Err(ix, $"unknown member '{memberKey.Value}' on integer enum '{intEnum.Name}'");
+                        return intEnum;
+                    }
                     TType ot = CheckExpr(ix.Object);
                     if (ix.IsOptional)
                     {
@@ -595,6 +607,36 @@ public sealed partial class TypeChecker
                         }
                         if (p.CaseLiterals is { Count: >= 1 } && p.CaseLiterals[0] is { } rlit)
                             AssignCheck(rlit, CheckExpr(rlit, payloadT), payloadT, $"in '{p.CaseName}' pattern");
+                    }
+                    else if (enumScrut is { IsIntEnum: true } || (p.CaseUnionName != null && Look(_scope, p.CaseUnionName)?.TypeDef is EnumType { IsIntEnum: true }))
+                    {
+                        EnumType? targetIntEnum = enumScrut is { IsIntEnum: true } ? enumScrut : null;
+                        if (p.CaseUnionName != null)
+                        {
+                            if (Look(_scope, p.CaseUnionName)?.TypeDef is EnumType { IsIntEnum: true } qEnum)
+                            {
+                                MarkUsed(_scope, p.CaseUnionName);
+                                targetIntEnum = qEnum;
+                                if (enumScrut != null && !ReferenceEquals(qEnum, enumScrut))
+                                    Err(p, $"pattern enum '{qEnum.Name}' does not match scrutinee type '{enumScrut.Name}'");
+                            }
+                            else
+                            {
+                                Err(p, $"'{p.CaseUnionName}' is not an integer enum type");
+                                continue;
+                            }
+                        }
+                        if (targetIntEnum?.IntValues != null && targetIntEnum.IntValues.TryGetValue(p.CaseName, out long eval))
+                        {
+                            if (unconditional) coveredStrings.Add(p.CaseName);
+                            p.Literal = new NumberExpr { IsInteger = true, IntValue = eval, Line = p.Line, Col = p.Col };
+                            p.CaseName = null;
+                            p.CaseUnionName = null;
+                        }
+                        else
+                        {
+                            Err(p, $"unknown member '{p.CaseName}' on integer enum '{targetIntEnum?.Name}'");
+                        }
                     }
                     else
                     {
@@ -1667,6 +1709,8 @@ public sealed partial class TypeChecker
                         Err(b, $"cannot compare incompatible physical dimensions: {Disp(l)} and {Disp(r)}");
                     return PrimType.Boolean;
                 }
+                if (l is EnumType { IsIntEnum: true } lie && r is EnumType { IsIntEnum: true } rie && ReferenceEquals(lie, rie))
+                    return PrimType.Boolean;
                 if (l is NewType lntc && r is NewType rntc && ReferenceEquals(lntc, rntc)
                     && (IsNumeric(lntc.Underlying) || IsStringLike(lntc.Underlying)))
                     return PrimType.Boolean;
@@ -1764,6 +1808,9 @@ public sealed partial class TypeChecker
                             LaxArity = lf.LaxArity,
                         };
                     }
+                    if (l is EnumType { IsIntEnum: true } lieb && r is EnumType { IsIntEnum: true } rieb && ReferenceEquals(lieb, rieb)
+                        && op is BinaryOp.BAnd or BinaryOp.BOr or BinaryOp.BXor)
+                        return lieb;
                     if (l is NewType lntb && IsNumeric(lntb.Underlying))
                     {
                         if (op is BinaryOp.Shl or BinaryOp.Shr or BinaryOp.AShr && (IsNumeric(r) || (r is NewType rntsh && ReferenceEquals(lntb, rntsh))))
@@ -1840,6 +1887,7 @@ public sealed partial class TypeChecker
                 return PrimType.Unknown;
             case UnaryOp.BNot:
                 if (IsNumeric(t) || Loose(t)) return PrimType.Integer;
+                if (t is EnumType { IsIntEnum: true } ien) return ien;
                 if (t is NewType ntb && IsNumeric(ntb.Underlying)) return ntb;
                 if (t is BitVecType bvb) return bvb;
                 if (LookupField(t, "__bnot", true) is FuncType bf) return bf.Returns.Count > 0 && bf.TypeParams == null ? bf.Returns[0] : PrimType.Unknown;
@@ -1879,8 +1927,141 @@ public sealed partial class TypeChecker
         }
     }
 
+    private string SerializeDecodeSchema(TType t, HashSet<RecordType> visiting)
+    {
+        t = Widen(t);
+        if (t is NewType nt) return SerializeDecodeSchema(nt.Underlying, visiting);
+        if (t is UnionType u)
+        {
+            var nonNil = u.Members.Where(m => !IsNil(m)).ToList();
+            if (nonNil.Count == 1 && u.Members.Any(IsNil))
+                return $"{{\"k\":\"opt\",\"t\":{SerializeDecodeSchema(nonNil[0], visiting)}}}";
+            return "{\"k\":\"any\"}";
+        }
+        if (t is PrimType p)
+        {
+            return p.Kind switch
+            {
+                Prim.Integer => "{\"k\":\"int\"}",
+                Prim.Number => "{\"k\":\"num\"}",
+                Prim.String => "{\"k\":\"str\"}",
+                Prim.Boolean => "{\"k\":\"bool\"}",
+                Prim.Nil => "{\"k\":\"nil\"}",
+                _ => "{\"k\":\"any\"}",
+            };
+        }
+        if (t is EnumType e)
+        {
+            var sb = new System.Text.StringBuilder();
+            if (e.IsIntEnum && e.IntValues != null)
+            {
+                sb.Append("{\"k\":\"ienum\",\"vals\":{");
+                bool first = true;
+                foreach (var kv in e.IntValues)
+                {
+                    if (!first) sb.Append(',');
+                    first = false;
+                    sb.Append(System.Text.Json.JsonSerializer.Serialize(kv.Key)).Append(':').Append(kv.Value);
+                }
+                sb.Append("}}");
+            }
+            else
+            {
+                sb.Append("{\"k\":\"enum\",\"vals\":[");
+                for (int i = 0; i < e.Order.Count; i++)
+                {
+                    if (i > 0) sb.Append(',');
+                    sb.Append(System.Text.Json.JsonSerializer.Serialize(e.Order[i]));
+                }
+                sb.Append("]}");
+            }
+            return sb.ToString();
+        }
+        if (t is InstType li && ReferenceEquals(li.Def, _listDefinition) && li.Args.Count == 1)
+            return $"{{\"k\":\"list\",\"elem\":{SerializeDecodeSchema(li.Args[0], visiting)}}}";
+        if (t is ArrayType arr)
+            return $"{{\"k\":\"list\",\"elem\":{SerializeDecodeSchema(arr.Elem, visiting)}}}";
+        if (t is InstType di && ReferenceEquals(di.Def, _dictDefinition) && di.Args.Count == 2)
+            return $"{{\"k\":\"dict\",\"key\":{SerializeDecodeSchema(di.Args[0], visiting)},\"val\":{SerializeDecodeSchema(di.Args[1], visiting)}}}";
+        if (t is MapType mp)
+            return $"{{\"k\":\"dict\",\"key\":{SerializeDecodeSchema(mp.Key, visiting)},\"val\":{SerializeDecodeSchema(mp.Value, visiting)}}}";
+        if (AsRecord(t, out RecordType? rec, out var subst) && rec != null)
+        {
+            EnsureFilled(rec);
+            if (!visiting.Add(rec)) return "{\"k\":\"any\"}";
+            try
+            {
+                var sb = new System.Text.StringBuilder();
+                sb.Append("{\"k\":\"rec\",\"name\":")
+                  .Append(System.Text.Json.JsonSerializer.Serialize(rec.Name))
+                  .Append(",\"ro\":").Append(rec.IsReadonly ? "true" : "false")
+                  .Append(",\"fields\":[");
+                bool first = true;
+                foreach (string fname in rec.FieldOrder)
+                {
+                    if (!rec.Fields.TryGetValue(fname, out TType? ft)) continue;
+                    if (ft is FuncType or PolyType) continue;
+                    if (subst != null) ft = Subst(ft, subst);
+                    bool opt = rec.OptionalFields?.Contains(fname) == true
+                        || (ft is UnionType fu && fu.Members.Any(IsNil));
+                    if (!first) sb.Append(',');
+                    first = false;
+                    sb.Append("{\"n\":").Append(System.Text.Json.JsonSerializer.Serialize(fname))
+                      .Append(",\"opt\":").Append(opt ? "true" : "false")
+                      .Append(",\"t\":").Append(SerializeDecodeSchema(ft, visiting))
+                      .Append('}');
+                }
+                sb.Append("]}");
+                return sb.ToString();
+            }
+            finally { visiting.Remove(rec); }
+        }
+        return "{\"k\":\"any\"}";
+    }
+
     private Multi CheckCall(Node at, Expr callee, List<Expr> args, TType? expected)
     {
+        // Schema-driven typed decoding: `json.decodeAs<T>(text)` / `csv.decodeAs<T>(text)`.
+        if (at is CallExpr decodeCall && callee is IndexExpr { IsDot: true, Object: NameExpr { Name: "json" or "csv" } modExpr, Key: StringExpr { Value: "decodeAs" } })
+        {
+            bool isCsv = modExpr.Name == "csv";
+            MarkUsed(_scope, modExpr.Name);
+            decodeCall.DotDispatch = CameoDotDispatch.Function;
+            TType? targetT = null;
+            if (decodeCall.TypeArgs is { Count: 1 })
+            {
+                targetT = ResolveType(decodeCall.TypeArgs[0], _scope);
+            }
+            else if (expected is InstType { Args.Count: 2 } expRes && expRes.Def == _resultDefinition)
+            {
+                if (isCsv && expRes.Args[0] is InstType { Args.Count: 1 } expList && ReferenceEquals(expList.Def, _listDefinition))
+                    targetT = expList.Args[0];
+                else
+                    targetT = expRes.Args[0];
+            }
+            if (args.Count != 1)
+            {
+                CheckArgsLoosely(args);
+                Err(at, $"{modExpr.Name}.decodeAs expects exactly 1 string argument");
+            }
+            else
+            {
+                AssignCheck(args[0], CheckExpr(args[0], PrimType.String), PrimType.String, $"{modExpr.Name}.decodeAs input");
+            }
+            TType decodeErrType = Look(_scope, "DecodeError")?.TypeDef ?? PrimType.Any;
+            if (targetT == null)
+            {
+                Err(at, $"{modExpr.Name}.decodeAs requires a type argument (e.g. {modExpr.Name}.decodeAs<MyRecord>(text)) or expected Result<T, DecodeError> type");
+                return new Multi(PrimType.Unknown);
+            }
+            decodeCall.DecodedSchemaJson = SerializeDecodeSchema(targetT, new HashSet<RecordType>());
+            TType okPayload = isCsv && _listDefinition != null
+                ? new InstType(_listDefinition, new List<TType> { targetT })
+                : targetT;
+            if (_resultDefinition != null)
+                return new Multi(new InstType(_resultDefinition, new List<TType> { okPayload, decodeErrType }));
+            return new Multi(okPayload);
+        }
         // Go-style distinct newtype constructor `TaskId(expr)` and primitive unwrap `integer(taskId)`.
         if (at is CallExpr ntCall && callee is NameExpr ntName)
         {
@@ -1903,6 +2084,23 @@ public sealed partial class TypeChecker
                 }
                 return new Multi(nt);
             }
+            if (ntVar is { TypeDef: EnumType { IsIntEnum: true } ien })
+            {
+                MarkUsed(_scope, ntName.Name);
+                if (args.Count != 1)
+                {
+                    CheckArgsLoosely(args);
+                    Err(at, $"enum conversion '{ien.Name}(...)' expects exactly one integer argument");
+                }
+                else
+                {
+                    TType argT = Widen(CheckExpr(args[0], PrimType.Integer));
+                    TType unwrapped = argT is EnumType { IsIntEnum: true } ? PrimType.Integer : argT;
+                    AssignCheck(args[0], unwrapped, PrimType.Integer, $"conversion to {ien.Name}");
+                    ntCall.IsNewTypeCast = true;
+                }
+                return new Multi(ien);
+            }
             if (ntVar == null && args.Count == 1 && ntName.Name is "integer" or "number" or "string" or "boolean")
             {
                 PrimType primTarget = ntName.Name switch
@@ -1913,6 +2111,11 @@ public sealed partial class TypeChecker
                     _ => PrimType.Boolean,
                 };
                 TType argT = Widen(CheckExpr(args[0]));
+                if (argT is EnumType { IsIntEnum: true } && primTarget == PrimType.Integer)
+                {
+                    ntCall.IsNewTypeCast = true;
+                    return new Multi(PrimType.Integer);
+                }
                 if (argT is NewType srcNt)
                 {
                     AssignCheck(args[0], srcNt.Underlying, primTarget, $"conversion from {srcNt.Name} to {ntName.Name}");
@@ -2003,6 +2206,11 @@ public sealed partial class TypeChecker
             if (TryResolveCameoInstanceCall(dot, ct, out TType? selfInstance))
             {
                 cameoCall.DotDispatch = CameoDotDispatch.Method;
+                if (selfInstance != null && AsRecord(Widen(selfInstance), out RecordType? devirtRec, out _)
+                    && devirtRec is { IsInterface: false, IsUserdata: false })
+                {
+                    cameoCall.DevirtRecordName = devirtRec.Name;
+                }
                 return ApplyCallee(at, ct, args, selfInstance, callee, expected);
             }
             if (IsKnownStaticCameoDotCall(dot, ct))
