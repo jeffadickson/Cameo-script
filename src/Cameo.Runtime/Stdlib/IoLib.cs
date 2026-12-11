@@ -364,6 +364,13 @@ public static class IoLib
             c.CheckString(0);
             return c.Return(Value.Nil, "'popen' not supported");
         });
+        L.Register(io, "buffer", static (ref CallContext c) =>
+        {
+            string? init = c.IsNoneOrNil(0) ? null : c.CheckString(0);
+            if (c.L.BytesBufferMeta == null) BytesBufferLib.Open(c.L);
+            return c.Return(Value.FromUserdata(new BytesBufferLib.LuaBytesBuffer(c.L.BytesBufferMeta!, init)));
+        });
+        L.Register(io, "copy", BytesBufferLib.CopyImpl);
         io.SetStr("stdin", Value.FromUserdata(st.Stdin));
         io.SetStr("stdout", Value.FromUserdata(st.Stdout));
         io.SetStr("stderr", Value.FromUserdata(st.Stderr));

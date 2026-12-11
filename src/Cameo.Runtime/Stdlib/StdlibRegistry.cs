@@ -45,6 +45,7 @@ public static class StdlibRegistry
         TableLib.Open(L);
         MathLib.Open(L, hermetic);
         BitLib.Open(L);
+        BytesBufferLib.Open(L);
         if (!hermetic) OsLib.Open(L, sandboxed);
         if (!sandboxed) IoLib.Open(L);
         Utf8Lib.Open(L);
@@ -70,6 +71,7 @@ public static class StdlibRegistry
         else if (sandboxed)
         {
             FutureLib.Open(L);
+            ContextLib.Open(L);
             TextToolsLib.Open(L); // pure csv / table.render / string.tr (fs is absent)
         }
         else
@@ -77,6 +79,7 @@ public static class StdlibRegistry
             if (libraries >= CameoLibraries.All)
             {
                 FutureLib.Open(L);
+                ContextLib.Open(L);
                 AsyncIoLib.Open(L);
                 FsLib.Open(L);
                 DbLib.Open(L);

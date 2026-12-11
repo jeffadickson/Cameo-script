@@ -60,6 +60,16 @@ public static class EmbedPrelude
            read16: function(Ptr): integer
            read32: function(Ptr): integer
            read64: function(Ptr): integer
+           try_read8: function(Ptr): integer, boolean
+           try_read16: function(Ptr): integer, boolean
+           try_read32: function(Ptr): integer, boolean
+           try_read64: function(Ptr): integer, boolean
+           read8s: function(Ptr): integer
+           read16s: function(Ptr): integer
+           read32s: function(Ptr): integer
+           try_read8s: function(Ptr): integer, boolean
+           try_read16s: function(Ptr): integer, boolean
+           try_read32s: function(Ptr): integer, boolean
            write8: function(Ptr, integer): boolean
            write16: function(Ptr, integer): boolean
            write32: function(Ptr, integer): boolean
@@ -68,12 +78,23 @@ public static class EmbedPrelude
            read16_at: function(Ptr, integer): integer
            read32_at: function(Ptr, integer): integer
            read64_at: function(Ptr, integer): integer
+           try_read8_at: function(Ptr, integer): integer, boolean
+           try_read16_at: function(Ptr, integer): integer, boolean
+           try_read32_at: function(Ptr, integer): integer, boolean
+           try_read64_at: function(Ptr, integer): integer, boolean
+           read8s_at: function(Ptr, integer): integer
+           read16s_at: function(Ptr, integer): integer
+           read32s_at: function(Ptr, integer): integer
+           try_read8s_at: function(Ptr, integer): integer, boolean
+           try_read16s_at: function(Ptr, integer): integer, boolean
+           try_read32s_at: function(Ptr, integer): integer, boolean
            write8_at: function(Ptr, integer, integer): boolean
            write16_at: function(Ptr, integer, integer): boolean
            write32_at: function(Ptr, integer, integer): boolean
            write64_at: function(Ptr, integer, integer): boolean
            bits32_at: function(Ptr, integer, integer, integer): integer
            rmw_bits32_at: function(Ptr, integer, integer, integer, integer): integer, boolean
+           slice: function(Ptr, integer): MemView
 
            of: function(integer): Ptr
            null: function(): Ptr
@@ -84,7 +105,42 @@ public static class EmbedPrelude
            metamethod __lt: function(Ptr, Ptr): boolean
            metamethod __le: function(Ptr, Ptr): boolean
         end
+        global record MemView
+           userdata
+           of: function(addr: integer | Ptr, len: integer): MemView
+           base: function(MemView): Ptr
+           len: function(MemView): integer
+           is_empty: function(MemView): boolean
+           sub: function(MemView, integer, integer): MemView
+           read8: function(MemView, integer): integer
+           read16: function(MemView, integer): integer
+           read32: function(MemView, integer): integer
+           read64: function(MemView, integer): integer
+           try_read8: function(MemView, integer): integer, boolean
+           try_read16: function(MemView, integer): integer, boolean
+           try_read32: function(MemView, integer): integer, boolean
+           try_read64: function(MemView, integer): integer, boolean
+           read8s: function(MemView, integer): integer
+           read16s: function(MemView, integer): integer
+           read32s: function(MemView, integer): integer
+           write8: function(MemView, integer, integer): boolean
+           write16: function(MemView, integer, integer): boolean
+           write32: function(MemView, integer, integer): boolean
+           write64: function(MemView, integer, integer): boolean
+           fill8: function(MemView, integer): boolean
+        end
         global ptr: function(integer): Ptr
+        global peek8: function(addr: integer | Ptr): integer, boolean
+        global peek16: function(addr: integer | Ptr): integer, boolean
+        global peek32: function(addr: integer | Ptr): integer, boolean
+        global peek64: function(addr: integer | Ptr): integer, boolean
+        global peek8s: function(addr: integer | Ptr): integer, boolean
+        global peek16s: function(addr: integer | Ptr): integer, boolean
+        global peek32s: function(addr: integer | Ptr): integer, boolean
+        global poke8: function(addr: integer | Ptr, val: integer): boolean
+        global poke16: function(addr: integer | Ptr, val: integer): boolean
+        global poke32: function(addr: integer | Ptr, val: integer): boolean
+        global poke64: function(addr: integer | Ptr, val: integer): boolean
         """;
 
     /// <summary>Explicit <c>axi.*</c> AXI4-Lite / AXI4 MMIO, watchpoint, bus-trace, and static scratchpad declarations.</summary>

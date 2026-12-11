@@ -88,6 +88,27 @@ public sealed class SimulatedPtr : IUserdata
     }
 }
 
+/// <summary>Bounded memory slice (<c>MemView</c>) userdata value inside desktop <see cref="ScriptEngine"/> simulations.</summary>
+public sealed class SimulatedMemView : IUserdata
+{
+    /// <summary>Base physical address of the slice.</summary>
+    public ulong BaseAddress { get; }
+    /// <summary>Byte length of the slice.</summary>
+    public ulong Length { get; }
+    /// <inheritdoc />
+    public string TypeName => "MemView";
+    /// <inheritdoc />
+    public Table? Metatable { get; set; }
+
+    /// <summary>Constructs a bounded memory view.</summary>
+    public SimulatedMemView(ulong baseAddress, ulong length, Table? metatable = null)
+    {
+        BaseAddress = baseAddress;
+        Length = length;
+        Metatable = metatable;
+    }
+}
+
 /// <summary>
 /// Deterministic desktop simulator of the complete <c>Cameo.Embed</c> surface
 /// (<c>Ptr</c>, <c>axi.*</c>, <c>dbg.*</c>, and <c>rtos.*</c>) for running and
@@ -351,12 +372,28 @@ public sealed class SimulatedEmbedHost
         ptrMethods.SetStr("diff", Value.FromFunction((ref CallContext c) =>
             c.Return(Value.FromInt(unchecked((long)(CheckPtr(ref c, 0).Address - CheckPtr(ref c, 1).Address)))), "Ptr.diff"));
 
-        Value MakeReadMethod(byte width, string name) => Value.FromFunction((ref CallContext c) =>
+        static long SignExtend(ulong raw, byte width) => width switch
+        {
+            1 => (sbyte)(byte)raw,
+            2 => (short)(ushort)raw,
+            4 => (int)(uint)raw,
+            _ => unchecked((long)raw),
+        };
+
+        Value MakeReadMethod(byte width, string name, bool signed = false) => Value.FromFunction((ref CallContext c) =>
         {
             ulong addr = CheckPtr(ref c, 0).Address;
             if (!TryRead(addr, width, out ulong val))
                 throw new LuaException(Value.FromText($"Memory fault in {name} at 0x{addr:X}"));
-            return c.Return(Value.FromInt(unchecked((long)val)));
+            return c.Return(Value.FromInt(signed ? SignExtend(val, width) : unchecked((long)val)));
+        }, name);
+
+        Value MakeTryReadMethod(byte width, string name, bool signed = false) => Value.FromFunction((ref CallContext c) =>
+        {
+            ulong addr = CheckPtr(ref c, 0).Address;
+            if (!TryRead(addr, width, out ulong val))
+                return c.Return(Value.FromInt(0), Value.False);
+            return c.Return(Value.FromInt(signed ? SignExtend(val, width) : unchecked((long)val)), Value.True);
         }, name);
 
         Value MakeWriteMethod(byte width, string name) => Value.FromFunction((ref CallContext c) =>
@@ -370,17 +407,35 @@ public sealed class SimulatedEmbedHost
         ptrMethods.SetStr("read16", MakeReadMethod(2, "Ptr.read16"));
         ptrMethods.SetStr("read32", MakeReadMethod(4, "Ptr.read32"));
         ptrMethods.SetStr("read64", MakeReadMethod(8, "Ptr.read64"));
+        ptrMethods.SetStr("try_read8", MakeTryReadMethod(1, "Ptr.try_read8"));
+        ptrMethods.SetStr("try_read16", MakeTryReadMethod(2, "Ptr.try_read16"));
+        ptrMethods.SetStr("try_read32", MakeTryReadMethod(4, "Ptr.try_read32"));
+        ptrMethods.SetStr("try_read64", MakeTryReadMethod(8, "Ptr.try_read64"));
+        ptrMethods.SetStr("read8s", MakeReadMethod(1, "Ptr.read8s", signed: true));
+        ptrMethods.SetStr("read16s", MakeReadMethod(2, "Ptr.read16s", signed: true));
+        ptrMethods.SetStr("read32s", MakeReadMethod(4, "Ptr.read32s", signed: true));
+        ptrMethods.SetStr("try_read8s", MakeTryReadMethod(1, "Ptr.try_read8s", signed: true));
+        ptrMethods.SetStr("try_read16s", MakeTryReadMethod(2, "Ptr.try_read16s", signed: true));
+        ptrMethods.SetStr("try_read32s", MakeTryReadMethod(4, "Ptr.try_read32s", signed: true));
         ptrMethods.SetStr("write8", MakeWriteMethod(1, "Ptr.write8"));
         ptrMethods.SetStr("write16", MakeWriteMethod(2, "Ptr.write16"));
         ptrMethods.SetStr("write32", MakeWriteMethod(4, "Ptr.write32"));
         ptrMethods.SetStr("write64", MakeWriteMethod(8, "Ptr.write64"));
 
-        Value MakeReadAtMethod(byte width, string name) => Value.FromFunction((ref CallContext c) =>
+        Value MakeReadAtMethod(byte width, string name, bool signed = false) => Value.FromFunction((ref CallContext c) =>
         {
             ulong addr = unchecked(CheckPtr(ref c, 0).Address + (ulong)c.CheckInt(1));
             if (!TryRead(addr, width, out ulong val))
                 throw new LuaException(Value.FromText($"Memory fault in {name} at 0x{addr:X}"));
-            return c.Return(Value.FromInt(unchecked((long)val)));
+            return c.Return(Value.FromInt(signed ? SignExtend(val, width) : unchecked((long)val)));
+        }, name);
+
+        Value MakeTryReadAtMethod(byte width, string name, bool signed = false) => Value.FromFunction((ref CallContext c) =>
+        {
+            ulong addr = unchecked(CheckPtr(ref c, 0).Address + (ulong)c.CheckInt(1));
+            if (!TryRead(addr, width, out ulong val))
+                return c.Return(Value.FromInt(0), Value.False);
+            return c.Return(Value.FromInt(signed ? SignExtend(val, width) : unchecked((long)val)), Value.True);
         }, name);
 
         Value MakeWriteAtMethod(byte width, string name) => Value.FromFunction((ref CallContext c) =>
@@ -394,10 +449,139 @@ public sealed class SimulatedEmbedHost
         ptrMethods.SetStr("read16_at", MakeReadAtMethod(2, "Ptr.read16_at"));
         ptrMethods.SetStr("read32_at", MakeReadAtMethod(4, "Ptr.read32_at"));
         ptrMethods.SetStr("read64_at", MakeReadAtMethod(8, "Ptr.read64_at"));
+        ptrMethods.SetStr("try_read8_at", MakeTryReadAtMethod(1, "Ptr.try_read8_at"));
+        ptrMethods.SetStr("try_read16_at", MakeTryReadAtMethod(2, "Ptr.try_read16_at"));
+        ptrMethods.SetStr("try_read32_at", MakeTryReadAtMethod(4, "Ptr.try_read32_at"));
+        ptrMethods.SetStr("try_read64_at", MakeTryReadAtMethod(8, "Ptr.try_read64_at"));
+        ptrMethods.SetStr("read8s_at", MakeReadAtMethod(1, "Ptr.read8s_at", signed: true));
+        ptrMethods.SetStr("read16s_at", MakeReadAtMethod(2, "Ptr.read16s_at", signed: true));
+        ptrMethods.SetStr("read32s_at", MakeReadAtMethod(4, "Ptr.read32s_at", signed: true));
+        ptrMethods.SetStr("try_read8s_at", MakeTryReadAtMethod(1, "Ptr.try_read8s_at", signed: true));
+        ptrMethods.SetStr("try_read16s_at", MakeTryReadAtMethod(2, "Ptr.try_read16s_at", signed: true));
+        ptrMethods.SetStr("try_read32s_at", MakeTryReadAtMethod(4, "Ptr.try_read32s_at", signed: true));
         ptrMethods.SetStr("write8_at", MakeWriteAtMethod(1, "Ptr.write8_at"));
         ptrMethods.SetStr("write16_at", MakeWriteAtMethod(2, "Ptr.write16_at"));
         ptrMethods.SetStr("write32_at", MakeWriteAtMethod(4, "Ptr.write32_at"));
         ptrMethods.SetStr("write64_at", MakeWriteAtMethod(8, "Ptr.write64_at"));
+
+        // MemView (bounded memory slice)
+        Table mvMethods = new Table();
+        Table mvMt = new Table();
+        mvMt.SetStr("__index", Value.FromTable(mvMethods));
+        Value MakeView(ulong baseAddr, long len)
+        {
+            if (len < 0) throw new LuaException(Value.FromText("MemView length must be non-negative"));
+            return Value.FromUserdata(new SimulatedMemView(baseAddr, (ulong)len, mvMt));
+        }
+        static SimulatedMemView CheckView(ref CallContext c, int idx)
+        {
+            if (c[idx].Kind == ValueKind.Userdata && c[idx].O is SimulatedMemView mv) return mv;
+            throw new LuaException(Value.FromText($"expected MemView at argument {idx + 1}"));
+        }
+        static bool ViewBoundsOk(SimulatedMemView mv, long off, byte width) =>
+            off >= 0 && (ulong)off <= mv.Length && (ulong)width <= mv.Length - (ulong)off;
+
+        mvMethods.SetStr("base", Value.FromFunction((ref CallContext c) => c.Return(MakePtr(CheckView(ref c, 0).BaseAddress)), "MemView.base"));
+        mvMethods.SetStr("len", Value.FromFunction((ref CallContext c) => c.Return(Value.FromInt((long)CheckView(ref c, 0).Length)), "MemView.len"));
+        mvMethods.SetStr("is_empty", Value.FromFunction((ref CallContext c) => c.Return(Value.FromBool(CheckView(ref c, 0).Length == 0)), "MemView.is_empty"));
+        mvMethods.SetStr("sub", Value.FromFunction((ref CallContext c) =>
+        {
+            SimulatedMemView mv = CheckView(ref c, 0);
+            long off = c.CheckInt(1);
+            long len = c.CheckInt(2);
+            if (off < 0 || len < 0 || (ulong)off > mv.Length || (ulong)len > mv.Length - (ulong)off)
+                throw new LuaException(Value.FromText("Memory fault: MemView.sub out of bounds"));
+            return c.Return(MakeView(unchecked(mv.BaseAddress + (ulong)off), len));
+        }, "MemView.sub"));
+        Value MakeViewRead(byte width, string name, bool signed = false) => Value.FromFunction((ref CallContext c) =>
+        {
+            SimulatedMemView mv = CheckView(ref c, 0);
+            long off = c.CheckInt(1);
+            if (!ViewBoundsOk(mv, off, width))
+                throw new LuaException(Value.FromText($"Memory fault: {name} offset {off} out of bounds (len={mv.Length})"));
+            ulong addr = unchecked(mv.BaseAddress + (ulong)off);
+            if (!TryRead(addr, width, out ulong val))
+                throw new LuaException(Value.FromText($"Memory fault in {name} at 0x{addr:X}"));
+            return c.Return(Value.FromInt(signed ? SignExtend(val, width) : unchecked((long)val)));
+        }, name);
+        Value MakeViewTryRead(byte width, string name) => Value.FromFunction((ref CallContext c) =>
+        {
+            SimulatedMemView mv = CheckView(ref c, 0);
+            long off = c.CheckInt(1);
+            if (!ViewBoundsOk(mv, off, width))
+                return c.Return(Value.FromInt(0), Value.False);
+            ulong addr = unchecked(mv.BaseAddress + (ulong)off);
+            if (!TryRead(addr, width, out ulong val))
+                return c.Return(Value.FromInt(0), Value.False);
+            return c.Return(Value.FromInt(unchecked((long)val)), Value.True);
+        }, name);
+        Value MakeViewWrite(byte width, string name) => Value.FromFunction((ref CallContext c) =>
+        {
+            SimulatedMemView mv = CheckView(ref c, 0);
+            long off = c.CheckInt(1);
+            ulong val = unchecked((ulong)c.CheckInt(2));
+            if (!ViewBoundsOk(mv, off, width))
+                return c.Return(Value.False);
+            return c.Return(Value.FromBool(TryWrite(unchecked(mv.BaseAddress + (ulong)off), width, val)));
+        }, name);
+        mvMethods.SetStr("read8", MakeViewRead(1, "MemView.read8"));
+        mvMethods.SetStr("read16", MakeViewRead(2, "MemView.read16"));
+        mvMethods.SetStr("read32", MakeViewRead(4, "MemView.read32"));
+        mvMethods.SetStr("read64", MakeViewRead(8, "MemView.read64"));
+        mvMethods.SetStr("try_read8", MakeViewTryRead(1, "MemView.try_read8"));
+        mvMethods.SetStr("try_read16", MakeViewTryRead(2, "MemView.try_read16"));
+        mvMethods.SetStr("try_read32", MakeViewTryRead(4, "MemView.try_read32"));
+        mvMethods.SetStr("try_read64", MakeViewTryRead(8, "MemView.try_read64"));
+        mvMethods.SetStr("read8s", MakeViewRead(1, "MemView.read8s", signed: true));
+        mvMethods.SetStr("read16s", MakeViewRead(2, "MemView.read16s", signed: true));
+        mvMethods.SetStr("read32s", MakeViewRead(4, "MemView.read32s", signed: true));
+        mvMethods.SetStr("write8", MakeViewWrite(1, "MemView.write8"));
+        mvMethods.SetStr("write16", MakeViewWrite(2, "MemView.write16"));
+        mvMethods.SetStr("write32", MakeViewWrite(4, "MemView.write32"));
+        mvMethods.SetStr("write64", MakeViewWrite(8, "MemView.write64"));
+        mvMethods.SetStr("fill8", Value.FromFunction((ref CallContext c) =>
+        {
+            SimulatedMemView mv = CheckView(ref c, 0);
+            ulong b = unchecked((ulong)(c.CheckInt(1) & 0xFF));
+            for (ulong i = 0; i < mv.Length; i++)
+                if (!TryWrite(unchecked(mv.BaseAddress + i), 1, b))
+                    return c.Return(Value.False);
+            return c.Return(Value.True);
+        }, "MemView.fill8"));
+
+        ptrMethods.SetStr("slice", Value.FromFunction((ref CallContext c) =>
+            c.Return(MakeView(CheckPtr(ref c, 0).Address, c.CheckInt(1))), "Ptr.slice"));
+
+        Table mvNs = new Table();
+        mvNs.SetStr("of", Value.FromFunction((ref CallContext c) =>
+            c.Return(MakeView(CheckAddrArg(ref c, 0), c.CheckInt(1))), "MemView.of"));
+        engine.State.Globals.SetStr("MemView", Value.FromTable(mvNs));
+
+        // Global peek*/poke* shorthands
+        Value MakePeek(byte width, string name, bool signed = false) => Value.FromFunction((ref CallContext c) =>
+        {
+            ulong addr = CheckAddrArg(ref c, 0);
+            if (!TryRead(addr, width, out ulong val))
+                return c.Return(Value.FromInt(0), Value.False);
+            return c.Return(Value.FromInt(signed ? SignExtend(val, width) : unchecked((long)val)), Value.True);
+        }, name);
+        Value MakePoke(byte width, string name) => Value.FromFunction((ref CallContext c) =>
+        {
+            ulong addr = CheckAddrArg(ref c, 0);
+            ulong val = unchecked((ulong)c.CheckInt(1));
+            return c.Return(Value.FromBool(TryWrite(addr, width, val)));
+        }, name);
+        engine.State.Globals.SetStr("peek8", MakePeek(1, "peek8"));
+        engine.State.Globals.SetStr("peek16", MakePeek(2, "peek16"));
+        engine.State.Globals.SetStr("peek32", MakePeek(4, "peek32"));
+        engine.State.Globals.SetStr("peek64", MakePeek(8, "peek64"));
+        engine.State.Globals.SetStr("peek8s", MakePeek(1, "peek8s", signed: true));
+        engine.State.Globals.SetStr("peek16s", MakePeek(2, "peek16s", signed: true));
+        engine.State.Globals.SetStr("peek32s", MakePeek(4, "peek32s", signed: true));
+        engine.State.Globals.SetStr("poke8", MakePoke(1, "poke8"));
+        engine.State.Globals.SetStr("poke16", MakePoke(2, "poke16"));
+        engine.State.Globals.SetStr("poke32", MakePoke(4, "poke32"));
+        engine.State.Globals.SetStr("poke64", MakePoke(8, "poke64"));
         ptrMethods.SetStr("bits32_at", Value.FromFunction((ref CallContext c) =>
         {
             ulong addr = unchecked(CheckPtr(ref c, 0).Address + (ulong)c.CheckInt(1));

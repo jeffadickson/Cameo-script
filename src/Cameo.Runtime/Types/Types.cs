@@ -69,6 +69,15 @@ public sealed class EnumType : TType
     public override string Show() => Name;
 }
 
+/// <summary>Go-style distinct nominal newtype (<c>type TaskId integer</c>): zero-overhead wrapper type distinct from its underlying type.</summary>
+public sealed class NewType : TType
+{
+    public string Name;
+    public TType Underlying;
+    public NewType(string name, TType underlying) { Name = name; Underlying = underlying; }
+    public override string Show() => Name;
+}
+
 public sealed class TypeVar : TType
 {
     public string Name;

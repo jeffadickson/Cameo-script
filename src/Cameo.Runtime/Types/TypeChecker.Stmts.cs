@@ -135,6 +135,22 @@ public sealed partial class TypeChecker
         }
     }
 
+    private int _deferDepth;
+    private int _deferLoopDepth;
+
+    private void MarkLabelUsed(string label)
+    {
+        for (Scope? s = _scope; s != null; s = s.Parent)
+        {
+            if (s.Labels != null && s.Labels.Contains(label))
+            {
+                (s.UsedLabels ??= new HashSet<string>()).Add(label);
+                return;
+            }
+            if (s.FuncBoundary) break;
+        }
+    }
+
     private void CheckGoto(GotoStat g)
     {
         for (Scope? s = _scope; s != null; s = s.Parent)
@@ -176,7 +192,7 @@ public sealed partial class TypeChecker
             }
             else if (s.Def != null)
             {
-                var av0 = new VarInfo { Name = name, AliasNode = s.Def, AliasScope = scope, AliasFile = _file, IsGlobal = s.IsGlobal, AliasParamNodes = s.TypeParams };
+                var av0 = new VarInfo { Name = name, AliasNode = s.Def, AliasScope = scope, AliasFile = _file, IsGlobal = s.IsGlobal, AliasParamNodes = s.TypeParams, IsDistinct = s.IsDistinct };
                 if (!s.IsGlobal) Track(scope, av0, s.Name, "type", s, false);
                 target.Declare(av0);
             }
@@ -196,17 +212,27 @@ public sealed partial class TypeChecker
             case AssignStat s: CheckAssign(s); break;
             case CallStat s: CheckMulti(s.Call, null); break;
             case DoStat s: CheckBlock(s.Body); break;
+            case DeferStat s:
+                {
+                    int savedLoop = _deferLoopDepth;
+                    _deferDepth++;
+                    _deferLoopDepth = 0;
+                    try { CheckBlock(s.Body); }
+                    finally { _deferDepth--; _deferLoopDepth = savedLoop; }
+                    break;
+                }
             case WhileStat s:
                 {
                     Scope saved = _scope;
                     _scope = LoopScope(s.Body, _scope);
+                    if (_deferDepth > 0) _deferLoopDepth++;
                     try
                     {
                         CheckExpr(s.Cond);
                         Facts? f = FactsOf(s.Cond);
                         CheckBlockIn(s.Body, ApplyFacts(f?.True));
                     }
-                    finally { _scope = saved; }
+                    finally { if (_deferDepth > 0) _deferLoopDepth--; _scope = saved; }
                     break;
                 }
             case RepeatStat s:
@@ -228,8 +254,16 @@ public sealed partial class TypeChecker
                     break;
                 }
             case IfStat s: CheckIf(s); break;
-            case ForNumStat s: CheckForNum(s); break;
-            case ForInStat s: CheckForIn(s); break;
+            case ForNumStat s:
+                if (_deferDepth > 0) _deferLoopDepth++;
+                try { CheckForNum(s); }
+                finally { if (_deferDepth > 0) _deferLoopDepth--; }
+                break;
+            case ForInStat s:
+                if (_deferDepth > 0) _deferLoopDepth++;
+                try { CheckForIn(s); }
+                finally { if (_deferDepth > 0) _deferLoopDepth--; }
+                break;
             case FunctionStat s: CheckFunctionStat(s); break;
             case LocalFunctionStat s:
                 {
@@ -265,7 +299,17 @@ public sealed partial class TypeChecker
             case GotoStat g:
                 CheckGoto(g);
                 break;
-            case BreakStat or ContinueStat or LabelStat:
+            case BreakStat br:
+                if (br.Label != null) MarkLabelUsed(br.Label);
+                if (_deferDepth > 0 && _deferLoopDepth == 0)
+                    Err(br, "cannot break across a defer boundary");
+                break;
+            case ContinueStat ct:
+                if (ct.Label != null) MarkLabelUsed(ct.Label);
+                if (_deferDepth > 0 && _deferLoopDepth == 0)
+                    Err(ct, "cannot continue across a defer boundary");
+                break;
+            case LabelStat:
                 break;
         }
     }
@@ -284,7 +328,7 @@ public sealed partial class TypeChecker
         }
         if (!target.Vars.TryGetValue(name, out var av) || !ReferenceEquals(av.AliasNode, s.Def))
         {
-            av = new VarInfo { Name = name, AliasNode = s.Def, AliasScope = _scope, AliasFile = _file, IsGlobal = s.IsGlobal, AliasParamNodes = s.TypeParams };
+            av = new VarInfo { Name = name, AliasNode = s.Def, AliasScope = _scope, AliasFile = _file, IsGlobal = s.IsGlobal, AliasParamNodes = s.TypeParams, IsDistinct = s.IsDistinct };
             target.Declare(av);
         }
         Force(av);
@@ -921,7 +965,11 @@ public sealed partial class TypeChecker
 
     private void CheckReturn(ReturnStat s)
     {
+        if (_deferDepth > 0)
+            Err(s, "cannot return from inside a defer block");
         FuncCtx ctx = _funcs.Peek();
+        if (!ctx.IsModule && !ctx.Sig.RetVarArg && ctx.Sig.Returns.Count > 0)
+            s.ExpectedReturnCount = ctx.Sig.Returns.Count;
         if (s.CameoErrorPropagation)
         {
             TType incoming = CheckExpr(s.Values[0]);
@@ -1060,8 +1108,12 @@ public sealed partial class TypeChecker
         _ = declared;
         beforeBody?.Invoke(sig);
         _funcs.Push(ctx);
+        int savedDefer = _deferDepth;
+        int savedDeferLoop = _deferLoopDepth;
+        _deferDepth = 0;
+        _deferLoopDepth = 0;
         try { CheckBlockIn(fb.Body, fs); }
-        finally { _funcs.Pop(); }
+        finally { _deferDepth = savedDefer; _deferLoopDepth = savedDeferLoop; _funcs.Pop(); }
         if (ctx.Infer)
         {
             sig.Returns = ctx.Inferred ?? new List<TType>();

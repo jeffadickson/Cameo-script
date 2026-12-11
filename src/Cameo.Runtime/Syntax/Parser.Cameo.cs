@@ -191,6 +191,11 @@ public sealed partial class Parser
                 block.Stats.Add(ParseCameoUsing());
                 continue;
             }
+            if (AtCameoDefer())
+            {
+                block.Stats.Add(ParseCameoDefer());
+                continue;
+            }
             if (AtCameoMutRecord())
             {
                 EnterLevel();
@@ -347,11 +352,68 @@ public sealed partial class Parser
         }, start);
     }
 
+    private List<Diagnostic>? CollectStrictDiagnostics()
+    {
+        List<Diagnostic>? diags = null;
+        void Add(Token tok, string msg) => (diags ??= []).Add(new Diagnostic(_file, tok.Line, tok.Col, "CAMEO-STRICT: " + msg));
+        for (int i = 0; i < _toks.Count; i++)
+        {
+            Token tok = _toks[i];
+            if (tok.Kind == TokenKind.Keyword)
+            {
+                switch (tok.Text)
+                {
+                    case "and": Add(tok, "use '&&' instead of legacy 'and' in strict Cameo mode"); break;
+                    case "or": Add(tok, "use '||' instead of legacy 'or' in strict Cameo mode"); break;
+                    case "not": Add(tok, "use '!' instead of legacy 'not' in strict Cameo mode"); break;
+                    case "goto": Add(tok, "avoid legacy 'goto' in strict Cameo mode; use labeled 'break'/'continue' instead"); break;
+                }
+            }
+            else if (tok.Kind == TokenKind.Op)
+            {
+                if (tok.Text == "~=") Add(tok, "use '!=' instead of legacy '~=' in strict Cameo mode");
+                else if (tok.Text == "::") Add(tok, "use 'label: for/while' instead of legacy '::label::' in strict Cameo mode");
+            }
+            else if (tok.Kind == TokenKind.Name && tok.Text == "readonly"
+                && i + 1 < _toks.Count && _toks[i + 1].Kind == TokenKind.Name && _toks[i + 1].Text == "record")
+            {
+                Add(tok, "'record' is already immutable by default in Cameo; omit redundant 'readonly'");
+            }
+        }
+        return diags;
+    }
+
+    private bool AtCameoDefer() => _allowExpressionFunctions && IsName("defer")
+        && (TokIsOp(PeekTok(), "{")
+            || (PeekTok().Line == Cur.Line && TokIsName(PeekTok())));
+
+    private Stat ParseCameoDefer()
+    {
+        Token start = _toks[_p++]; // defer
+        if (IsOp("{"))
+        {
+            Block body = ParseBraceBlock();
+            return At(new DeferStat { Body = body, IsBlock = true }, start);
+        }
+        Stat? inner = ParseStatement();
+        if (inner == null) throw Error("defer requires a statement or block", start);
+        var b = At(new Block { Stats = [inner] }, start);
+        return At(new DeferStat { Body = b, IsBlock = false }, start);
+    }
+
+    private bool AtCameoLoopLabel() => _allowExpressionFunctions
+        && Cur.Kind == TokenKind.Name
+        && TokIsOp(PeekTok(), ":")
+        && PeekTok(2).Kind == TokenKind.Keyword
+        && PeekTok(2).Text is "for" or "while";
+
     private bool AtCameoTypeAlias()
     {
         if (!_allowExpressionFunctions || !IsName("type") || !TokIsName(PeekTok())) return false;
         Token after = PeekTok(2);
-        return TokIsOp(after, "=") || TokIsOp(after, "<");
+        if (TokIsOp(after, "=") || TokIsOp(after, "<")) return true;
+        // Go-style distinct nominal newtype: `type TaskId integer` (without `=`)
+        return after.Line == PeekTok().Line && (TokIsName(after) || TokIsOp(after, "{") || TokIsOp(after, "("));
     }
 
     private Stat ParseCameoTypeAlias(bool isGlobal)
@@ -365,14 +427,23 @@ public sealed partial class Parser
             Name = At(new AttribName { Name = name.Text }, name),
         }, start);
         if (IsOp("<")) s.TypeParams = ParseTypeParams();
-        ExpectOp("=");
-        s.Def = ParseNewType(name);
-        if (s.Def is RecordTypeNode r)
+        if (AcceptOp("="))
         {
-            s.Kind = r.IsInterface ? TypeDeclKind.Interface : TypeDeclKind.Record;
-            r.TypeParams ??= s.TypeParams;
+            s.Def = ParseNewType(name);
+            if (s.Def is RecordTypeNode r)
+            {
+                s.Kind = r.IsInterface ? TypeDeclKind.Interface : TypeDeclKind.Record;
+                r.TypeParams ??= s.TypeParams;
+            }
+            else if (s.Def is EnumTypeNode) s.Kind = TypeDeclKind.Enum;
         }
-        else if (s.Def is EnumTypeNode) s.Kind = TypeDeclKind.Enum;
+        else
+        {
+            if (s.TypeParams != null)
+                throw Error("generic type aliases require '=' before the target type", start);
+            s.IsDistinct = true;
+            s.Def = ParseType();
+        }
         return s;
     }
 
@@ -966,6 +1037,11 @@ public sealed partial class Parser
                 block.Stats.Add(ParseCameoUsing());
                 continue;
             }
+            if (AtCameoDefer())
+            {
+                block.Stats.Add(ParseCameoDefer());
+                continue;
+            }
             if (IsKw("while") || IsKw("for") || IsKw("do") || IsKw("repeat") || IsKw("local")
                 || AtCameoDeclaration("fn") || IsOp(";"))
             {
@@ -1034,7 +1110,14 @@ public sealed partial class Parser
             _p++; // else
             if (IsKw("if"))
             {
+                Token ifTok = Cur;
                 _p++; // if
+                if (AtCameoLet() || AtCameoVar())
+                {
+                    Stat nested = ParseCameoScopedIf(ifTok);
+                    statement.Else = At(new Block { Stats = [nested] }, ifTok);
+                    break;
+                }
                 Expr next = ParseControlExpr("then");
                 if (IsKw("then")) throw Error("use '{ ... }' instead of 'then ... end' in Cameo", Cur);
                 statement.Clauses.Add((next, ParseBraceBlock()));
@@ -1046,6 +1129,22 @@ public sealed partial class Parser
             }
         }
         return statement;
+    }
+
+    // Parses Go-style `if let/var ...; cond { ... } else ...`, wrapping the initializer and `if`
+    // in a lexical block so the bound variables are visible across condition, then, and else branches.
+    private Stat ParseCameoScopedIf(Token ifTok)
+    {
+        List<Stat> initStats = AtCameoLet() ? ParseCameoLetSequence(allowTry: true) : ParseCameoVarSequence(allowTry: true);
+        ExpectOp(";");
+        var ifStat = At(new IfStat(), ifTok);
+        Expr cond = ParseControlExpr("then");
+        if (IsKw("then")) throw Error("use '{ ... }' instead of 'then ... end' in Cameo", Cur);
+        Stat completed = ParseCameoIfRest(ifTok, ifStat, cond);
+        var scopeBlock = At(new Block(), ifTok);
+        scopeBlock.Stats.AddRange(initStats);
+        scopeBlock.Stats.Add(completed);
+        return At(new DoStat { Body = scopeBlock, IsIfInitScope = true }, ifTok);
     }
 
     private bool AtControlHeaderTop() => _headerExpressionDepth != 0
@@ -1698,6 +1797,11 @@ public sealed partial class Parser
             if (AtCameoDeclaration("using") && (TokIsOp(PeekTok(2), "=") || TokIsOp(PeekTok(2), ":")))
             {
                 block.Stats.Add(ParseCameoUsing());
+                continue;
+            }
+            if (AtCameoDefer())
+            {
+                block.Stats.Add(ParseCameoDefer());
                 continue;
             }
             if (AtCameoMutRecord())

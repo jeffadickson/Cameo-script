@@ -1,0 +1,597 @@
+using System;
+using System.IO;
+using System.Linq;
+using Cameo;
+using Cameo.Embed;
+using Cameo.Runtime;
+using Cameo.Runtime.Stdlib;
+using Cameo.Runtime.Vm;
+using Xunit;
+
+namespace Cameo.Tests;
+
+public sealed class CameoGoAndEmbedPolishTests
+{
+    private static CameoEngine CreateEngine(CameoLibraries libs = CameoLibraries.All) =>
+        new(new CameoRuntimeOptions { Libraries = libs });
+
+    // =========================================================================
+    // 1. Lexical `defer` (LIFO, return preservation, try propagation, loops)
+    // =========================================================================
+
+    [Fact]
+    public void Defer_runs_LIFO_on_normal_return_and_preserves_return_value()
+    {
+        using var engine = CreateEngine(CameoLibraries.Hermetic);
+        Value[] res = engine.RunString("""
+            let log: List<string> = []
+            fn compute() -> integer {
+                var result = 10
+                defer log.push("first")
+                defer {
+                    log.push("second")
+                    result = 999 // must NOT retroactively alter already-evaluated return value
+                }
+                defer log.push("third")
+                result += 32
+                return result
+            }
+            let answer = compute()
+            return answer, table.concat(log.toTable(), ",")
+            """);
+
+        Assert.Equal(42L, res[0].I);
+        Assert.Equal("third,second,first", res[1].AsString);
+    }
+
+    [Fact]
+    public void Defer_runs_on_try_error_propagation_and_loop_break_continue()
+    {
+        using var engine = CreateEngine(CameoLibraries.Hermetic);
+        Value[] res = engine.RunString("""
+            let trace: List<string> = []
+
+            fn failStep() -> Result<integer, string> {
+                return err("boom")
+            }
+
+            fn withTry() -> Result<integer, string> {
+                defer trace.push("outer_cleanup")
+                let v = try failStep()
+                defer trace.push("unreachable")
+                return ok(v)
+            }
+
+            let r = withTry()
+            for i = 1, 3 {
+                defer trace.push($"iter{i}")
+                if i == 2 { continue }
+                if i == 3 { break }
+            }
+            return r.isErr(), r.issue(), table.concat(trace.toTable(), "|")
+            """);
+
+        Assert.True(res[0].AsBool);
+        Assert.Equal("boom", res[1].AsString);
+        Assert.Equal("outer_cleanup|iter1|iter2|iter3", res[2].AsString);
+    }
+
+    [Fact]
+    public void Defer_rejects_return_or_break_escaping_defer_boundary()
+    {
+        using var engine = CreateEngine(CameoLibraries.Hermetic);
+        var retErrs = engine.Check("""
+            fn bad() -> integer {
+                defer { return 1 }
+                return 0
+            }
+            """);
+        Assert.Contains(retErrs, d => d.Message.Contains("cannot return from inside a defer", StringComparison.OrdinalIgnoreCase));
+
+        var brkErrs = engine.Check("""
+            for i = 1, 3 {
+                defer { break }
+            }
+            """);
+        Assert.Contains(brkErrs, d => d.Message.Contains("cannot break across a defer", StringComparison.OrdinalIgnoreCase));
+    }
+
+    // =========================================================================
+    // 2. Distinct nominal newtypes (`type TaskId integer`)
+    // =========================================================================
+
+    [Fact]
+    public void Distinct_newtypes_enforce_nominal_isolation_with_zero_runtime_overhead()
+    {
+        using var engine = CreateEngine(CameoLibraries.Hermetic);
+        Value[] res = engine.RunString("""
+            type TaskId integer
+            type ChannelId integer
+
+            fn nextTask(t: TaskId) -> TaskId {
+                return t + TaskId(1)
+            }
+
+            let t1: TaskId = TaskId(41)
+            let t2 = nextTask(t1)
+            let ch = ChannelId(7)
+            let ordered = t1 < t2
+            return integer(t2), ch as integer, ordered
+            """);
+
+        Assert.Equal(42L, res[0].I);
+        Assert.Equal(7L, res[1].I);
+        Assert.True(res[2].AsBool);
+
+        // Nominal mismatch must fail at compile time
+        var mismatch = engine.Check("""
+            type TaskId integer
+            type ChannelId integer
+            fn takesTask(t: TaskId) -> integer { return integer(t) }
+            let ch = ChannelId(3)
+            let _ = takesTask(ch)
+            """);
+        Assert.NotEmpty(mismatch);
+
+        // Raw integer is not implicitly assignable to TaskId
+        var rawErr = engine.Check("""
+            type TaskId integer
+            let t: TaskId = 5
+            """);
+        Assert.NotEmpty(rawErr);
+
+        // Mixed arithmetic between distinct types fails at compile time
+        var arithErr = engine.Check("""
+            type TaskId integer
+            type ChannelId integer
+            let a = TaskId(1)
+            let b = ChannelId(2)
+            let _ = a + b
+            """);
+        Assert.NotEmpty(arithErr);
+    }
+
+    // =========================================================================
+    // 3. Scoped `if` init & labeled loops (`outer: for/while`)
+    // =========================================================================
+
+    [Fact]
+    public void Scoped_if_init_binds_across_branches_and_does_not_leak()
+    {
+        using var engine = CreateEngine(CameoLibraries.Hermetic);
+        Value[] res = engine.RunString("""
+            fn probe(n: integer) -> integer, boolean {
+                if n > 0 { return n * 10, true }
+                return 0, false
+            }
+
+            fn classify(a: integer, b: integer) -> integer {
+                if let v, ok = probe(a); ok {
+                    return v + 1
+                } else if var w, ok2 = probe(b); ok2 {
+                    w += 2
+                    return w
+                } else {
+                    return -1
+                }
+            }
+
+            return classify(4, 0), classify(0, 5), classify(0, 0)
+            """);
+
+        Assert.Equal(41L, res[0].I);
+        Assert.Equal(52L, res[1].I);
+        Assert.Equal(-1L, res[2].I);
+
+        // Confirm `v` does not leak outside the scoped `if`
+        var leakErr = engine.Check("""
+            if let v = 10; v > 5 {
+                let _ = v
+            }
+            let _ = v
+            """);
+        Assert.NotEmpty(leakErr);
+    }
+
+    [Fact]
+    public void Labeled_loops_support_break_and_continue_without_unused_warnings()
+    {
+        using var engine = CreateEngine(CameoLibraries.Hermetic);
+        string src = """
+            var hits = 0
+            outer: for i = 1, 5 {
+                for j = 1, 5 {
+                    if j == 2 { continue outer }
+                    hits += 1
+                    if i == 3 { break outer }
+                }
+            }
+            var wsum = 0
+            var k = 0
+            wloop: while k < 10 {
+                k += 1
+                if k == 4 { break wloop }
+                wsum += k
+            }
+            return hits, wsum
+            """;
+
+        var errs = engine.Check(src);
+        Assert.Empty(errs);
+        Assert.DoesNotContain(engine.Runtime.Warnings, w => w.Message.Contains("unused label", StringComparison.OrdinalIgnoreCase));
+
+        Value[] res = engine.RunString(src);
+        Assert.Equal(3L, res[0].I);
+        Assert.Equal(6L, res[1].I);
+    }
+
+    // =========================================================================
+    // 4. Strict mode (`cameo check --strict`)
+    // =========================================================================
+
+    [Fact]
+    public void Strict_mode_flags_legacy_synonyms_and_unused_locals()
+    {
+        using var engine = CreateEngine(CameoLibraries.Hermetic);
+        engine.Runtime.StrictCheck = true;
+
+        var diags = engine.Check("""
+            readonly record Pair {
+                a: integer
+            }
+            let unusedVal = 123
+            let p: Pair = { a = 1 }
+            ::legacy::
+            if p.a == 0 { goto legacy }
+            return p.a == 1
+            """);
+
+        Assert.Contains(diags, d => d.Message.Contains("CAMEO-STRICT", StringComparison.Ordinal) && d.Message.Contains("readonly"));
+        Assert.Contains(diags, d => d.Message.Contains("CAMEO-STRICT", StringComparison.Ordinal) && d.Message.Contains("goto"));
+        Assert.Contains(diags, d => d.Message.Contains("CAMEO-STRICT", StringComparison.Ordinal) && d.Message.Contains("::"));
+        Assert.Contains(diags, d => d.Message.Contains("CAMEO-STRICT", StringComparison.Ordinal) && d.Message.Contains("unused"));
+
+        // Clean strict Cameo passes with zero errors
+        var clean = engine.Check("""
+            record Pair {
+                a: integer
+            }
+            let p: Pair = { a = 1 }
+            return p.a == 1 && p.a != 2
+            """);
+        Assert.Empty(clean);
+
+        // CLI parses --strict flag
+        var parsed = CameoCommands.Parse(["check", "--strict", "--json", "foo.cameo"]);
+        Assert.Null(parsed.Error);
+        var cmd = Assert.IsType<CameoCheckCommand>(parsed.Command);
+        Assert.True(cmd.Strict);
+        Assert.True(cmd.Json);
+    }
+
+    // =========================================================================
+    // 5. Context & TaskScope (`errgroup`-style structured concurrency)
+    // =========================================================================
+
+    [Fact]
+    public void Context_propagates_cancellation_and_timeout_to_children_and_await()
+    {
+        using var engine = CreateEngine(CameoLibraries.All);
+        Value[] res = engine.RunString("""
+            let parent, cancelParent = Context.withCancel()
+            let child, _ = parent.deriveCancel()
+            let before = child.isCancelled()
+            cancelParent()
+            let after = child.isCancelled()
+            let kind = child.err().kind
+
+            let never: Future<integer> = Future.new()
+            let tctx, _ = Context.withTimeout(0.01)
+            let _, terr = tctx.await(never)
+            return before, after, kind, terr.kind
+            """);
+
+        Assert.False(res[0].AsBool);
+        Assert.True(res[1].AsBool);
+        Assert.Equal("cancelled", res[2].AsString);
+        Assert.Equal("timeout", res[3].AsString);
+    }
+
+    [Fact]
+    public void TaskScope_run_and_errGroup_join_and_cancel_siblings_on_error()
+    {
+        using var engine = CreateEngine(CameoLibraries.All);
+        Value[] res = engine.RunString("""
+            let okScope = TaskScope.run((scope: TaskScope) -> integer => {
+                let a = scope.spawn(() -> integer => 20)
+                let b = scope.spawn(() -> integer => 22)
+                return a.get() + b.get()
+            })
+
+            var siblingCancelled = false
+            let errScope = TaskScope.errGroup((scope: TaskScope) -> integer => {
+                let slow = scope.spawn(() -> integer => {
+                    let never: Future<integer> = Future.new()
+                    let _, e = scope.ctx().await(never)
+                    if e != nil { siblingCancelled = true }
+                    return 0
+                })
+                let _ = scope.spawn(() -> integer => {
+                    error("worker boom")
+                    return 0
+                })
+                let _ = slow.await()
+                return 1
+            })
+
+            return okScope.isOk(), okScope.value(), errScope.isErr(), errScope.issue().kind, siblingCancelled
+            """);
+
+        Assert.True(res[0].AsBool);
+        Assert.Equal(42L, res[1].I);
+        Assert.True(res[2].AsBool);
+        Assert.Equal("failed", res[3].AsString);
+        Assert.True(res[4].AsBool);
+    }
+
+    // =========================================================================
+    // 6. Orthogonal I/O interfaces (Reader/Writer/Closer) + BytesBuffer + io.copy
+    // =========================================================================
+
+    [Fact]
+    public void BytesBuffer_and_custom_Reader_Writer_work_hermetically_with_copy()
+    {
+        using var engine = CreateEngine(CameoLibraries.Hermetic);
+        Value[] res = engine.RunString("""
+            let src = BytesBuffer.new("hello cameo go-style io")
+            let dst = BytesBuffer.new()
+            let n = BytesBuffer.copy(dst, src, 5)
+            dst.rewind()
+            let head = dst.read(5)
+            return n, dst.toString(), head, io == nil
+            """);
+
+        Assert.Equal(23L, res[0].I);
+        Assert.Equal("hello cameo go-style io", res[1].AsString);
+        Assert.Equal("hello", res[2].AsString);
+        Assert.True(res[3].AsBool); // io remains stripped in --hermetic!
+
+        // Structural Reader/Writer satisfaction with io.copy in All profile
+        using var fullEngine = CreateEngine(CameoLibraries.All);
+        Value[] r2 = fullEngine.RunString("""
+            mut record UpperWriter {
+                chunks: List<string>
+                fn write(data: string) -> boolean {
+                    self.chunks.push(data.upper())
+                    return true
+                }
+            }
+            let src = io.buffer("abc-xyz")
+            let w: UpperWriter = { chunks = [] }
+            let copied = io.copy(w, src, 3)
+            return copied, table.concat(w.chunks.toTable(), "")
+            """);
+
+        Assert.Equal(7L, r2[0].I);
+        Assert.Equal("ABC-XYZ", r2[1].AsString);
+    }
+
+    // =========================================================================
+    // 7. Error context wrapping (`Error.wrap`, `Error.is`, `Result.withContext`)
+    // =========================================================================
+
+    [Fact]
+    public void Error_wrapping_and_Result_withContext_preserve_typed_cause_chain()
+    {
+        using var engine = CreateEngine(CameoLibraries.Hermetic);
+        Value[] res = engine.RunString("""
+            enum BusErrKind { "timeout", "bus_fault" }
+            record BusErr {
+                kind: BusErrKind
+                addr: integer
+            }
+
+            fn lowLevel() -> Result<integer, BusErr> {
+                return err({ kind = "bus_fault", addr = 0x1000 })
+            }
+
+            let wrapped = lowLevel()
+                .withContext("read UART_STAT")
+                .withContext("init console")
+
+            let okKept = Result.ok(77).withContext("should not wrap")
+            let issue = wrapped.issue()
+            let chain = Error.chain(issue)
+            return wrapped.isErr(),
+                   tostring(issue),
+                   Error.is(issue, "bus_fault"),
+                   Error.is(issue, "timeout"),
+                   issue.kind(),
+                   chain.len(),
+                   okKept.isOk(),
+                   okKept.value()
+            """);
+
+        Assert.True(res[0].AsBool);
+        Assert.StartsWith("init console: read UART_STAT:", res[1].AsString);
+        Assert.True(res[2].AsBool);
+        Assert.False(res[3].AsBool);
+        Assert.Equal("bus_fault", res[4].AsString);
+        Assert.Equal(3L, res[5].I);
+        Assert.True(res[6].AsBool);
+        Assert.Equal(77L, res[7].I);
+    }
+
+    // =========================================================================
+    // 8. Cameo.Embed: defer + newtypes + fallible/signed Ptr + peek/poke + MemView
+    // =========================================================================
+
+    [Fact]
+    public void Embed_peek_poke_try_read_signed_MemView_defer_and_newtypes_compile_and_run()
+    {
+        string source = """
+            type RegAddr integer
+
+            let SRAM_BASE: integer = 0x20000000
+            let UNMAPPED: integer = 0xDEAD0000
+
+            export fn test_rtos_mem() -> integer {
+                let addr = RegAddr(SRAM_BASE)
+                let p: Ptr = ptr(integer(addr))
+
+                // Defer runs on exit even after work completes
+                defer poke32(SRAM_BASE + 28, 0xCAFEBABE)
+
+                // Peek/poke shorthands
+                let ok_w = poke32(SRAM_BASE, 0x12345678)
+                dbg.assert(ok_w, 1)
+                let v32, ok_r = peek32(SRAM_BASE)
+                dbg.assert(ok_r, 2)
+                dbg.expect_eq(v32, 0x12345678, 3)
+
+                // Fallible try_read on unmapped address returns (0, false) instead of faulting VM
+                let bad_v, bad_ok = ptr(UNMAPPED).try_read32()
+                dbg.assert(!bad_ok, 4)
+                dbg.expect_eq(bad_v, 0, 5)
+                let bad_p, bad_pok = peek32(UNMAPPED)
+                dbg.assert(!bad_pok && bad_p == 0, 6)
+
+                // Signed reads (negative 8-bit & 16-bit sensor values)
+                dbg.assert(poke8(SRAM_BASE + 4, 0xFE), 7)      // -2 as int8
+                dbg.assert(poke16(SRAM_BASE + 6, 0xFFFC), 8)   // -4 as int16
+                let s8 = p.read8s_at(4)
+                let s16, s16_ok = peek16s(SRAM_BASE + 6)
+                dbg.assert(s16_ok, 9)
+                dbg.expect_eq(s8, -2, 10)
+                dbg.expect_eq(s16, -4, 11)
+
+                // Bounded MemView slice + non-widening sub-slice + fill8
+                let view: MemView = p.slice(16)
+                dbg.expect_eq(view.len(), 16, 12)
+                dbg.assert(!view.is_empty(), 13)
+                let sub: MemView = view.sub(8, 8)
+                dbg.assert(sub.fill8(0xAA), 14)
+                dbg.expect_eq(sub.read8(0), 0xAA, 15)
+                dbg.expect_eq(sub.read8(7), 0xAA, 16)
+                // Out-of-bounds try_read on sub-slice fails safely without crashing
+                let oob_v, oob_ok = sub.try_read8(8)
+                dbg.assert(!oob_ok && oob_v == 0, 17)
+                // Out-of-bounds write returns false
+                dbg.assert(!sub.write8(8, 0x55), 18)
+
+                // Scoped `if let` with fallible peek + labeled loop
+                var total = 0
+                outer: for i = 0, 3 {
+                    if let word, wok = view.try_read8(8 + i); wok {
+                        total += word
+                        if i == 1 { break outer }
+                    }
+                }
+                return total + s8 + s16
+            }
+            """;
+
+        // 1. Compile to CEMB v1 image
+        EmbedCompileResult compiled = EmbedCompiler.Compile(source, "rtos_mem_test.cameo");
+        Assert.True(compiled.Success, string.Join("\n", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+        Assert.NotNull(compiled.Image);
+
+        // 2. Execute in SimulatedEmbedHost (C# desktop simulator)
+        var sim = new SimulatedEmbedHost();
+        sim.AddWindow(0x20000000, 64, EmbedMemoryPerms.Read | EmbedMemoryPerms.Write | EmbedMemoryPerms.Ram);
+        using var engine = new CameoEngine();
+        sim.Install(engine.Runtime);
+        Value[] modVals = engine.RunString(source, "rtos_mem_test.cameo");
+        var exports = Assert.IsType<Table>(modVals[0].O);
+        Value fn = exports.GetStr("test_rtos_mem");
+        Value[] hostRes = engine.Runtime.State.Call(fn, ReadOnlySpan<Value>.Empty);
+
+        // 2 * 0xAA (340) + (-2) + (-4) = 334
+        Assert.Equal(334L, hostRes[0].I);
+        // Verify defer executed poke32(SRAM_BASE + 28, 0xCAFEBABE)
+        Assert.True(sim.TryRead(0x20000000 + 28, 4, out ulong deferVal));
+        Assert.Equal(0xCAFEBABEUL, deferVal);
+
+        // 3. Verify --read-only rejects poke32 and MemView.write32 / fill8 at compile time
+        var roPoke = EmbedCompiler.Compile(
+            "export fn bad() -> boolean { return poke32(0x20000000, 1) }",
+            "ro_poke.cameo",
+            new EmbedCompileOptions { AllowMemWrites = false });
+        Assert.False(roPoke.Success);
+        Assert.Contains(roPoke.Diagnostics, d => d.Code == "CAMEOEMB019");
+
+        var roFill = EmbedCompiler.Compile(
+            "export fn bad() -> boolean { let v = ptr(0x20000000).slice(8)\n return v.fill8(0) }",
+            "ro_fill.cameo",
+            new EmbedCompileOptions { AllowMemWrites = false });
+        Assert.False(roFill.Success);
+        Assert.Contains(roFill.Diagnostics, d => d.Code == "CAMEOEMB019");
+    }
+
+    [Fact]
+    public void SvdRegMapGenerator_emits_try_read_view_and_optional_inline_methods()
+    {
+        string svd = """
+            <device>
+              <peripherals>
+                <peripheral>
+                  <name>UART0</name>
+                  <baseAddress>0x10000000</baseAddress>
+                  <registers>
+                    <register>
+                      <name>STATUS</name>
+                      <addressOffset>0x08</addressOffset>
+                      <access>read-only</access>
+                      <fields>
+                        <field><name>TX_FULL</name><bitOffset>3</bitOffset><bitWidth>1</bitWidth></field>
+                      </fields>
+                    </register>
+                    <register>
+                      <name>CTRL</name>
+                      <addressOffset>0x0C</addressOffset>
+                      <access>read-write</access>
+                    </register>
+                  </registers>
+                </peripheral>
+              </peripherals>
+            </device>
+            """;
+
+        // Default zero-metatable embed mode now includes try_read and view
+        string embedRegmap = SvdRegMapGenerator.GenerateFromSvd(svd, "test.svd");
+        Assert.Contains("fn uart0_try_read_status(", embedRegmap);
+        Assert.Contains("fn uart0_view(", embedRegmap);
+        EmbedCompileResult embedRes = EmbedCompiler.Compile(
+            embedRegmap + "\nexport fn probe() -> integer, boolean { let u = uart0_open(UART0_BASE)\n return uart0_try_read_status(u) }",
+            "uart_embed.cameo");
+        Assert.True(embedRes.Success, string.Join("\n", embedRes.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+
+        // Inline-method host mode emits ergonomic `uart.read_status()` / `uart.write_ctrl(v)` methods
+        var specs = SvdRegMapGenerator.ParseSvd(svd);
+        string inlineRegmap = SvdRegMapGenerator.EmitCameoModule(specs, "test.svd", inlineMethods: true);
+        Assert.Contains("fn read_status() -> integer", inlineRegmap);
+        Assert.Contains("fn try_read_status() -> integer, boolean", inlineRegmap);
+        Assert.Contains("fn write_ctrl(val: integer) -> boolean", inlineRegmap);
+
+        var sim = new SimulatedEmbedHost();
+        sim.AddWindow(0x10000000, 0x100, EmbedMemoryPerms.Read | EmbedMemoryPerms.Write | EmbedMemoryPerms.Axi, minWidth: 4, maxWidth: 4);
+        Assert.True(sim.TryWrite(0x10000008, 4, 0x08));
+        using var engine = new CameoEngine();
+        sim.Install(engine.Runtime);
+        Value[] res = engine.RunString(inlineRegmap + """
+            let u = Uart0Regs.open(UART0_BASE)
+            let st, ok = u.try_read_status()
+            let txFull = u.get_status_tx_full()
+            let wrote = u.write_ctrl(0x55)
+            let ctrl = u.read_ctrl()
+            return ok, st, txFull, wrote, ctrl, u.view().len()
+            """, "uart_inline.cameo");
+
+        Assert.True(res[0].AsBool);
+        Assert.Equal(8L, res[1].I);
+        Assert.Equal(1L, res[2].I);
+        Assert.True(res[3].AsBool);
+        Assert.Equal(0x55L, res[4].I);
+        Assert.Equal(16L, res[5].I);
+    }
+}

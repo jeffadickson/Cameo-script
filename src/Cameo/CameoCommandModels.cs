@@ -5,8 +5,8 @@ namespace Cameo;
 /// <summary>A supported author operation; internal parser and VM helpers are ordinary functions.</summary>
 public abstract record CameoCommand;
 /// <summary>Check independent files without executing script; Json selects machine-readable diagnostics.</summary>
-/// <param name="Files">Nonempty source file paths.</param><param name="Json">Write structured diagnostics.</param>
-public sealed record CameoCheckCommand(IReadOnlyList<string> Files, bool Json = false) : CameoCommand;
+/// <param name="Files">Nonempty source file paths.</param><param name="Json">Write structured diagnostics.</param><param name="Strict">Enforce strict Cameo syntax and promote unused diagnostics to errors.</param>
+public sealed record CameoCheckCommand(IReadOnlyList<string> Files, bool Json = false, bool Strict = false) : CameoCommand;
 /// <summary>Run one file with explicit host capabilities and optional execution limits.</summary>
 /// <param name="File">Source path.</param><param name="Arguments">Script arguments, not CLI options.</param>
 /// <param name="AllowNetwork">Enable network library operations.</param><param name="AllowProcesses">Enable child programs.</param>

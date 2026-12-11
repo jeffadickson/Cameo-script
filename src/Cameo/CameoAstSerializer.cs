@@ -162,8 +162,9 @@ public static class CameoAstSerializer
             ForNumStat nf => SerializeNumericFor(nf),
             ForInStat gf => SerializeGenericFor(gf),
             DoStat ds => SerializeDo(ds),
-            BreakStat bs => BaseNode("BreakStat", bs),
-            ContinueStat cnt => BaseNode("ContinueStat", cnt),
+            DeferStat df => SerializeDefer(df),
+            BreakStat bs => SerializeJumpStat("BreakStat", bs, bs.Label),
+            ContinueStat cnt => SerializeJumpStat("ContinueStat", cnt, cnt.Label),
             _ => BaseNode(s.GetType().Name, s),
         };
         AttachAttributes(obj, s);
@@ -275,6 +276,7 @@ public static class CameoAstSerializer
         var obj = BaseNode("TypeDeclStat", td);
         obj["name"] = td.Name.Name;
         obj["isGlobal"] = td.IsGlobal;
+        if (td.IsDistinct) obj["isDistinct"] = true;
         if (td.Def != null) obj["type"] = SerializeType(td.Def);
         return obj;
     }
@@ -332,6 +334,21 @@ public static class CameoAstSerializer
     {
         var obj = BaseNode("DoStat", ds);
         obj["body"] = SerializeBlock(ds.Body);
+        return obj;
+    }
+
+    private static JsonObject SerializeDefer(DeferStat df)
+    {
+        var obj = BaseNode("DeferStat", df);
+        obj["isBlock"] = df.IsBlock;
+        obj["body"] = SerializeBlock(df.Body);
+        return obj;
+    }
+
+    private static JsonObject SerializeJumpStat(string kind, Node n, string? label)
+    {
+        var obj = BaseNode(kind, n);
+        if (label != null) obj["label"] = label;
         return obj;
     }
 

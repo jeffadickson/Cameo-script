@@ -30,9 +30,20 @@ public sealed partial class ScriptEngine
 
     private TypeChecker Checker => _checker ??= CreateChecker();
 
+    /// <summary>When true, rejects legacy Lua/Teal surface synonyms and promotes unused diagnostics to errors.</summary>
+    public bool StrictCheck
+    {
+        get => _strictCheck;
+        set { _strictCheck = value; if (_checker != null) _checker.Strict = value; }
+    }
+    private bool _strictCheck;
+
     private TypeChecker CreateChecker()
     {
-        var checker = new TypeChecker(FindModuleSource, _language.UsesTaggedResults, _unitDimensionResolver);
+        var checker = new TypeChecker(FindModuleSource, _language.UsesTaggedResults, _unitDimensionResolver)
+        {
+            Strict = _strictCheck,
+        };
         foreach (var (src, name, replace) in _hostDeclarations)
             checker.AddDeclaration(src, name, replace);
         return checker;

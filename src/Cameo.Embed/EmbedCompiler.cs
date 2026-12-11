@@ -33,16 +33,39 @@ public static class EmbedCompiler
     {
         "write8", "write16", "write32", "write64",
         "write8_at", "write16_at", "write32_at", "write64_at", "rmw_bits32_at",
+        "fill8",
     };
 
     private static readonly HashSet<string> PtrAllMethods = new(StringComparer.Ordinal)
     {
-        "addr", "is_null", "is_aligned", "align_up", "add", "sub", "diff",
+        "addr", "is_null", "is_aligned", "align_up", "add", "sub", "diff", "slice",
+        "base", "len", "is_empty", "fill8",
         "read8", "read16", "read32", "read64",
+        "try_read8", "try_read16", "try_read32", "try_read64",
+        "read8s", "read16s", "read32s",
+        "try_read8s", "try_read16s", "try_read32s",
         "write8", "write16", "write32", "write64",
         "read8_at", "read16_at", "read32_at", "read64_at",
+        "try_read8_at", "try_read16_at", "try_read32_at", "try_read64_at",
+        "read8s_at", "read16s_at", "read32s_at",
+        "try_read8s_at", "try_read16s_at", "try_read32s_at",
         "write8_at", "write16_at", "write32_at", "write64_at",
         "bits32_at", "rmw_bits32_at",
+    };
+
+    private static readonly Dictionary<string, (EmbedBuiltinId Id, bool IsWrite)> PeekPokeBuiltins = new(StringComparer.Ordinal)
+    {
+        ["peek8"] = (EmbedBuiltinId.Peek8, false),
+        ["peek16"] = (EmbedBuiltinId.Peek16, false),
+        ["peek32"] = (EmbedBuiltinId.Peek32, false),
+        ["peek64"] = (EmbedBuiltinId.Peek64, false),
+        ["peek8s"] = (EmbedBuiltinId.Peek8S, false),
+        ["peek16s"] = (EmbedBuiltinId.Peek16S, false),
+        ["peek32s"] = (EmbedBuiltinId.Peek32S, false),
+        ["poke8"] = (EmbedBuiltinId.Poke8, true),
+        ["poke16"] = (EmbedBuiltinId.Poke16, true),
+        ["poke32"] = (EmbedBuiltinId.Poke32, true),
+        ["poke64"] = (EmbedBuiltinId.Poke64, true),
     };
 
     private static readonly HashSet<string> DisallowedEmbedGlobals = new(StringComparer.Ordinal)
@@ -252,7 +275,7 @@ public static class EmbedCompiler
                 diagnostics.Add(new("CAMEOEMB012", "Host function name must be non-empty", sourceName));
                 continue;
             }
-            if (spec.Name is "math" or "rtos" or "axi" or "dbg" or "ptr" or "Ptr")
+            if (spec.Name is "math" or "rtos" or "axi" or "dbg" or "ptr" or "Ptr" or "MemView" || PeekPokeBuiltins.ContainsKey(spec.Name))
             {
                 diagnostics.Add(new("CAMEOEMB012", $"Host function name '{spec.Name}' collides with a built-in Cameo.Embed namespace or constructor", sourceName));
                 continue;
@@ -309,7 +332,7 @@ public static class EmbedCompiler
                 if (ins.Op == OpCode.SetGlobal)
                 {
                     string name = LuaText.Decode(p.K[ins.B].AsString);
-                    if (name is "math" or "rtos" or "axi" or "dbg" or "ptr" or "Ptr" || customHosts.ContainsKey(name))
+                    if (name is "math" or "rtos" or "axi" or "dbg" or "ptr" or "Ptr" or "MemView" || PeekPokeBuiltins.ContainsKey(name) || customHosts.ContainsKey(name))
                     {
                         diagnostics.Add(new("CAMEOEMB008",
                             $"Cannot assign to reserved namespace or host binding '{name}'",
@@ -557,6 +580,30 @@ public static class EmbedCompiler
                                 diagnostics.Add(new("CAMEOEMB001", "Global 'Ptr' is not enabled in this Cameo.Embed profile", sourceName, line));
                             flags |= EmbedImageFlags.HasPointers;
                             flatCode.Add(new(EmbedOpCode.LoadNamespace, ins.A, (int)EmbedNamespaceId.Ptr, 0));
+                        }
+                        else if (gname == "MemView")
+                        {
+                            if (!options.IncludePtrPrelude)
+                                diagnostics.Add(new("CAMEOEMB001", "Global 'MemView' is not enabled in this Cameo.Embed profile", sourceName, line));
+                            flags |= EmbedImageFlags.HasPointers;
+                            flatCode.Add(new(EmbedOpCode.LoadNamespace, ins.A, (int)EmbedNamespaceId.MemView, 0));
+                        }
+                        else if (PeekPokeBuiltins.TryGetValue(gname, out var pp))
+                        {
+                            if (!options.IncludePtrPrelude)
+                                diagnostics.Add(new("CAMEOEMB001", $"Global '{gname}' is not enabled in this Cameo.Embed profile", sourceName, line));
+                            flags |= EmbedImageFlags.HasPointers;
+                            if (pp.IsWrite)
+                            {
+                                flags |= EmbedImageFlags.HasMemWrite;
+                                if (!options.AllowMemWrites)
+                                {
+                                    diagnostics.Add(new("CAMEOEMB019",
+                                        $"Memory write builtin '{gname}' rejected because AllowMemWrites=false (--read-only)",
+                                        sourceName, line));
+                                }
+                            }
+                            flatCode.Add(new(EmbedOpCode.LoadBuiltin, ins.A, (int)pp.Id, 0));
                         }
                         else if (gname == "axi")
                         {
@@ -1091,6 +1138,7 @@ public static class EmbedCompiler
                         }
                         break;
                     case DoStat ds: CollectTypes(ds.Body); break;
+                    case DeferStat dfs: CollectTypes(dfs.Body); break;
                     case WhileStat ws: CollectTypes(ws.Body); break;
                     case RepeatStat rs: CollectTypes(rs.Body); break;
                     case IfStat ifs:
@@ -1415,6 +1463,9 @@ public static class EmbedCompiler
                         break;
                     case DoStat ds:
                         CheckBlock(ds.Body);
+                        break;
+                    case DeferStat dfs:
+                        CheckBlock(dfs.Body);
                         break;
                     case WhileStat ws:
                         CheckExpr(ws.Cond);

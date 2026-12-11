@@ -41,11 +41,13 @@ embedded control** without reflashing firmware.
 - `ptr(addr)` / `Ptr.of(addr)` / `Ptr.null()`
 - Arithmetic & comparisons: `p + offset`, `p - offset`, `p.diff(q)`, `p == q`, `p < q`, `p <= q`
 - Alignment & inspection: `p.addr()`, `p.is_null()`, `p.is_aligned(align)`, `p.align_up(align)`
-- Policy-checked memory access: `p.read8/16/32/64()`, `p.write8/16/32/64(val)`
-- Zero-overhead typed struct/bitfield overlays: `p.read8/16/32/64_at(off)`, `p.write8/16/32/64_at(off, val)`,
+- Policy-checked memory access: `p.read8/16/32/64()`, `p.write8/16/32/64(val)`, fallible `p.try_read8/16/32/64() -> (val, ok)`, and sign-extending `p.read8s/16s/32s()` / `p.try_read8s/16s/32s()`
+- Zero-overhead typed struct/bitfield overlays: `p.read8/16/32/64_at(off)`, `p.try_read8/16/32/64_at(off)`, `p.read8s/16s/32s_at(off)`, `p.try_read8s/16s/32s_at(off)`, `p.write8/16/32/64_at(off, val)`,
   `p.bits32_at(off, lsb, width)`, `p.rmw_bits32_at(off, lsb, width, field_val)` (writes rejected under `--read-only`)
+- Interactive `peek`/`poke` shorthands: `peek8/16/32/64(addr) -> (val, ok)`, `peek8s/16s/32s(addr) -> (signed_val, ok)`, and `poke8/16/32/64(addr, val) -> ok` (all backed by `MemoryWindow`, watchpoints, `BusTraceRing`, and `--read-only`)
+- Zero-heap bounded memory slices (`MemView`): `p.slice(len)` / `MemView.of(addr, len)` with `v.base()`, `v.len()`, `v.is_empty()`, `v.sub(off, len)` (strict non-widening sub-slice), `v.read8/16/32/64(off)`, `v.try_read8/16/32/64(off)`, `v.read8s/16s/32s(off)`, `v.write8/16/32/64(off, val)`, and `v.fill8(byte_val)`
 - Typed hardware register-map generator: `cameo embed --gen-regmap <svd.xml|riscue|mps2> --out-regmap <file.cameo>`
-  emits zero-metatable Cameo peripheral overlays from CMSIS-SVD XML or built-in NexRT board specs.
+  emits zero-metatable Cameo peripheral overlays (including `*_try_read_*` and `*_view` bounded slices, plus optional `inlineMethods: true` for host scripts) from CMSIS-SVD XML or built-in NexRT board specs.
 
 ### Explicit AXI MMIO, watchpoints, bus trace & burst transfers (`axi.*`)
 Backed by a configurable board `MemoryWindow` policy table (read-only vs. read-write windows,

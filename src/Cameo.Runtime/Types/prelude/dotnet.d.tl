@@ -950,6 +950,52 @@ global record parallel
    map: function<T, U>(Set<T>, function(T): U): List<U>
 end
 
+-- Go-inspired small orthogonal I/O contracts & hermetic in-memory BytesBuffer
+global interface Reader
+   read: function(self: self, ? integer): string
+end
+
+global interface Writer
+   write: function(self: self, string): any
+end
+
+global interface Closer
+   close: function(self: self): any
+end
+
+global record BytesBuffer
+   userdata
+   new: function(? string): BytesBuffer
+   copy: function(Writer, Reader, ? integer): integer
+   read: function(self: self, ? integer): string
+   write: function(self: self, string): boolean
+   close: function(self: self): boolean
+   toString: function(self: self): string
+   len: function(self: self): integer
+   remaining: function(self: self): integer
+   rewind: function(self: self)
+   clear: function(self: self)
+   metamethod __len: function(BytesBuffer): integer
+   metamethod __close: function(BytesBuffer)
+end
+
+-- Go-inspired explicit cancellation/deadline Context and structured TaskScope (errgroup)
+global record Context
+   userdata
+   background: function(): Context
+   withCancel: function(? Context): Context, function(): boolean
+   withTimeout: function(number): Context, function(): boolean
+   withTimeout: function(Context, number): Context, function(): boolean
+   isCancelled: function(self): boolean
+   err: function(self): FutureError
+   deadline: function(self): number
+   cancel: function(self): boolean
+   done: function(self): Future<boolean>
+   deriveCancel: function(self): Context, function(): boolean
+   deriveTimeout: function(self, number): Context, function(): boolean
+   await: function<T>(self, Future<T>): T, FutureError
+end
+
 global freeze: function<T>(T): T
 global isFrozen: function(any): boolean
 global __cameo_iter1: function(any): function(): any

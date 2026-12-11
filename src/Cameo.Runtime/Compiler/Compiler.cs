@@ -30,6 +30,8 @@ public sealed class BytecodeCompiler
         public int FirstLocVar;
         /// <summary>Lowest register of a to-be-closed variable declared in this block, or -1.</summary>
         public int TbcReg = -1;
+        /// <summary>Lexical <c>defer</c> statements registered in this block (emitted LIFO on every exit).</summary>
+        public List<DeferStat> Defers = new();
     }
 
     private sealed class FuncState
@@ -297,9 +299,50 @@ public sealed class BytecodeCompiler
     // Name of the label statement directly before the statement being compiled, if any.
     private string? _loopLabel;
 
+    private bool HasPendingDefers(BlockScope? upTo)
+    {
+        for (BlockScope? b = _fs.Block; b != null; b = b.Parent)
+        {
+            if (b.Defers.Count > 0) return true;
+            if (b == upTo) break;
+        }
+        return false;
+    }
+
+    private void EmitDefers(BlockScope? upTo)
+    {
+        // Snapshot blocks from innermost up to `upTo`, then emit each block's defers in LIFO order.
+        // While emitting a block's defers, temporarily clear its Defers list to prevent accidental recursion.
+        for (BlockScope? b = _fs.Block; b != null; b = b.Parent)
+        {
+            if (b.Defers.Count > 0)
+            {
+                List<DeferStat> snapshot = b.Defers;
+                b.Defers = new List<DeferStat>();
+                try
+                {
+                    for (int i = snapshot.Count - 1; i >= 0; i--)
+                    {
+                        DeferStat df = snapshot[i];
+                        SetLine(df);
+                        Block(df.Body);
+                        _fs.FreeReg = _fs.ActiveTop;
+                    }
+                }
+                finally
+                {
+                    b.Defers = snapshot;
+                }
+            }
+            if (b == upTo) break;
+        }
+    }
+
     private void LeaveBlock()
     {
         BlockScope b = _fs.Block!;
+        if (b.Defers.Count > 0)
+            EmitDefers(b);
         if (b.TbcReg >= 0)
         {
             // gotos that jump out of this block must close its <close> variables first
@@ -375,10 +418,12 @@ public sealed class BytecodeCompiler
             case GlobalStat g: GlobalStatement(g); break;
             case AssignStat a: Assign(a); break;
             case CallStat c:
-                if (c.Call.Macro != null || IsIntrinsicCall(c.Call, out _)) ExprTo(c.Call, Alloc());
+                if (c.Call is CallExpr { IsNewTypeCast: true } ntc) ExprTo(ntc.Args[0], Alloc());
+                else if (c.Call.Macro != null || IsIntrinsicCall(c.Call, out _)) ExprTo(c.Call, Alloc());
                 else Call(c.Call, -1, 0);
                 break;
             case DoStat d: Block(d.Body); break;
+            case DeferStat df: _fs.Block!.Defers.Add(df); break;
             case WhileStat w: While(w); break;
             case RepeatStat r: Repeat(r); break;
             case IfStat i: If(i); break;
@@ -422,6 +467,7 @@ public sealed class BytecodeCompiler
                     BlockScope? b = _fs.Block;
                     while (b != null && !(b.IsLoop && (br.Label == null || b.LoopLabel == br.Label))) b = b.Parent;
                     if (b == null) throw Error(s, br.Label == null ? "break outside a loop" : $"no enclosing loop is labelled '{br.Label}'");
+                    if (HasPendingDefers(b)) EmitDefers(b);
                     int tbc = PendingTbcReg(b);
                     if (tbc >= 0) Emit(OpCode.Close, tbc);
                     b.Breaks.Add(EmitJump());
@@ -432,6 +478,7 @@ public sealed class BytecodeCompiler
                     BlockScope? b = _fs.Block;
                     while (b != null && !(b.IsLoopBody && (ct.Label == null || b.LoopLabel == ct.Label))) b = b.Parent;
                     if (b == null) throw Error(s, ct.Label == null ? "continue outside a loop" : $"no enclosing loop is labelled '{ct.Label}'");
+                    if (HasPendingDefers(b)) EmitDefers(b);
                     // leaving the body early closes its <close> variables, as reaching its end does
                     int tbc = PendingTbcReg(b);
                     if (tbc >= 0) Emit(OpCode.Close, tbc);
@@ -539,7 +586,9 @@ public sealed class BytecodeCompiler
     private bool IsMulti(Expr e)
     {
         e = StripCasts(e);
-        return e.Macro == null && (e is CallExpr or MethodCallExpr or VarargExpr) && !IsIntrinsicCall(e, out _);
+        return e.Macro == null
+            && (e is CallExpr { IsNewTypeCast: false } or MethodCallExpr or VarargExpr)
+            && !IsIntrinsicCall(e, out _);
     }
 
     /// <summary>Evaluates a multi-value expression leaving <paramref name="want"/> values (or all, if -1)
@@ -931,12 +980,26 @@ public sealed class BytecodeCompiler
     private void Return(ReturnStat r)
     {
         int n = r.Values.Count;
-        // Inside the scope of <close> variables they are closed after the return values have
-        // been computed, and the call in `return f()` cannot be a tail call.
-        bool closing = PendingTbcReg(null) >= 0;
+        // Inside the scope of <close> variables or active `defer` statements they run after the
+        // return values have been computed, and the call in `return f()` cannot be a tail call.
+        bool hasDefers = HasPendingDefers(null);
+        bool hasTbc = PendingTbcReg(null) >= 0;
+        bool closing = hasTbc || hasDefers;
+        void RunDefersPreserving(int protectedTop)
+        {
+            if (!hasDefers) return;
+            int savedActive = _fs.ActiveTop;
+            int savedFree = _fs.FreeReg;
+            if (protectedTop > _fs.ActiveTop) _fs.ActiveTop = protectedTop;
+            _fs.FreeReg = _fs.ActiveTop;
+            EmitDefers(null);
+            _fs.ActiveTop = savedActive;
+            _fs.FreeReg = savedFree;
+        }
         if (n == 0)
         {
-            if (closing) Emit(OpCode.Close, 0);
+            RunDefersPreserving(_fs.ActiveTop);
+            if (hasTbc) Emit(OpCode.Close, 0);
             Emit(OpCode.Return, 0, 1);
             return;
         }
@@ -944,31 +1007,53 @@ public sealed class BytecodeCompiler
         {
             Expr v = r.Values[0];
             Expr sv = StripCasts(v);
+            if (sv is CallExpr { IsNewTypeCast: true } ntc)
+            {
+                int reg0 = Alloc();
+                ExprTo(ntc.Args[0], reg0);
+                SetLine(r);
+                RunDefersPreserving(reg0 + 1);
+                if (hasTbc) Emit(OpCode.Close, 0);
+                Emit(OpCode.Return, reg0, 2);
+                return;
+            }
             if (sv is CallExpr or MethodCallExpr && sv.Macro == null && !IsIntrinsicCall(sv, out _))
             {
+                if (hasDefers)
+                {
+                    int want = Math.Max(1, r.ExpectedReturnCount);
+                    int retBase = _fs.FreeReg;
+                    Call(sv, retBase, want, tail: false);
+                    SetLine(r);
+                    RunDefersPreserving(retBase + want);
+                    if (hasTbc) Emit(OpCode.Close, 0);
+                    Emit(OpCode.Return, retBase, want + 1);
+                    return;
+                }
                 int cb = Call(sv, -1, -1, tail: !closing);
-                if (closing) Emit(OpCode.Close, 0, 1);
+                if (hasTbc) Emit(OpCode.Close, 0, 1);
                 Emit(OpCode.Return, cb, 0);
                 return;
             }
-            if (sv is NameExpr { Symbol: LocalSym sym } && sym.Owner == _fs.Info && !sym.Captured)
+            if (!hasDefers && sv is NameExpr { Symbol: LocalSym sym } && sym.Owner == _fs.Info && !sym.Captured)
             {
                 SetLine(r);
-                if (closing) Emit(OpCode.Close, 0);
+                if (hasTbc) Emit(OpCode.Close, 0);
                 Emit(OpCode.Return, sym.Reg, 2);
                 return;
             }
             if (sv is VarargExpr)
             {
                 int vb = Multi(sv, -1);
-                if (closing) Emit(OpCode.Close, 0, 1);
+                if (hasTbc) Emit(OpCode.Close, 0, 1);
                 Emit(OpCode.Return, vb, 0);
                 return;
             }
             int reg = Alloc();
             ExprTo(v, reg);
             SetLine(r);
-            if (closing) Emit(OpCode.Close, 0);
+            RunDefersPreserving(reg + 1);
+            if (hasTbc) Emit(OpCode.Close, 0);
             Emit(OpCode.Return, reg, 2);
             return;
         }
@@ -977,7 +1062,7 @@ public sealed class BytecodeCompiler
         for (int i = 0; i < n; i++)
         {
             Expr v = r.Values[i];
-            if (i == n - 1 && IsMulti(v))
+            if (i == n - 1 && IsMulti(v) && !hasDefers)
             {
                 Multi(v, -1);
                 open = true;
@@ -985,7 +1070,8 @@ public sealed class BytecodeCompiler
             else ExprTo(v, Alloc());
         }
         SetLine(r);
-        if (closing) Emit(OpCode.Close, 0, open ? 1 : 0);
+        RunDefersPreserving(@base + n);
+        if (hasTbc) Emit(OpCode.Close, 0, open ? 1 : 0);
         Emit(OpCode.Return, @base, open ? 0 : n + 1);
     }
 
@@ -1168,6 +1254,9 @@ public sealed class BytecodeCompiler
                     }
                     break;
                 }
+            case CallExpr { IsNewTypeCast: true } ntCall:
+                ExprTo(ntCall.Args[0], dst);
+                break;
             case CallExpr when IsIntrinsicCall(e, out MathFn mathFn):
                 {
                     int arg = ExprToAnyReg(((CallExpr)e).Args[0]);

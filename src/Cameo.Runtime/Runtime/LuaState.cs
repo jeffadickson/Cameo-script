@@ -553,6 +553,8 @@ public sealed partial class LuaState
 
     /// <summary>Metatable for Cameo <c>Result&lt;T, E&gt;</c> userdata when the Result prelude is opened.</summary>
     internal Table? ResultMeta;
+    internal Table? WrappedErrorMeta;
+    internal Table? BytesBufferMeta;
 
     private bool _hermeticEnvFrozen;
 

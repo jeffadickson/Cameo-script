@@ -1667,6 +1667,9 @@ public sealed partial class TypeChecker
                         Err(b, $"cannot compare incompatible physical dimensions: {Disp(l)} and {Disp(r)}");
                     return PrimType.Boolean;
                 }
+                if (l is NewType lntc && r is NewType rntc && ReferenceEquals(lntc, rntc)
+                    && (IsNumeric(lntc.Underlying) || IsStringLike(lntc.Underlying)))
+                    return PrimType.Boolean;
                 if (Loose(l) || Loose(r)) return PrimType.Boolean;
                 if (IsNumeric(l) && IsNumeric(r)) return PrimType.Boolean;
                 if (IsStringLike(l) && IsStringLike(r)) return PrimType.Boolean;
@@ -1761,6 +1764,15 @@ public sealed partial class TypeChecker
                             LaxArity = lf.LaxArity,
                         };
                     }
+                    if (l is NewType lntb && IsNumeric(lntb.Underlying))
+                    {
+                        if (op is BinaryOp.Shl or BinaryOp.Shr or BinaryOp.AShr && (IsNumeric(r) || (r is NewType rntsh && ReferenceEquals(lntb, rntsh))))
+                            return lntb;
+                        if (r is NewType rntb && ReferenceEquals(lntb, rntb))
+                            return lntb;
+                        Bad();
+                        return lntb;
+                    }
                     if ((IsNumeric(l) || Loose(l)) && (IsNumeric(r) || Loose(r))) return PrimType.Integer;
                     TType? m = MetaResult(l, r, mn!, b);
                     if (m != null) return m;
@@ -1782,6 +1794,8 @@ public sealed partial class TypeChecker
                         return Bad();
                     }
                     // arithmetic
+                    if (l is NewType lnta && r is NewType rnta && ReferenceEquals(lnta, rnta) && IsNumeric(lnta.Underlying))
+                        return lnta;
                     if (TryCheckQuantityBinary(b, op, l, r, out TType qres))
                         return qres;
                     if (IsNumeric(l) && IsNumeric(r))
@@ -1815,6 +1829,7 @@ public sealed partial class TypeChecker
             case UnaryOp.Neg:
                 if (IsNumeric(t)) return t;
                 if (Loose(t)) return t;
+                if (t is NewType ntn && IsNumeric(ntn.Underlying)) return ntn;
                 if (t is QuantityType qt && ReferenceEquals(qt.Def, _quantityDefinition)) return qt;
                 if (t is BitVecType bvn) return bvn;
                 {
@@ -1825,6 +1840,7 @@ public sealed partial class TypeChecker
                 return PrimType.Unknown;
             case UnaryOp.BNot:
                 if (IsNumeric(t) || Loose(t)) return PrimType.Integer;
+                if (t is NewType ntb && IsNumeric(ntb.Underlying)) return ntb;
                 if (t is BitVecType bvb) return bvb;
                 if (LookupField(t, "__bnot", true) is FuncType bf) return bf.Returns.Count > 0 && bf.TypeParams == null ? bf.Returns[0] : PrimType.Unknown;
                 Err(u, $"cannot use operator '~' on type {Disp(ot)}");
@@ -1840,7 +1856,7 @@ public sealed partial class TypeChecker
                 }
                 if (t is InstType pk && pk.Def.Name.EndsWith("PackTable", StringComparison.Ordinal) && LookupField(t, "__len", true) == null)
                     Warn(u, "using the '#' operator on a PackTable may produce unexpected results. Use '.n' instead");
-                if (IsStringLike(t) || IsTableLike(t) || Loose(t) || IsAny(t))
+                if (IsStringLike(t) || IsTableLike(t) || Loose(t) || IsAny(t) || (t is NewType ntl && IsStringLike(ntl.Underlying)))
                 {
                     if (LookupField(t, "__len", true) is FuncType lf && lf.TypeParams == null && lf.Returns.Count > 0) return lf.Returns[0];
                     return PrimType.Integer;
@@ -1865,6 +1881,53 @@ public sealed partial class TypeChecker
 
     private Multi CheckCall(Node at, Expr callee, List<Expr> args, TType? expected)
     {
+        // Go-style distinct newtype constructor `TaskId(expr)` and primitive unwrap `integer(taskId)`.
+        if (at is CallExpr ntCall && callee is NameExpr ntName)
+        {
+            VarInfo? ntVar = Look(_scope, ntName.Name);
+            if (ntVar is { TypeDef: NewType nt, Type: null })
+            {
+                MarkUsed(_scope, ntName.Name);
+                if (args.Count != 1)
+                {
+                    CheckArgsLoosely(args);
+                    Err(at, $"type conversion '{nt.Name}(...)' expects exactly one argument");
+                }
+                else
+                {
+                    TType argT = CheckExpr(args[0], nt.Underlying);
+                    // Allow converting from underlying type OR from another distinct newtype with the same underlying
+                    TType unwrappedArg = argT is NewType otherNt ? otherNt.Underlying : argT;
+                    AssignCheck(args[0], unwrappedArg, nt.Underlying, $"conversion to {nt.Name}");
+                    ntCall.IsNewTypeCast = true;
+                }
+                return new Multi(nt);
+            }
+            if (ntVar == null && args.Count == 1 && ntName.Name is "integer" or "number" or "string" or "boolean")
+            {
+                PrimType primTarget = ntName.Name switch
+                {
+                    "integer" => PrimType.Integer,
+                    "number" => PrimType.Number,
+                    "string" => PrimType.String,
+                    _ => PrimType.Boolean,
+                };
+                TType argT = Widen(CheckExpr(args[0]));
+                if (argT is NewType srcNt)
+                {
+                    AssignCheck(args[0], srcNt.Underlying, primTarget, $"conversion from {srcNt.Name} to {ntName.Name}");
+                    ntCall.IsNewTypeCast = true;
+                    return new Multi(primTarget);
+                }
+                if (Assignable(argT, primTarget))
+                {
+                    ntCall.IsNewTypeCast = true;
+                    return new Multi(primTarget);
+                }
+                Err(at, $"cannot convert {Disp(argT)} to {ntName.Name}");
+                return new Multi(primTarget);
+            }
+        }
         if (_resultDefinition != null && callee is NameExpr constructor
             && Look(_scope, constructor.Name) is { } binding
             && (ReferenceEquals(binding, _okConstructor) || ReferenceEquals(binding, _errConstructor)))

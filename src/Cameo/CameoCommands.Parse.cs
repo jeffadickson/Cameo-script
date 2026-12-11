@@ -7,7 +7,7 @@ public static partial class CameoCommands
 {
     /// <summary>The supported operation set. MCP transport is a separately tracked capability.</summary>
     public static IReadOnlyList<CameoCommandDescriptor> Descriptions { get; } = Array.AsReadOnly<CameoCommandDescriptor>([
-        new("cameo.check", "check [--json] <file.cameo>...", nameof(CameoCheckCommand), CameoUndoPolicy.NotApplicable),
+        new("cameo.check", "check [--json] [--strict] <file.cameo>...", nameof(CameoCheckCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.run", "run [options] <file.cameo> [args...]", nameof(CameoRunCommand), CameoUndoPolicy.ScriptOwned),
         new("cameo.eval", "[-n|-p] [-a] [-F sep] [-i[.bak]] [--begin code] [--end code] -e <code> [args|files...]", nameof(CameoEvalCommand), CameoUndoPolicy.ScriptOwned),
         new("cameo.dump", "dump [--no-check] <file.cameo>", nameof(CameoDumpCommand), CameoUndoPolicy.NotApplicable),
@@ -38,14 +38,15 @@ public static partial class CameoCommands
         if(args[0]=="embed") return ParseEmbed(args);
         if(args[0]=="check")
         {
-            bool json=false; var files=new List<string>();
+            bool json=false, strict=false; var files=new List<string>();
             foreach(string item in args.Skip(1))
             {
                 if(item=="--json")json=true;
+                else if(item=="--strict")strict=true;
                 else if(item.StartsWith('-'))return Invalid($"Unknown check option: {item}");
                 else files.Add(item);
             }
-            return files.Count==0 ? Invalid("check requires at least one file") : new(new CameoCheckCommand(files.ToArray(),json),null);
+            return files.Count==0 ? Invalid("check requires at least one file") : new(new CameoCheckCommand(files.ToArray(),json,strict),null);
         }
         if(IsEvalInvocation(args)) return ParseEval(args);
         int i=args[0]=="run" ? 1 : args[0].EndsWith(".cameo",StringComparison.OrdinalIgnoreCase) ? 0 : -1;

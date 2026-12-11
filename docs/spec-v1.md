@@ -21,7 +21,7 @@ Cameo 1.0 is a statically typed, deterministic, embeddable scripting language co
 
 - **Comments:** `// ...` (line), `/* ... */` (nestable block), `//#pragma ...` (checker pragma).
 - **Identifiers:** `[A-Za-z_][A-Za-z0-9_]*`.
-- **Keywords:** `and`, `as`, `break`, `catch`, `continue`, `do`, `else`, `enum`, `export`, `extends`, `false`, `fn`, `for`, `from`, `function`, `global`, `goto`, `if`, `implements`, `import`, `in`, `interface`, `is`, `let`, `local`, `match`, `mut`, `nil`, `not`, `or`, `readonly`, `record`, `repeat`, `require`, `return`, `self`, `static`, `then`, `true`, `try`, `type`, `union`, `until`, `using`, `var`, `where`, `while`, `with`.
+- **Keywords:** `and`, `as`, `break`, `catch`, `continue`, `defer`, `do`, `else`, `enum`, `export`, `extends`, `false`, `fn`, `for`, `from`, `function`, `global`, `goto`, `if`, `implements`, `import`, `in`, `interface`, `is`, `let`, `local`, `match`, `mut`, `nil`, `not`, `or`, `readonly`, `record`, `repeat`, `require`, `return`, `self`, `static`, `then`, `true`, `try`, `type`, `union`, `until`, `using`, `var`, `where`, `while`, `with`.
 - **Literals:**
   - Integers: decimal (`42`), hex (`0x2A`).
   - Floats: `3.14`, `1e-6`, `0x1.8p2`. (In Cameo mode, `.` followed immediately by `.` is NOT consumed by number lexing so range patterns `0..=100` and `0..10` tokenize cleanly.)
@@ -50,10 +50,16 @@ Statement     := ExportDecl
                | WhileStat
                | ForStat
                | DoBlock
+               | DeferStat
                | UsingStat
                | ReturnStat
                | BreakStat | ContinueStat
                | AssignOrCallStat ;
+
+DeferStat     := "defer" ( BraceBlock | Statement ) ;
+LoopLabel     := Ident ":" ( ForStat | WhileStat ) ;
+IfInitStat    := "if" ( LetDecl | VarDecl ) ";" Expr BraceBlock ... ;
+DistinctType  := [ "global" ] "type" Ident Type ;
 
 ExportDecl    := "export" ( FnDecl | LetDecl | VarDecl | RecordDecl | UnionDecl | InterfaceDecl | EnumDecl | TypeAliasDecl ) ;
 ImportDecl    := "import" ( "{" ImportItem { "," ImportItem } "}" | Ident ) "from" StringLit ;
@@ -188,7 +194,7 @@ When running in `Hermetic` mode:
 
 ## 9. CLI, Language Server & Reference Examples
 
-- `cameo check [--json] <file.cameo>...` — static type check (human or JSON diagnostics).
+- `cameo check [--json] [--strict] <file.cameo>...` — static type check (human or JSON diagnostics; `--strict` rejects legacy Lua/Teal synonyms and promotes unused diagnostics to errors).
 - `cameo run [--hermetic|--sandboxed] [--jit] [--max-steps N] [--timeout S] <file.cameo> [args...]` — execute script.
 - `cameo fmt [--check] [--migrate] <file.cameo>...` — canonical 4-space formatter.
 - `cameo test [--json] <file.cameo>...` — isolated test runner.

@@ -156,6 +156,9 @@ internal sealed class Resolver
             case DoStat d:
                 Block(d.Body);
                 break;
+            case DeferStat df:
+                Block(df.Body);
+                break;
             case WhileStat w:
                 Expression(w.Cond);
                 Block(w.Body);
@@ -317,7 +320,7 @@ internal sealed class Resolver
                 Expression(i.Key);
                 break;
             case CallExpr c:
-                Expression(c.Callee);
+                if (!c.IsNewTypeCast) Expression(c.Callee);
                 foreach (Expr a in c.Args) Expression(a);
                 break;
             case MethodCallExpr m:

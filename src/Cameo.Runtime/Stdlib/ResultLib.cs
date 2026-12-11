@@ -24,6 +24,47 @@ internal static class ResultLib
             Value.FromUserdata(new TaggedResult(target.ResultMeta ?? meta, Success, copyChild(Payload)));
     }
 
+    /// <summary>Go-style contextual error wrapper preserving the typed cause chain.</summary>
+    internal sealed class WrappedError(Table meta, string message, Value cause) : IUserdata, IFreezable, IValueTransferable
+    {
+        public string TypeName => "WrappedError";
+        public Table? Metatable { get => meta; set { } }
+        public string Message { get; } = message;
+        public Value Cause { get; } = cause;
+        public bool IsFrozen => true;
+
+        public void Freeze(HashSet<object> visited)
+        {
+            if (!visited.Add(this)) return;
+            CollectionsLib.FreezeValue(Cause, visited);
+        }
+
+        public Value TransferTo(LuaState target, Func<Value, Value> copyChild) =>
+            Value.FromUserdata(new WrappedError(target.WrappedErrorMeta ?? meta, Message, copyChild(Cause)));
+
+        public string FormatChain(LuaState L)
+        {
+            var sb = new System.Text.StringBuilder();
+            Value cur = Value.FromUserdata(this);
+            int depth = 0;
+            while (!cur.IsNil && depth++ < 64)
+            {
+                if (sb.Length > 0) sb.Append(": ");
+                if (cur.O is WrappedError we)
+                {
+                    sb.Append(we.Message);
+                    cur = we.Cause;
+                }
+                else
+                {
+                    sb.Append(L.ToStringMeta(cur));
+                    break;
+                }
+            }
+            return sb.ToString();
+        }
+    }
+
     internal static void Open(LuaState state)
     {
         var methods = new Table();
@@ -178,6 +219,71 @@ internal static class ResultLib
             if (!result.Success) c.L.Call1(fn, result.Payload);
             return c.Return(c[0]);
         });
+        // WrappedError + Error module (Go-style contextual error wrapping: Error.wrap/unwrap/is/root/chain)
+        var errMethods = new Table();
+        var errMeta = new Table();
+        errMeta.SetStr("__index", Value.FromTable(errMethods));
+        errMeta.SetStr("__metatable", Value.FromText("WrappedError"));
+        state.Register(errMeta, "__eq", static (ref CallContext c) =>
+        {
+            if (c[0].O is not WrappedError a || c[1].O is not WrappedError b) return c.Return(false);
+            return c.Return(a.Message == b.Message && c.L.Equals(a.Cause, b.Cause));
+        });
+        state.Register(errMeta, "__tostring", static (ref CallContext c) =>
+        {
+            WrappedError we = CheckWrapped(ref c);
+            return c.Return(we.FormatChain(c.L));
+        });
+        state.WrappedErrorMeta = errMeta;
+
+        state.RegisterInstance<WrappedError>(errMethods, "message", static (ref CallContext c) => c.Return(CheckWrapped(ref c).Message));
+        state.RegisterInstance<WrappedError>(errMethods, "cause", static (ref CallContext c) => c.Return(CheckWrapped(ref c).Cause));
+        state.RegisterInstance<WrappedError>(errMethods, "unwrap", static (ref CallContext c) => c.Return(CheckWrapped(ref c).Cause));
+        state.RegisterInstance<WrappedError>(errMethods, "kind", static (ref CallContext c) =>
+        {
+            Value cur = Value.FromUserdata(CheckWrapped(ref c));
+            int depth = 0;
+            while (cur.O is WrappedError we && depth++ < 64) cur = we.Cause;
+            if (cur.O is Table t) return c.Return(t.GetStr("kind"));
+            return c.Return(Value.Nil);
+        });
+        state.RegisterInstance<WrappedError>(errMethods, "is", static (ref CallContext c) =>
+            c.Return(ErrorMatches(c.L, Value.FromUserdata(CheckWrapped(ref c)), c[1])));
+        state.RegisterInstance<WrappedError>(errMethods, "chain", static (ref CallContext c) =>
+            c.Return(Value.FromUserdata(BuildErrorChain(c.L, Value.FromUserdata(CheckWrapped(ref c))))));
+
+        state.RegisterInstance<TaggedResult>(methods, "withContext", (ref CallContext c) =>
+        {
+            var result = Check(ref c);
+            string msg = c.CheckString(1);
+            if (result.Success) return c.Return(c[0]);
+            var wrapped = new WrappedError(errMeta, msg, result.Payload);
+            return c.Return(Value.FromUserdata(new TaggedResult(meta, false, Value.FromUserdata(wrapped))));
+        });
+
+        var errModule = new Table();
+        state.Register(errModule, "wrap", (ref CallContext c) =>
+        {
+            string msg = c.CheckString(0);
+            Value cause = c[1];
+            return c.Return(Value.FromUserdata(new WrappedError(errMeta, msg, cause)));
+        });
+        state.Register(errModule, "unwrap", static (ref CallContext c) =>
+            c.Return(c[0].O is WrappedError we ? we.Cause : Value.Nil));
+        state.Register(errModule, "root", static (ref CallContext c) =>
+        {
+            Value cur = c[0];
+            int depth = 0;
+            while (cur.O is WrappedError we && depth++ < 64) cur = we.Cause;
+            return c.Return(cur);
+        });
+        state.Register(errModule, "is", static (ref CallContext c) =>
+            c.Return(ErrorMatches(c.L, c[0], c[1])));
+        state.Register(errModule, "chain", static (ref CallContext c) =>
+            c.Return(Value.FromUserdata(BuildErrorChain(c.L, c[0]))));
+        state.Globals.SetStr("Error", Value.FromTable(errModule));
+        state.LoadedModules.SetStr("Error", Value.FromTable(errModule));
+
         // Keep ordinary module edits away from instance dispatch. Lowered try
         // trusts the instance tag check before retyping an error-only result.
         var module = new Table();
@@ -185,6 +291,52 @@ internal static class ResultLib
         state.Globals.SetStr("Result", Value.FromTable(module));
         state.Register(state.Globals, "ok", (ref CallContext c) => Create(ref c, meta, true));
         state.Register(state.Globals, "err", (ref CallContext c) => Create(ref c, meta, false));
+    }
+
+    private static WrappedError CheckWrapped(ref CallContext c) =>
+        c[0].O as WrappedError ?? throw c.TypeError(0, "WrappedError");
+
+    private static bool ErrorMatches(LuaState L, Value err, Value target)
+    {
+        Value cur = err;
+        int depth = 0;
+        while (!cur.IsNil && depth++ < 64)
+        {
+            if (L.Equals(cur, target)) return true;
+            if (target.IsString && cur.O is Table t)
+            {
+                Value k = t.GetStr("kind");
+                if (k.IsString && k.AsString == target.AsString) return true;
+            }
+            if (cur.O is WrappedError we)
+            {
+                if (target.IsString && we.Message == target.AsString) return true;
+                cur = we.Cause;
+            }
+            else break;
+        }
+        return false;
+    }
+
+    private static LuaList BuildErrorChain(LuaState L, Value err)
+    {
+        var list = new LuaList(L);
+        Value cur = err;
+        int depth = 0;
+        while (!cur.IsNil && depth++ < 64)
+        {
+            if (cur.O is WrappedError we)
+            {
+                list.Items.Add(Value.FromText(we.Message));
+                cur = we.Cause;
+            }
+            else
+            {
+                list.Items.Add(Value.FromText(L.ToStringMeta(cur)));
+                break;
+            }
+        }
+        return list;
     }
 
     private static int Create(ref CallContext c, Table meta, bool success)

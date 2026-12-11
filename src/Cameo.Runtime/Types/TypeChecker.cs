@@ -30,6 +30,7 @@ internal sealed class VarInfo
     public bool Resolving;
     public List<TypeParam>? AliasParamNodes;
     public List<TypeVar>? AliasParams;
+    public bool IsDistinct;
 }
 
 internal sealed class Scope
@@ -335,6 +336,8 @@ public sealed partial class TypeChecker
 
     /// <summary>When true, <see cref="Check"/> populates <see cref="CheckResult.Symbols"/> and <see cref="CheckResult.Globals"/> for IDE/LSP tools.</summary>
     public bool CollectSymbols { get; set; }
+    /// <summary>When true (<c>cameo check --strict</c>), reject legacy Lua/Teal synonyms and promote unused diagnostics to errors.</summary>
+    public bool Strict { get; set; }
 
     public CheckResult Check(Chunk chunk)
     {
@@ -366,6 +369,8 @@ public sealed partial class TypeChecker
         _isCameo = chunk.IsCameo;
         _errors = result.Errors;
         _warnings = result.Warnings;
+        if (Strict && chunk.StrictDiagnostics is { Count: > 0 } strictDiags)
+            _errors.AddRange(strictDiags);
         LoadPragmas(chunk);
         _scope = new Scope(_globals);
         _silent = 0;
@@ -587,11 +592,16 @@ public sealed partial class TypeChecker
                 if (_assignedDecls.Contains(v.DeclNode) && kind == "variable") msg = $"variable {v.Name} (of type {tys}) is never read";
                 else msg = ty == null || IsUnknown(ty) ? $"unused {kind} {v.Name}" : $"unused {kind} {v.Name}: {tys}";
             }
-            _warnings.Add(new Diagnostic(t.File, t.At.Line, t.At.Col, msg, true));
+            if (Strict) _errors.Add(new Diagnostic(t.File, t.At.Line, t.At.Col, "CAMEO-STRICT: " + msg));
+            else _warnings.Add(new Diagnostic(t.File, t.At.Line, t.At.Col, msg, true));
         }
         foreach (var (l, s) in _labelDecls)
             if (s.UsedLabels == null || !s.UsedLabels.Contains(l.Name))
-                _warnings.Add(new Diagnostic(_file, l.Line, l.Col, $"unused label ::{l.Name}::", true));
+            {
+                string lmsg = l.IsCameoLoopLabel ? $"unused loop label '{l.Name}:'" : $"unused label ::{l.Name}::";
+                if (Strict) _errors.Add(new Diagnostic(_file, l.Line, l.Col, "CAMEO-STRICT: " + lmsg));
+                else _warnings.Add(new Diagnostic(_file, l.Line, l.Col, lmsg, true));
+            }
     }
 
     private void Warn(Node at, string msg)
@@ -661,8 +671,15 @@ public sealed partial class TypeChecker
             TType t = node is RequireTypeNode rq ? ResolveRequireType(rq)
                 : node is NameTypeNode nd ? ResolveNameType(nd, scope, true)
                 : ResolveType(node, scope);
-            v.TypeDef = t;
-            if (t is RecordType { IsInterface: false } || t is InstType { Def.IsInterface: false }) v.Type = t;
+            if (v.IsDistinct)
+            {
+                v.TypeDef = new NewType(v.Name, t);
+            }
+            else
+            {
+                v.TypeDef = t;
+                if (t is RecordType { IsInterface: false } || t is InstType { Def.IsInterface: false }) v.Type = t;
+            }
         }
         finally
         {

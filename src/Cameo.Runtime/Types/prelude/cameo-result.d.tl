@@ -1,3 +1,22 @@
+global record WrappedError
+   userdata
+   message: function(self): string
+   cause: function(self): any
+   unwrap: function(self): any
+   kind: function(self): string
+   is: function(self, any): boolean
+   chain: function(self): List<string>
+   metamethod __eq: function(WrappedError, WrappedError): boolean
+end
+
+global record Error
+   wrap: function(string, any): WrappedError
+   unwrap: function(any): any
+   root: function(any): any
+   is: function(any, any): boolean
+   chain: function(any): List<string>
+end
+
 -- The checker supplies the expected Result type for direct constructor calls.
 global record Result<T, E>
    userdata
@@ -14,6 +33,7 @@ global record Result<T, E>
    unwrapOrElse: function(self, function(E): T): T
    map: function<U>(self, function(T): U): Result<U, E>
    mapErr: function<F>(self, function(E): F): Result<T, F>
+   withContext: function(self, string): Result<T, WrappedError>
    andThen: function<U>(self, function(T): Result<U, E>): Result<U, E>
    orElse: function<F>(self, function(E): Result<T, F>): Result<T, F>
    tap: function(self, function(T)): Result<T, E>
@@ -23,3 +43,13 @@ end
 
 global ok <const>: function(any): userdata
 global err <const>: function(any): userdata
+
+global record TaskScope
+   userdata
+   run: function<T>(function(TaskScope): T): Result<T, FutureError>
+   run: function<T>(Context, function(TaskScope): T): Result<T, FutureError>
+   errGroup: function<T>(function(TaskScope): T): Result<T, FutureError>
+   errGroup: function<T>(Context, function(TaskScope): T): Result<T, FutureError>
+   ctx: function(self): Context
+   spawn: function<T>(self, function(): T): Future<T>
+end

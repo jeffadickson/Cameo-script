@@ -252,6 +252,8 @@ public sealed class CallExpr : Expr
     public List<Expr> Args = new();
     /// <summary>Optional parallel parameter names for Cameo named arguments (<c>f(a = 1, b = 2)</c>); null if all positional.</summary>
     public List<string?>? ArgNames;
+    /// <summary>Set by the type checker for zero-overhead distinct newtype constructor/unwrap conversions (<c>TaskId(x)</c>, <c>integer(t)</c>).</summary>
+    public bool IsNewTypeCast;
 }
 
 /// <summary><c>obj:name(args)</c></summary>
@@ -591,7 +593,18 @@ public sealed class AssignStat : Stat
 }
 
 public sealed class CallStat : Stat { public Expr Call = null!; }
-public sealed class DoStat : Stat { public Block Body = null!; }
+public sealed class DoStat : Stat
+{
+    public Block Body = null!;
+    /// <summary>True when synthesized by a Go-style scoped <c>if let/var ...; cond { ... }</c> statement.</summary>
+    public bool IsIfInitScope;
+}
+/// <summary>Lexical scope-exit cleanup: <c>defer expr</c> or <c>defer { ... }</c> (runs LIFO on every exit from the enclosing block).</summary>
+public sealed class DeferStat : Stat
+{
+    public Block Body = null!;
+    public bool IsBlock;
+}
 public sealed class WhileStat : Stat { public Expr Cond = null!; public Block Body = null!; }
 public sealed class RepeatStat : Stat { public Block Body = null!; public Expr Cond = null!; }
 
@@ -650,6 +663,8 @@ public sealed class ReturnStat : Stat
     public bool CameoErrorPropagation;
     /// <summary>The try-operand capture this propagation belongs to, if any.</summary>
     public LocalStat? CameoTrySource;
+    /// <summary>Expected return count from the enclosing function signature (used when defers run before returning).</summary>
+    public int ExpectedReturnCount;
 }
 /// <summary><c>break</c>, or <c>break name</c> for the enclosing loop labelled <c>::name::</c> (an extension).</summary>
 public sealed class BreakStat : Stat { public string? Label; }
@@ -657,7 +672,12 @@ public sealed class BreakStat : Stat { public string? Label; }
 /// of the enclosing loop labelled <c>::name::</c> (an extension to Teal).</summary>
 public sealed class ContinueStat : Stat { public string? Label; }
 public sealed class GotoStat : Stat { public string Label = ""; }
-public sealed class LabelStat : Stat { public string Name = ""; }
+public sealed class LabelStat : Stat
+{
+    public string Name = "";
+    /// <summary>True for Cameo loop label syntax (<c>outer: for ...</c> / <c>outer: while ...</c>).</summary>
+    public bool IsCameoLoopLabel;
+}
 
 public enum TypeDeclKind { Record, Interface, Enum, Alias }
 
@@ -689,6 +709,8 @@ public sealed class TypeDeclStat : Stat
     public Expr? AliasValueExpr;
     /// <summary>Set by the resolver: true when this declaration creates a variable.</summary>
     public bool DeclaresValue;
+    /// <summary>True for Go-style distinct nominal newtypes (<c>type TaskId integer</c>, without <c>=</c>).</summary>
+    public bool IsDistinct;
 }
 
 /// <summary><c>local macroexp name(...) return expr end</c></summary>
@@ -745,6 +767,8 @@ public sealed class Chunk : Node
     public List<SourceComment>? Comments;
     /// <summary>Structured annotations collected from comment trivia (<c>// @req[...]</c>) and native <c>@name(...)</c> statements.</summary>
     public List<SourceAnnotation>? Annotations;
+    /// <summary>Legacy Lua/Teal surface diagnostics recorded when parsing Cameo code (reported under <c>--strict</c>).</summary>
+    public List<Diagnostic>? StrictDiagnostics;
 }
 
 // =====================================================================

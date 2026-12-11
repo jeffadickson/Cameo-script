@@ -73,6 +73,7 @@ public static partial class CameoCommands
                     {
                         if(!File.Exists(path)){diagnostics.Add(new("CAMEOCLI003","Source file not found",path));continue;}
                         using var engine=new CameoEngine();
+                        engine.Runtime.StrictCheck = check.Strict;
                         diagnostics.AddRange(engine.CheckFile(path).Select(ConvertDiagnostic));
                         diagnostics.AddRange(engine.Runtime.Warnings.Select(d =>
                             d.Message.StartsWith("internal type checker error:",StringComparison.Ordinal)

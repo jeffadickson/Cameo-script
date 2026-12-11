@@ -138,6 +138,7 @@ pub enum StatKind {
     TypeDecl {
         name: String,
         is_global: bool,
+        is_distinct: bool,
         ty: Option<TypeNode>,
     },
     If {
@@ -163,8 +164,16 @@ pub enum StatKind {
     Do {
         body: Vec<Stat>,
     },
-    Break,
-    Continue,
+    Defer {
+        is_block: bool,
+        body: Vec<Stat>,
+    },
+    Break {
+        label: Option<String>,
+    },
+    Continue {
+        label: Option<String>,
+    },
     Other(String),
 }
 
@@ -449,10 +458,13 @@ fn serialize_stat(s: &Stat) -> JsonValue {
             o.insert("body", serialize_func_body(body));
             o
         }
-        StatKind::TypeDecl { name, is_global, ty } => {
+        StatKind::TypeDecl { name, is_global, is_distinct, ty } => {
             let mut o = base_node("TypeDeclStat", s.span);
             o.insert("name", JsonValue::Str(name.clone()));
             o.insert("isGlobal", JsonValue::Bool(*is_global));
+            if *is_distinct {
+                o.insert("isDistinct", JsonValue::Bool(true));
+            }
             if let Some(t) = ty {
                 o.insert("type", serialize_type(t));
             }
@@ -501,8 +513,26 @@ fn serialize_stat(s: &Stat) -> JsonValue {
             o.insert("body", serialize_block(body));
             o
         }
-        StatKind::Break => base_node("BreakStat", s.span),
-        StatKind::Continue => base_node("ContinueStat", s.span),
+        StatKind::Defer { is_block, body } => {
+            let mut o = base_node("DeferStat", s.span);
+            o.insert("isBlock", JsonValue::Bool(*is_block));
+            o.insert("body", serialize_block(body));
+            o
+        }
+        StatKind::Break { label } => {
+            let mut o = base_node("BreakStat", s.span);
+            if let Some(l) = label {
+                o.insert("label", JsonValue::Str(l.clone()));
+            }
+            o
+        }
+        StatKind::Continue { label } => {
+            let mut o = base_node("ContinueStat", s.span);
+            if let Some(l) = label {
+                o.insert("label", JsonValue::Str(l.clone()));
+            }
+            o
+        }
         StatKind::Other(k) => base_node(k, s.span),
     };
 

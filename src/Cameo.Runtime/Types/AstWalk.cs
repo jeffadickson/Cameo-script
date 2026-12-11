@@ -136,6 +136,7 @@ internal static class AstWalk
                 break;
             case ReturnStat r: foreach (Expr v in r.Values) AssignedInExpr(v, into); break;
             case DoStat d: AssignedNames(d.Body, into); break;
+            case DeferStat df: AssignedNames(df.Body, into); break;
             case WhileStat w: AssignedNames(w.Body, into); break;
             case RepeatStat r: AssignedNames(r.Body, into); break;
             case IfStat i:
@@ -164,6 +165,7 @@ internal static class AstWalk
         {
             case GotoStat g when g.Label == label: yield return g; break;
             case DoStat d: foreach (var g in Gotos(d.Body, label)) yield return g; break;
+            case DeferStat df: foreach (var g in Gotos(df.Body, label)) yield return g; break;
             case WhileStat w: foreach (var g in Gotos(w.Body, label)) yield return g; break;
             case RepeatStat r: foreach (var g in Gotos(r.Body, label)) yield return g; break;
             case IfStat i:

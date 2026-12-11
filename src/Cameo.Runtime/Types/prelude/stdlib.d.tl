@@ -139,6 +139,8 @@ global record io
    tmpfile: function(): FILE
    type: function(any): FileType
    write: function((string | number)...): FILE, string, integer
+   buffer: function(? string): BytesBuffer
+   copy: function(Writer, Reader, ? integer): integer
 end
 
 global record FILE

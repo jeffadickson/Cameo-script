@@ -314,6 +314,7 @@ enum class NamespaceId : uint16_t {
     Dbg = 3,
     Ptr = 4,
     String = 5,
+    MemView = 6,
 };
 
 enum class StandardHostId : uint16_t {
@@ -426,6 +427,61 @@ enum class BuiltinId : uint16_t {
     DbgExpectEq = 268,
     DbgHexdumpBuiltin = 269,
     DbgLogHexBuiltin = 270,
+    // Fallible & signed Ptr reads (280..299)
+    PtrTryRead8 = 280,
+    PtrTryRead16 = 281,
+    PtrTryRead32 = 282,
+    PtrTryRead64 = 283,
+    PtrTryRead8At = 284,
+    PtrTryRead16At = 285,
+    PtrTryRead32At = 286,
+    PtrTryRead64At = 287,
+    PtrRead8S = 288,
+    PtrRead16S = 289,
+    PtrRead32S = 290,
+    PtrRead8SAt = 291,
+    PtrRead16SAt = 292,
+    PtrRead32SAt = 293,
+    PtrTryRead8S = 294,
+    PtrTryRead16S = 295,
+    PtrTryRead32S = 296,
+    PtrTryRead8SAt = 297,
+    PtrTryRead16SAt = 298,
+    PtrTryRead32SAt = 299,
+    // Global peek*/poke* shorthands (300..310)
+    Peek8 = 300,
+    Peek16 = 301,
+    Peek32 = 302,
+    Peek64 = 303,
+    Peek8S = 304,
+    Peek16S = 305,
+    Peek32S = 306,
+    Poke8 = 307,
+    Poke16 = 308,
+    Poke32 = 309,
+    Poke64 = 310,
+    // Zero-heap bounded MemView slice builtins (315..335)
+    PtrSlice = 315,
+    MemViewBase = 316,
+    MemViewLen = 317,
+    MemViewIsEmpty = 318,
+    MemViewSub = 319,
+    MemViewRead8 = 320,
+    MemViewRead16 = 321,
+    MemViewRead32 = 322,
+    MemViewRead64 = 323,
+    MemViewTryRead8 = 324,
+    MemViewTryRead16 = 325,
+    MemViewTryRead32 = 326,
+    MemViewTryRead64 = 327,
+    MemViewRead8S = 328,
+    MemViewRead16S = 329,
+    MemViewRead32S = 330,
+    MemViewWrite8 = 331,
+    MemViewWrite16 = 332,
+    MemViewWrite32 = 333,
+    MemViewWrite64 = 334,
+    MemViewFill8 = 335,
     // Static-arena string.* builtins (350..373, zero-heap .bss arena)
     StrLen = 350,
     StrUpper = 351,
@@ -466,6 +522,7 @@ enum class ValueKind : uint8_t {
     BuiltinFn = 9,
     Box = 10,
     Ptr = 11,
+    MemView = 12,
 };
 
 /// Trivially copyable tagged VM value (16 bytes default; 8 bytes when CAMEO_EMBED_COMPACT_32=1).
@@ -528,6 +585,9 @@ struct Value {
 #endif
         return v;
     }
+    [[nodiscard]] static constexpr Value from_memview(uint16_t id) noexcept {
+        Value v; v.kind = ValueKind::MemView; v.bits_ = id; return v;
+    }
 
     [[nodiscard]] constexpr bool is_nil() const noexcept { return kind == ValueKind::Nil; }
     [[nodiscard]] constexpr bool is_bool() const noexcept { return kind == ValueKind::Bool; }
@@ -537,6 +597,7 @@ struct Value {
     [[nodiscard]] constexpr bool is_string() const noexcept { return kind == ValueKind::String; }
     [[nodiscard]] constexpr bool is_record() const noexcept { return kind == ValueKind::Record; }
     [[nodiscard]] constexpr bool is_ptr() const noexcept { return kind == ValueKind::Ptr; }
+    [[nodiscard]] constexpr bool is_memview() const noexcept { return kind == ValueKind::MemView; }
     [[nodiscard]] constexpr bool is_truthy() const noexcept {
         return kind != ValueKind::Nil && !(kind == ValueKind::Bool && bits_ == 0u);
     }
@@ -654,6 +715,7 @@ struct PoolWatermark {
     uint16_t record_slots_used{0};
     uint16_t dyn_strs_used{0};
     uint16_t str_arena_used{0};
+    uint16_t memviews_used{0};
 };
 
 /// Result of a VM invocation (value count + steps consumed + typed status).
@@ -1112,6 +1174,13 @@ class StaticVm {
     static_assert(MaxBreakpoints >= 1 && MaxBreakpoints <= 32);
 
     static constexpr size_t kMaxClosureUpvals = MaxClosures * 4u;
+    static constexpr size_t kMaxMemViews = 32u;
+
+    struct MemViewSlot {
+        uint64_t base{0};
+        uint64_t len{0};
+        bool used{false};
+    };
 
     struct Frame {
         uint16_t closure_id{0};
@@ -1180,6 +1249,8 @@ class StaticVm {
     RecordSlot records_[MaxRecords]{};
     RecordEntry record_entries_[MaxRecordSlots]{};
     HostBinding hosts_[MaxHostFunctions]{};
+    MemViewSlot memviews_[kMaxMemViews]{};
+    uint16_t memviews_used_{0};
 
     // Static AXI burst scratchpad & board MMIO window policy table
     uint32_t scratch_[ScratchWords]{};
@@ -1467,7 +1538,7 @@ public:
 
     /// Snapshot current pool usage (typically right after run_main()) for O(1) periodic reset.
     [[nodiscard]] PoolWatermark mark_pools() const noexcept {
-        return {boxes_used_, closures_used_, closure_upvals_used_, records_used_, record_slots_used_, dyn_strs_used_, str_arena_used_};
+        return {boxes_used_, closures_used_, closure_upvals_used_, records_used_, record_slots_used_, dyn_strs_used_, str_arena_used_, memviews_used_};
     }
 
     /// Reclaim any temporary records/boxes/closures/strings allocated after a saved PoolWatermark.
@@ -1503,6 +1574,10 @@ public:
         }
         if (mark.dyn_strs_used < dyn_strs_used_) dyn_strs_used_ = mark.dyn_strs_used;
         if (mark.str_arena_used < str_arena_used_) str_arena_used_ = mark.str_arena_used;
+        if (mark.memviews_used < memviews_used_) {
+            for (uint16_t i = mark.memviews_used; i < memviews_used_; ++i) memviews_[i] = MemViewSlot{};
+            memviews_used_ = mark.memviews_used;
+        }
     }
 
     /// Execute the top-level chunk (proto 0) to initialize globals/functions and capture exports.
@@ -1769,6 +1844,7 @@ private:
         for (size_t i = 0; i < MaxRecords; ++i) records_[i] = RecordSlot{};
         for (size_t i = 0; i < MaxRecordSlots; ++i) record_entries_[i] = RecordEntry{};
         for (size_t i = 0; i < ScratchWords; ++i) scratch_[i] = 0u;
+        for (size_t i = 0; i < kMaxMemViews; ++i) memviews_[i] = MemViewSlot{};
         boxes_used_ = 0;
         closures_used_ = 0;
         closure_upvals_used_ = 0;
@@ -1776,6 +1852,7 @@ private:
         record_slots_used_ = 0;
         dyn_strs_used_ = 0;
         str_arena_used_ = 0;
+        memviews_used_ = 0;
         module_exports_ = Value::nil();
         active_frame_count_ = 0;
         active_top_ = 0;
@@ -2343,6 +2420,31 @@ private:
         return n;
     }
 
+    [[nodiscard]] static constexpr int64_t sign_extend_val(uint64_t raw, uint8_t width) noexcept {
+        switch (width) {
+            case 1u: return static_cast<int64_t>(static_cast<int8_t>(static_cast<uint8_t>(raw)));
+            case 2u: return static_cast<int64_t>(static_cast<int16_t>(static_cast<uint16_t>(raw)));
+            case 4u: return static_cast<int64_t>(static_cast<int32_t>(static_cast<uint32_t>(raw)));
+            default: return static_cast<int64_t>(raw);
+        }
+    }
+
+    [[nodiscard]] bool alloc_memview(uint64_t base, uint64_t len, uint16_t& id_out) noexcept {
+        if (memviews_used_ >= kMaxMemViews) return false;
+        id_out = memviews_used_++;
+        memviews_[id_out] = MemViewSlot{base, len, true};
+        return true;
+    }
+
+    [[nodiscard]] bool view_bounds_ok(uint16_t vid, int64_t off, uint8_t width, uint64_t& addr_out) const noexcept {
+        if (vid >= memviews_used_ || !memviews_[vid].used || off < 0) return false;
+        const uint64_t uoff = static_cast<uint64_t>(off);
+        const uint64_t vlen = memviews_[vid].len;
+        if (uoff > vlen || static_cast<uint64_t>(width) > vlen - uoff) return false;
+        addr_out = memviews_[vid].base + uoff;
+        return true;
+    }
+
     [[nodiscard]] static Value resolve_ptr_method(StringView field) noexcept {
         if (detail::eq_sv(field, "addr")) return Value::from_builtin_fn(BuiltinId::PtrAddr);
         if (detail::eq_sv(field, "is_null")) return Value::from_builtin_fn(BuiltinId::PtrIsNull);
@@ -2351,10 +2453,21 @@ private:
         if (detail::eq_sv(field, "add")) return Value::from_builtin_fn(BuiltinId::PtrAdd);
         if (detail::eq_sv(field, "sub")) return Value::from_builtin_fn(BuiltinId::PtrSub);
         if (detail::eq_sv(field, "diff")) return Value::from_builtin_fn(BuiltinId::PtrDiff);
+        if (detail::eq_sv(field, "slice")) return Value::from_builtin_fn(BuiltinId::PtrSlice);
         if (detail::eq_sv(field, "read8")) return Value::from_builtin_fn(BuiltinId::PtrRead8);
         if (detail::eq_sv(field, "read16")) return Value::from_builtin_fn(BuiltinId::PtrRead16);
         if (detail::eq_sv(field, "read32")) return Value::from_builtin_fn(BuiltinId::PtrRead32);
         if (detail::eq_sv(field, "read64")) return Value::from_builtin_fn(BuiltinId::PtrRead64);
+        if (detail::eq_sv(field, "try_read8")) return Value::from_builtin_fn(BuiltinId::PtrTryRead8);
+        if (detail::eq_sv(field, "try_read16")) return Value::from_builtin_fn(BuiltinId::PtrTryRead16);
+        if (detail::eq_sv(field, "try_read32")) return Value::from_builtin_fn(BuiltinId::PtrTryRead32);
+        if (detail::eq_sv(field, "try_read64")) return Value::from_builtin_fn(BuiltinId::PtrTryRead64);
+        if (detail::eq_sv(field, "read8s")) return Value::from_builtin_fn(BuiltinId::PtrRead8S);
+        if (detail::eq_sv(field, "read16s")) return Value::from_builtin_fn(BuiltinId::PtrRead16S);
+        if (detail::eq_sv(field, "read32s")) return Value::from_builtin_fn(BuiltinId::PtrRead32S);
+        if (detail::eq_sv(field, "try_read8s")) return Value::from_builtin_fn(BuiltinId::PtrTryRead8S);
+        if (detail::eq_sv(field, "try_read16s")) return Value::from_builtin_fn(BuiltinId::PtrTryRead16S);
+        if (detail::eq_sv(field, "try_read32s")) return Value::from_builtin_fn(BuiltinId::PtrTryRead32S);
         if (detail::eq_sv(field, "write8")) return Value::from_builtin_fn(BuiltinId::PtrWrite8);
         if (detail::eq_sv(field, "write16")) return Value::from_builtin_fn(BuiltinId::PtrWrite16);
         if (detail::eq_sv(field, "write32")) return Value::from_builtin_fn(BuiltinId::PtrWrite32);
@@ -2363,12 +2476,46 @@ private:
         if (detail::eq_sv(field, "read16_at")) return Value::from_builtin_fn(BuiltinId::PtrRead16At);
         if (detail::eq_sv(field, "read32_at")) return Value::from_builtin_fn(BuiltinId::PtrRead32At);
         if (detail::eq_sv(field, "read64_at")) return Value::from_builtin_fn(BuiltinId::PtrRead64At);
+        if (detail::eq_sv(field, "try_read8_at")) return Value::from_builtin_fn(BuiltinId::PtrTryRead8At);
+        if (detail::eq_sv(field, "try_read16_at")) return Value::from_builtin_fn(BuiltinId::PtrTryRead16At);
+        if (detail::eq_sv(field, "try_read32_at")) return Value::from_builtin_fn(BuiltinId::PtrTryRead32At);
+        if (detail::eq_sv(field, "try_read64_at")) return Value::from_builtin_fn(BuiltinId::PtrTryRead64At);
+        if (detail::eq_sv(field, "read8s_at")) return Value::from_builtin_fn(BuiltinId::PtrRead8SAt);
+        if (detail::eq_sv(field, "read16s_at")) return Value::from_builtin_fn(BuiltinId::PtrRead16SAt);
+        if (detail::eq_sv(field, "read32s_at")) return Value::from_builtin_fn(BuiltinId::PtrRead32SAt);
+        if (detail::eq_sv(field, "try_read8s_at")) return Value::from_builtin_fn(BuiltinId::PtrTryRead8SAt);
+        if (detail::eq_sv(field, "try_read16s_at")) return Value::from_builtin_fn(BuiltinId::PtrTryRead16SAt);
+        if (detail::eq_sv(field, "try_read32s_at")) return Value::from_builtin_fn(BuiltinId::PtrTryRead32SAt);
         if (detail::eq_sv(field, "write8_at")) return Value::from_builtin_fn(BuiltinId::PtrWrite8At);
         if (detail::eq_sv(field, "write16_at")) return Value::from_builtin_fn(BuiltinId::PtrWrite16At);
         if (detail::eq_sv(field, "write32_at")) return Value::from_builtin_fn(BuiltinId::PtrWrite32At);
         if (detail::eq_sv(field, "write64_at")) return Value::from_builtin_fn(BuiltinId::PtrWrite64At);
         if (detail::eq_sv(field, "bits32_at")) return Value::from_builtin_fn(BuiltinId::PtrBits32At);
         if (detail::eq_sv(field, "rmw_bits32_at")) return Value::from_builtin_fn(BuiltinId::PtrRmwBits32At);
+        return Value::nil();
+    }
+
+    [[nodiscard]] static Value resolve_memview_method(StringView field) noexcept {
+        if (detail::eq_sv(field, "base")) return Value::from_builtin_fn(BuiltinId::MemViewBase);
+        if (detail::eq_sv(field, "len")) return Value::from_builtin_fn(BuiltinId::MemViewLen);
+        if (detail::eq_sv(field, "is_empty")) return Value::from_builtin_fn(BuiltinId::MemViewIsEmpty);
+        if (detail::eq_sv(field, "sub")) return Value::from_builtin_fn(BuiltinId::MemViewSub);
+        if (detail::eq_sv(field, "read8")) return Value::from_builtin_fn(BuiltinId::MemViewRead8);
+        if (detail::eq_sv(field, "read16")) return Value::from_builtin_fn(BuiltinId::MemViewRead16);
+        if (detail::eq_sv(field, "read32")) return Value::from_builtin_fn(BuiltinId::MemViewRead32);
+        if (detail::eq_sv(field, "read64")) return Value::from_builtin_fn(BuiltinId::MemViewRead64);
+        if (detail::eq_sv(field, "try_read8")) return Value::from_builtin_fn(BuiltinId::MemViewTryRead8);
+        if (detail::eq_sv(field, "try_read16")) return Value::from_builtin_fn(BuiltinId::MemViewTryRead16);
+        if (detail::eq_sv(field, "try_read32")) return Value::from_builtin_fn(BuiltinId::MemViewTryRead32);
+        if (detail::eq_sv(field, "try_read64")) return Value::from_builtin_fn(BuiltinId::MemViewTryRead64);
+        if (detail::eq_sv(field, "read8s")) return Value::from_builtin_fn(BuiltinId::MemViewRead8S);
+        if (detail::eq_sv(field, "read16s")) return Value::from_builtin_fn(BuiltinId::MemViewRead16S);
+        if (detail::eq_sv(field, "read32s")) return Value::from_builtin_fn(BuiltinId::MemViewRead32S);
+        if (detail::eq_sv(field, "write8")) return Value::from_builtin_fn(BuiltinId::MemViewWrite8);
+        if (detail::eq_sv(field, "write16")) return Value::from_builtin_fn(BuiltinId::MemViewWrite16);
+        if (detail::eq_sv(field, "write32")) return Value::from_builtin_fn(BuiltinId::MemViewWrite32);
+        if (detail::eq_sv(field, "write64")) return Value::from_builtin_fn(BuiltinId::MemViewWrite64);
+        if (detail::eq_sv(field, "fill8")) return Value::from_builtin_fn(BuiltinId::MemViewFill8);
         return Value::nil();
     }
 
@@ -2417,6 +2564,10 @@ private:
         if (ns == NamespaceId::Ptr) {
             if (detail::eq_sv(field, "of")) return Value::from_builtin_fn(BuiltinId::PtrOf);
             if (detail::eq_sv(field, "null")) return Value::from_builtin_fn(BuiltinId::PtrNull);
+            return Value::nil();
+        }
+        if (ns == NamespaceId::MemView) {
+            if (detail::eq_sv(field, "of")) return Value::from_builtin_fn(BuiltinId::PtrSlice);
             return Value::nil();
         }
         if (ns == NamespaceId::Axi) {
@@ -2722,6 +2873,232 @@ private:
                 const uint32_t next = (static_cast<uint32_t>(raw) & ~smask) | ((fv & mask) << static_cast<unsigned>(lsb));
                 if (!bus_write(addr, 4u, next)) { emit2(Value::from_int(0), Value::from_bool(false)); return Status::Ok; }
                 emit2(Value::from_int(static_cast<int64_t>(next)), Value::from_bool(true));
+                return Status::Ok;
+            }
+            // ---------------- Fallible & signed Ptr reads ----------------
+            case BuiltinId::PtrTryRead8:
+            case BuiltinId::PtrTryRead16:
+            case BuiltinId::PtrTryRead32:
+            case BuiltinId::PtrTryRead64:
+            case BuiltinId::PtrTryRead8S:
+            case BuiltinId::PtrTryRead16S:
+            case BuiltinId::PtrTryRead32S: {
+                if (nargs < 1 || !args[0].is_ptr()) return Status::TypeError;
+                const bool is_signed = (fn == BuiltinId::PtrTryRead8S || fn == BuiltinId::PtrTryRead16S || fn == BuiltinId::PtrTryRead32S);
+                const uint8_t width = (fn == BuiltinId::PtrTryRead8 || fn == BuiltinId::PtrTryRead8S) ? 1u
+                                    : (fn == BuiltinId::PtrTryRead16 || fn == BuiltinId::PtrTryRead16S) ? 2u
+                                    : (fn == BuiltinId::PtrTryRead32 || fn == BuiltinId::PtrTryRead32S) ? 4u : 8u;
+                uint64_t val = 0;
+                if (!bus_read(args[0].as_ptr(), width, val)) {
+                    emit2(Value::from_int(0), Value::from_bool(false));
+                    return Status::Ok;
+                }
+                emit2(Value::from_int(is_signed ? sign_extend_val(val, width) : static_cast<int64_t>(val)), Value::from_bool(true));
+                return Status::Ok;
+            }
+            case BuiltinId::PtrRead8S:
+            case BuiltinId::PtrRead16S:
+            case BuiltinId::PtrRead32S: {
+                if (nargs < 1 || !args[0].is_ptr()) return Status::TypeError;
+                const uint8_t width = (fn == BuiltinId::PtrRead8S) ? 1u : (fn == BuiltinId::PtrRead16S) ? 2u : 4u;
+                uint64_t val = 0;
+                if (!bus_read(args[0].as_ptr(), width, val)) return Status::MemoryFault;
+                emit1(Value::from_int(sign_extend_val(val, width)));
+                return Status::Ok;
+            }
+            case BuiltinId::PtrTryRead8At:
+            case BuiltinId::PtrTryRead16At:
+            case BuiltinId::PtrTryRead32At:
+            case BuiltinId::PtrTryRead64At:
+            case BuiltinId::PtrTryRead8SAt:
+            case BuiltinId::PtrTryRead16SAt:
+            case BuiltinId::PtrTryRead32SAt: {
+                if (nargs < 2 || !args[0].is_ptr() || !args[1].is_int()) return Status::TypeError;
+                const bool is_signed = (fn == BuiltinId::PtrTryRead8SAt || fn == BuiltinId::PtrTryRead16SAt || fn == BuiltinId::PtrTryRead32SAt);
+                const uint8_t width = (fn == BuiltinId::PtrTryRead8At || fn == BuiltinId::PtrTryRead8SAt) ? 1u
+                                    : (fn == BuiltinId::PtrTryRead16At || fn == BuiltinId::PtrTryRead16SAt) ? 2u
+                                    : (fn == BuiltinId::PtrTryRead32At || fn == BuiltinId::PtrTryRead32SAt) ? 4u : 8u;
+                const uint64_t addr = args[0].as_ptr() + static_cast<uint64_t>(args[1].as_int());
+                uint64_t val = 0;
+                if (!bus_read(addr, width, val)) {
+                    emit2(Value::from_int(0), Value::from_bool(false));
+                    return Status::Ok;
+                }
+                emit2(Value::from_int(is_signed ? sign_extend_val(val, width) : static_cast<int64_t>(val)), Value::from_bool(true));
+                return Status::Ok;
+            }
+            case BuiltinId::PtrRead8SAt:
+            case BuiltinId::PtrRead16SAt:
+            case BuiltinId::PtrRead32SAt: {
+                if (nargs < 2 || !args[0].is_ptr() || !args[1].is_int()) return Status::TypeError;
+                const uint8_t width = (fn == BuiltinId::PtrRead8SAt) ? 1u : (fn == BuiltinId::PtrRead16SAt) ? 2u : 4u;
+                const uint64_t addr = args[0].as_ptr() + static_cast<uint64_t>(args[1].as_int());
+                uint64_t val = 0;
+                if (!bus_read(addr, width, val)) return Status::MemoryFault;
+                emit1(Value::from_int(sign_extend_val(val, width)));
+                return Status::Ok;
+            }
+            // ---------------- Global peek*/poke* shorthands ----------------
+            case BuiltinId::Peek8:
+            case BuiltinId::Peek16:
+            case BuiltinId::Peek32:
+            case BuiltinId::Peek64:
+            case BuiltinId::Peek8S:
+            case BuiltinId::Peek16S:
+            case BuiltinId::Peek32S: {
+                uint64_t addr = 0;
+                if (!extract_addr(args, nargs, 0, addr)) return Status::TypeError;
+                const bool is_signed = (fn == BuiltinId::Peek8S || fn == BuiltinId::Peek16S || fn == BuiltinId::Peek32S);
+                const uint8_t width = (fn == BuiltinId::Peek8 || fn == BuiltinId::Peek8S) ? 1u
+                                    : (fn == BuiltinId::Peek16 || fn == BuiltinId::Peek16S) ? 2u
+                                    : (fn == BuiltinId::Peek32 || fn == BuiltinId::Peek32S) ? 4u : 8u;
+                uint64_t val = 0;
+                if (!bus_read(addr, width, val)) {
+                    emit2(Value::from_int(0), Value::from_bool(false));
+                    return Status::Ok;
+                }
+                emit2(Value::from_int(is_signed ? sign_extend_val(val, width) : static_cast<int64_t>(val)), Value::from_bool(true));
+                return Status::Ok;
+            }
+            case BuiltinId::Poke8:
+            case BuiltinId::Poke16:
+            case BuiltinId::Poke32:
+            case BuiltinId::Poke64: {
+                uint64_t addr = 0;
+                if (!extract_addr(args, nargs, 0, addr) || nargs < 2 || !args[1].is_int()) return Status::TypeError;
+                const uint8_t width = (fn == BuiltinId::Poke8) ? 1u
+                                    : (fn == BuiltinId::Poke16) ? 2u
+                                    : (fn == BuiltinId::Poke32) ? 4u : 8u;
+                const bool ok = bus_write(addr, width, static_cast<uint64_t>(args[1].as_int()));
+                emit1(Value::from_bool(ok));
+                return Status::Ok;
+            }
+            // ---------------- Zero-heap bounded MemView slices ----------------
+            case BuiltinId::PtrSlice: {
+                uint64_t base_addr = 0;
+                if (!extract_addr(args, nargs, 0, base_addr) || nargs < 2 || !args[1].is_int()) return Status::TypeError;
+                const int64_t len = args[1].as_int();
+                if (len < 0) return Status::MemoryFault;
+                uint16_t vid = 0;
+                if (!alloc_memview(base_addr, static_cast<uint64_t>(len), vid)) return Status::CapacityExceeded;
+                emit1(Value::from_memview(vid));
+                return Status::Ok;
+            }
+            case BuiltinId::MemViewBase: {
+                if (nargs < 1 || !args[0].is_memview()) return Status::TypeError;
+                const uint16_t vid = args[0].as_handle();
+                if (vid >= memviews_used_ || !memviews_[vid].used) return Status::TypeError;
+                emit1(Value::from_ptr(memviews_[vid].base));
+                return Status::Ok;
+            }
+            case BuiltinId::MemViewLen: {
+                if (nargs < 1 || !args[0].is_memview()) return Status::TypeError;
+                const uint16_t vid = args[0].as_handle();
+                if (vid >= memviews_used_ || !memviews_[vid].used) return Status::TypeError;
+                emit1(Value::from_int(static_cast<int64_t>(memviews_[vid].len)));
+                return Status::Ok;
+            }
+            case BuiltinId::MemViewIsEmpty: {
+                if (nargs < 1 || !args[0].is_memview()) return Status::TypeError;
+                const uint16_t vid = args[0].as_handle();
+                if (vid >= memviews_used_ || !memviews_[vid].used) return Status::TypeError;
+                emit1(Value::from_bool(memviews_[vid].len == 0u));
+                return Status::Ok;
+            }
+            case BuiltinId::MemViewSub: {
+                if (nargs < 3 || !args[0].is_memview() || !args[1].is_int() || !args[2].is_int()) return Status::TypeError;
+                const uint16_t vid = args[0].as_handle();
+                if (vid >= memviews_used_ || !memviews_[vid].used) return Status::TypeError;
+                const int64_t off = args[1].as_int();
+                const int64_t sub_len = args[2].as_int();
+                const uint64_t parent_len = memviews_[vid].len;
+                if (off < 0 || sub_len < 0 ||
+                    static_cast<uint64_t>(off) > parent_len ||
+                    static_cast<uint64_t>(sub_len) > parent_len - static_cast<uint64_t>(off)) {
+                    last_fault_addr_ = memviews_[vid].base + static_cast<uint64_t>(off < 0 ? 0 : off);
+                    return Status::MemoryFault;
+                }
+                uint16_t child_id = 0;
+                if (!alloc_memview(memviews_[vid].base + static_cast<uint64_t>(off), static_cast<uint64_t>(sub_len), child_id))
+                    return Status::CapacityExceeded;
+                emit1(Value::from_memview(child_id));
+                return Status::Ok;
+            }
+            case BuiltinId::MemViewRead8:
+            case BuiltinId::MemViewRead16:
+            case BuiltinId::MemViewRead32:
+            case BuiltinId::MemViewRead64:
+            case BuiltinId::MemViewRead8S:
+            case BuiltinId::MemViewRead16S:
+            case BuiltinId::MemViewRead32S: {
+                if (nargs < 2 || !args[0].is_memview() || !args[1].is_int()) return Status::TypeError;
+                const bool is_signed = (fn == BuiltinId::MemViewRead8S || fn == BuiltinId::MemViewRead16S || fn == BuiltinId::MemViewRead32S);
+                const uint8_t width = (fn == BuiltinId::MemViewRead8 || fn == BuiltinId::MemViewRead8S) ? 1u
+                                    : (fn == BuiltinId::MemViewRead16 || fn == BuiltinId::MemViewRead16S) ? 2u
+                                    : (fn == BuiltinId::MemViewRead32 || fn == BuiltinId::MemViewRead32S) ? 4u : 8u;
+                uint64_t addr = 0;
+                if (!view_bounds_ok(args[0].as_handle(), args[1].as_int(), width, addr)) {
+                    last_fault_addr_ = addr;
+                    return Status::MemoryFault;
+                }
+                uint64_t val = 0;
+                if (!bus_read(addr, width, val)) return Status::MemoryFault;
+                emit1(Value::from_int(is_signed ? sign_extend_val(val, width) : static_cast<int64_t>(val)));
+                return Status::Ok;
+            }
+            case BuiltinId::MemViewTryRead8:
+            case BuiltinId::MemViewTryRead16:
+            case BuiltinId::MemViewTryRead32:
+            case BuiltinId::MemViewTryRead64: {
+                if (nargs < 2 || !args[0].is_memview() || !args[1].is_int()) return Status::TypeError;
+                const uint8_t width = (fn == BuiltinId::MemViewTryRead8) ? 1u
+                                    : (fn == BuiltinId::MemViewTryRead16) ? 2u
+                                    : (fn == BuiltinId::MemViewTryRead32) ? 4u : 8u;
+                uint64_t addr = 0;
+                if (!view_bounds_ok(args[0].as_handle(), args[1].as_int(), width, addr)) {
+                    emit2(Value::from_int(0), Value::from_bool(false));
+                    return Status::Ok;
+                }
+                uint64_t val = 0;
+                if (!bus_read(addr, width, val)) {
+                    emit2(Value::from_int(0), Value::from_bool(false));
+                    return Status::Ok;
+                }
+                emit2(Value::from_int(static_cast<int64_t>(val)), Value::from_bool(true));
+                return Status::Ok;
+            }
+            case BuiltinId::MemViewWrite8:
+            case BuiltinId::MemViewWrite16:
+            case BuiltinId::MemViewWrite32:
+            case BuiltinId::MemViewWrite64: {
+                if (nargs < 3 || !args[0].is_memview() || !args[1].is_int() || !args[2].is_int()) return Status::TypeError;
+                const uint8_t width = (fn == BuiltinId::MemViewWrite8) ? 1u
+                                    : (fn == BuiltinId::MemViewWrite16) ? 2u
+                                    : (fn == BuiltinId::MemViewWrite32) ? 4u : 8u;
+                uint64_t addr = 0;
+                if (!view_bounds_ok(args[0].as_handle(), args[1].as_int(), width, addr)) {
+                    emit1(Value::from_bool(false));
+                    return Status::Ok;
+                }
+                emit1(Value::from_bool(bus_write(addr, width, static_cast<uint64_t>(args[2].as_int()))));
+                return Status::Ok;
+            }
+            case BuiltinId::MemViewFill8: {
+                if (nargs < 2 || !args[0].is_memview() || !args[1].is_int()) return Status::TypeError;
+                const uint16_t vid = args[0].as_handle();
+                if (vid >= memviews_used_ || !memviews_[vid].used) return Status::TypeError;
+                const uint64_t bval = static_cast<uint64_t>(args[1].as_int() & 0xFF);
+                const uint64_t vbase = memviews_[vid].base;
+                const uint64_t vlen = memviews_[vid].len;
+                for (uint64_t idx = 0; idx < vlen; ++idx) {
+                    if (abort_flag_ && *abort_flag_) return Status::Aborted;
+                    if (++steps > step_budget) return Status::StepLimitExceeded;
+                    if (!bus_write(vbase + idx, 1u, bval)) {
+                        emit1(Value::from_bool(false));
+                        return Status::Ok;
+                    }
+                }
+                emit1(Value::from_bool(true));
                 return Status::Ok;
             }
 
@@ -3505,7 +3882,7 @@ private:
             case 5: return v.kind == ValueKind::String;
             case 6: return v.kind == ValueKind::Record || v.kind == ValueKind::Namespace;
             case 7: return v.kind == ValueKind::Closure || v.kind == ValueKind::HostFn || v.kind == ValueKind::BuiltinFn;
-            case 8: return v.kind == ValueKind::Ptr; // userdata
+            case 8: return v.kind == ValueKind::Ptr || v.kind == ValueKind::MemView; // userdata
             default: return false;
         }
     }
@@ -3695,6 +4072,8 @@ private:
                                 static_cast<NamespaceId>(t.as_handle()), string_view_of(k.as_string_id()));
                         } else if (t.kind == ValueKind::Ptr && k.is_string()) {
                             stack_[base + static_cast<size_t>(i.a)] = resolve_ptr_method(string_view_of(k.as_string_id()));
+                        } else if (t.kind == ValueKind::MemView && k.is_string()) {
+                            stack_[base + static_cast<size_t>(i.a)] = resolve_memview_method(string_view_of(k.as_string_id()));
                         } else if (t.kind == ValueKind::String && k.is_string()) {
                             stack_[base + static_cast<size_t>(i.a)] = resolve_string_method(string_view_of(k.as_string_id()));
                         } else {
@@ -3712,6 +4091,8 @@ private:
                                 static_cast<NamespaceId>(t.as_handle()), string_view_of(k.as_string_id()));
                         } else if (t.kind == ValueKind::Ptr && k.is_string()) {
                             stack_[base + static_cast<size_t>(i.a)] = resolve_ptr_method(string_view_of(k.as_string_id()));
+                        } else if (t.kind == ValueKind::MemView && k.is_string()) {
+                            stack_[base + static_cast<size_t>(i.a)] = resolve_memview_method(string_view_of(k.as_string_id()));
                         } else if (t.kind == ValueKind::String && k.is_string()) {
                             stack_[base + static_cast<size_t>(i.a)] = resolve_string_method(string_view_of(k.as_string_id()));
                         } else {
@@ -3744,6 +4125,8 @@ private:
                             stack_[base + static_cast<size_t>(i.a)] = record_get(obj.as_handle(), k);
                         } else if (obj.kind == ValueKind::Ptr && k.is_string()) {
                             stack_[base + static_cast<size_t>(i.a)] = resolve_ptr_method(string_view_of(k.as_string_id()));
+                        } else if (obj.kind == ValueKind::MemView && k.is_string()) {
+                            stack_[base + static_cast<size_t>(i.a)] = resolve_memview_method(string_view_of(k.as_string_id()));
                         } else if (obj.kind == ValueKind::String && k.is_string()) {
                             stack_[base + static_cast<size_t>(i.a)] = resolve_string_method(string_view_of(k.as_string_id()));
                         } else if (obj.kind == ValueKind::Namespace && k.is_string()) {

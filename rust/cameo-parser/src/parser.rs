@@ -354,14 +354,65 @@ impl Parser {
                     return Err((sp, "attributes ('@...') may only precede declarations".into()));
                 }
                 self.bump();
-                Ok(Stat { kind: StatKind::Break, span: sp, attributes: Vec::new() })
+                let label = if let TokenKind::Ident(lbl) = self.peek().kind.clone() {
+                    if self.peek().span.line == sp.line
+                        && !matches!(self.peek_at(1).kind, TokenKind::LParen | TokenKind::Dot | TokenKind::Colon | TokenKind::LBracket | TokenKind::Eq)
+                    {
+                        self.bump();
+                        Some(lbl)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                Ok(Stat { kind: StatKind::Break { label }, span: sp, attributes: Vec::new() })
             }
             TokenKind::Continue => {
                 if has_attrs {
                     return Err((sp, "attributes ('@...') may only precede declarations".into()));
                 }
                 self.bump();
-                Ok(Stat { kind: StatKind::Continue, span: sp, attributes: Vec::new() })
+                let label = if let TokenKind::Ident(lbl) = self.peek().kind.clone() {
+                    if self.peek().span.line == sp.line
+                        && !matches!(self.peek_at(1).kind, TokenKind::LParen | TokenKind::Dot | TokenKind::Colon | TokenKind::LBracket | TokenKind::Eq)
+                    {
+                        self.bump();
+                        Some(lbl)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                Ok(Stat { kind: StatKind::Continue { label }, span: sp, attributes: Vec::new() })
+            }
+            TokenKind::Ident(id) if id == "defer"
+                && (self.peek_at(1).kind == TokenKind::LBrace
+                    || (self.peek_at(1).span.line == sp.line && matches!(self.peek_at(1).kind, TokenKind::Ident(_)))) =>
+            {
+                if has_attrs {
+                    return Err((sp, "attributes ('@...') may only precede declarations".into()));
+                }
+                self.bump(); // 'defer'
+                if self.check(&TokenKind::LBrace) {
+                    let body = self.parse_brace_block()?;
+                    Ok(Stat { kind: StatKind::Defer { is_block: true, body }, span: sp, attributes: Vec::new() })
+                } else {
+                    let inner = self.parse_stat()?;
+                    Ok(Stat { kind: StatKind::Defer { is_block: false, body: vec![inner] }, span: sp, attributes: Vec::new() })
+                }
+            }
+            TokenKind::Ident(_)
+                if self.peek_at(1).kind == TokenKind::Colon
+                    && matches!(self.peek_at(2).kind, TokenKind::For | TokenKind::While) =>
+            {
+                if has_attrs {
+                    return Err((sp, "attributes ('@...') may only precede declarations".into()));
+                }
+                self.bump(); // label name
+                self.bump(); // ':'
+                Ok(Stat { kind: StatKind::Other("LabelStat".into()), span: sp, attributes: Vec::new() })
             }
             _ => {
                 if has_attrs {
@@ -527,10 +578,10 @@ impl Parser {
                 }
                 self.expect_generic_gt()?;
             }
-            self.expect(&TokenKind::Eq, "'='")?;
+            let is_distinct = !self.eat(&TokenKind::Eq);
             let ty = self.parse_type()?;
             return Ok(Stat {
-                kind: StatKind::TypeDecl { name, is_global, ty: Some(ty) },
+                kind: StatKind::TypeDecl { name, is_global, is_distinct, ty: Some(ty) },
                 span: sp,
                 attributes: Vec::new(),
             });
@@ -556,6 +607,7 @@ impl Parser {
             kind: StatKind::TypeDecl {
                 name,
                 is_global,
+                is_distinct: false,
                 ty: Some(TypeNode { kind: TypeKind::Other(kind_name.into()), span: sp }),
             },
             span: sp,
@@ -610,6 +662,9 @@ impl Parser {
 
     fn parse_if_stat(&mut self) -> Result<Stat, (Span, String)> {
         let sp = self.expect(&TokenKind::If, "'if'")?.span;
+        if matches!(self.peek().kind, TokenKind::Let | TokenKind::Var) {
+            return self.parse_scoped_if_stat(sp);
+        }
         let mut branches = Vec::new();
         let cond = self.parse_expr(0)?;
         let body = self.parse_brace_block()?;
@@ -618,6 +673,12 @@ impl Parser {
         let mut else_body = None;
         while self.eat(&TokenKind::Else) {
             if self.eat(&TokenKind::If) {
+                let if_sp = self.peek().span;
+                if matches!(self.peek().kind, TokenKind::Let | TokenKind::Var) {
+                    let nested = self.parse_scoped_if_stat(if_sp)?;
+                    else_body = Some(vec![nested]);
+                    break;
+                }
                 let c = self.parse_expr(0)?;
                 let b = self.parse_brace_block()?;
                 branches.push(IfBranch { cond: c, body: b });
@@ -627,6 +688,34 @@ impl Parser {
             }
         }
         Ok(Stat { kind: StatKind::If { branches, else_body }, span: sp, attributes: Vec::new() })
+    }
+
+    fn parse_scoped_if_stat(&mut self, sp: Span) -> Result<Stat, (Span, String)> {
+        let init_stat = self.parse_local_stat()?;
+        self.expect(&TokenKind::Semi, "';'")?;
+        let mut branches = Vec::new();
+        let cond = self.parse_expr(0)?;
+        let body = self.parse_brace_block()?;
+        branches.push(IfBranch { cond, body });
+        let mut else_body = None;
+        while self.eat(&TokenKind::Else) {
+            if self.eat(&TokenKind::If) {
+                let if_sp = self.peek().span;
+                if matches!(self.peek().kind, TokenKind::Let | TokenKind::Var) {
+                    let nested = self.parse_scoped_if_stat(if_sp)?;
+                    else_body = Some(vec![nested]);
+                    break;
+                }
+                let c = self.parse_expr(0)?;
+                let b = self.parse_brace_block()?;
+                branches.push(IfBranch { cond: c, body: b });
+            } else {
+                else_body = Some(self.parse_brace_block()?);
+                break;
+            }
+        }
+        let if_stat = Stat { kind: StatKind::If { branches, else_body }, span: sp, attributes: Vec::new() };
+        Ok(Stat { kind: StatKind::Do { body: vec![init_stat, if_stat] }, span: sp, attributes: Vec::new() })
     }
 
     fn parse_while_stat(&mut self) -> Result<Stat, (Span, String)> {

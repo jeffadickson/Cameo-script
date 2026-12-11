@@ -145,6 +145,8 @@ public enum EmbedNamespaceId : ushort
     Ptr = 4,
     /// <summary>Static-arena <c>string</c> namespace (zero-heap fixed .bss string pool).</summary>
     String = 5,
+    /// <summary>Zero-heap bounded memory slice (<c>MemView.of</c>) namespace.</summary>
+    MemView = 6,
 }
 
 /// <summary>Well-known VM builtin IDs loadable directly via <see cref="EmbedOpCode.LoadBuiltin"/>.</summary>
@@ -152,6 +154,28 @@ public enum EmbedBuiltinId : ushort
 {
     /// <summary>Global constructor <c>ptr(addr) -&gt; Ptr</c>.</summary>
     PtrOf = 200,
+    /// <summary>Global fallible 8-bit MMIO/RAM peek (<c>peek8(addr) -&gt; (val, ok)</c>).</summary>
+    Peek8 = 300,
+    /// <summary>Global fallible 16-bit MMIO/RAM peek (<c>peek16(addr) -&gt; (val, ok)</c>).</summary>
+    Peek16 = 301,
+    /// <summary>Global fallible 32-bit MMIO/RAM peek (<c>peek32(addr) -&gt; (val, ok)</c>).</summary>
+    Peek32 = 302,
+    /// <summary>Global fallible 64-bit MMIO/RAM peek (<c>peek64(addr) -&gt; (val, ok)</c>).</summary>
+    Peek64 = 303,
+    /// <summary>Global fallible sign-extending 8-bit peek (<c>peek8s(addr) -&gt; (signed_val, ok)</c>).</summary>
+    Peek8S = 304,
+    /// <summary>Global fallible sign-extending 16-bit peek (<c>peek16s(addr) -&gt; (signed_val, ok)</c>).</summary>
+    Peek16S = 305,
+    /// <summary>Global fallible sign-extending 32-bit peek (<c>peek32s(addr) -&gt; (signed_val, ok)</c>).</summary>
+    Peek32S = 306,
+    /// <summary>Global policy-checked 8-bit MMIO/RAM poke (<c>poke8(addr, val) -&gt; ok</c>).</summary>
+    Poke8 = 307,
+    /// <summary>Global policy-checked 16-bit MMIO/RAM poke (<c>poke16(addr, val) -&gt; ok</c>).</summary>
+    Poke16 = 308,
+    /// <summary>Global policy-checked 32-bit MMIO/RAM poke (<c>poke32(addr, val) -&gt; ok</c>).</summary>
+    Poke32 = 309,
+    /// <summary>Global policy-checked 64-bit MMIO/RAM poke (<c>poke64(addr, val) -&gt; ok</c>).</summary>
+    Poke64 = 310,
 }
 
 /// <summary>Capability flags recorded in the CEMB image header.</summary>

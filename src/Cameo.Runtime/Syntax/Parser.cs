@@ -32,6 +32,8 @@ public sealed partial class Parser
         try
         {
             Chunk chunk = p.ParseChunk();
+            if (expressionFunctions)
+                chunk.StrictDiagnostics = p.CollectStrictDiagnostics();
             if (p._classRanges is { Count: > 0 } classes)
                 chunk.ClassTags = classes.Values.Select(c => (c.Range, new Vm.ClassTag(c.Id))).ToList();
             if (p._expressionState.First is { } arrow && (p._macros.Used || p._expressionState.LegacyReparse))
@@ -219,6 +221,13 @@ public sealed partial class Parser
                         block.Stats.AddRange(seq);
                     }
                     finally { _levels--; }
+                    continue;
+                }
+                if (AtCameoLoopLabel())
+                {
+                    Token lbl = _toks[_p++];
+                    _p++; // ':'
+                    block.Stats.Add(At(new LabelStat { Name = lbl.Text, IsCameoLoopLabel = true }, lbl));
                     continue;
                 }
                 if (AtCameoLet())
@@ -450,6 +459,7 @@ public sealed partial class Parser
         if (AtCameoLet()) return ParseCameoLet();
         if (AtCameoDeclaration("using") && (TokIsOp(PeekTok(2), "=") || TokIsOp(PeekTok(2), ":")))
             return ParseCameoUsing();
+        if (AtCameoDefer()) return ParseCameoDefer();
         if (AtCameoVar()) return ParseCameoVar();
         if (AtCameoDeclaration("fn")) return ParseCameoFunction();
         if (AtCameoDeclaration("record")) return ParseCameoRecord();
@@ -547,6 +557,8 @@ public sealed partial class Parser
     private Stat ParseIf()
     {
         Token t = ExpectKw("if");
+        if (_allowExpressionFunctions && (AtCameoLet() || AtCameoVar()))
+            return ParseCameoScopedIf(t);
         var s = At(new IfStat(), t);
         Expr cond = ParseControlExpr("then");
         if (_allowExpressionFunctions)
@@ -702,6 +714,8 @@ public sealed partial class Parser
         }
         if (_allowExpressionFunctions && IsName("enum") && TokIsName(PeekTok()) && TokIsOp(PeekTok(2), "{"))
             return ParseCameoEnum(isGlobal: true);
+        if (AtCameoTypeAlias())
+            return ParseCameoTypeAlias(isGlobal: true);
         Stat? td = TryParseTypeDecl(t, true);
         if (td != null) return td;
         var g = At(new GlobalStat(), t);
