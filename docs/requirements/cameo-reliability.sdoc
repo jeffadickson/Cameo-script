@@ -592,3 +592,24 @@ RELATIONS:
   VALUE: examples/lib/engineering/waveform.cameo.json
 - TYPE: File
   VALUE: examples/cookbook.cameo
+
+[REQUIREMENT]
+UID: CAMEO-RR-031
+STATUS: Draft
+TITLE: Library API documentation
+STATEMENT: >>>
+The documentation command shall emit Markdown from explicit public declarations, adjacent comments and available metadata without executing a library.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/LibraryDocs.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Parse.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Execute.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommandModels.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoCommandTests.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/LibraryTests.cs

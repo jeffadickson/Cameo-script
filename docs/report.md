@@ -143,3 +143,7 @@ The [batch recipe](cookbook.md#11-build-a-batch-of-reports) renders each
 document separately, joins the children, then checks the Result before
 publication. Keep the final writer in the caller so concurrent callbacks
 cannot interleave output. Individual renderers remain synchronous.
+
+The [generated report API](report-api.md) lists public declarations and
+source lines. Refresh it with `cameo lib docs report examples > docs/report-api.md`
+after editing the report library. The examples suite checks for drift.

@@ -54,6 +54,8 @@ public static partial class CameoCommands
                     return new(0, [], LibraryManifest.Read(LibraryApi.Find(request.Project, request.Module), request.Module).ToJson() + "\n");
                 case CameoLibCheckCommand request:
                     return CheckLibrary(request);
+                case CameoLibDocsCommand request:
+                    return new(0, [], LibraryDocs.Markdown(request.Project, request.Module));
                 case CameoLspCommand:
                 {
                     using Stream stdin = Console.OpenStandardInput();

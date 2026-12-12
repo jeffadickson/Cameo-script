@@ -80,3 +80,10 @@ each top-level source import exactly once in `dependencies`. The checker
 walks exact pins up to 64 levels, including shared dependencies. Missing
 sources, cycles, name mismatches and version conflicts fail. Built-in units
 and safe numerics need no package. Dynamic loads are outside this graph.
+
+## Generate documentation
+
+`cameo lib docs report examples > report-api.md` emits Markdown from public
+declarations and preceding `//` comments. Include parameter types, units,
+assumptions and failure conditions in the source comments. Generated output
+includes the module version and description when present. It omits bodies.

@@ -156,6 +156,21 @@ public sealed class LibraryTests : IDisposable
         Assert.Throws<InvalidDataException>(() => LibraryCheck.Validate(root, "gain"));
     }
 
+    [Fact]
+    public void MarkdownIncludesDocumentedSignaturesButNoBodies()
+    {
+        Source("lib/api.cameo", """
+            let hidden = 3
+            // Convert a count.
+            export fn scale(x: integer) -> integer { return x * hidden }
+            """);
+        string md = LibraryDocs.Markdown(root, "api");
+        Assert.Contains("Convert a count.", md);
+        Assert.Contains("export fn scale(x: integer) -> integer", md);
+        Assert.DoesNotContain("hidden", md);
+        Assert.Equal(md, LibraryDocs.Markdown(root, "api"));
+    }
+
     private string Source(string relative, string source)
     {
         string path = Path.GetFullPath(relative, root);
