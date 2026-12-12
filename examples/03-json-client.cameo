@@ -29,7 +29,7 @@ fn profileFrom(source: string) -> Profile {
 
 fn main() {
     let root = args[0] ?? arg[1] ?? "examples/fixtures"
-    let input = arg[2] ?? "profile.json"
+    let input = args[1] ?? arg[2] ?? "profile.json"
     let profile = profileFrom(readSource(root, input))
     print($"Hello {profile.name}: {profile.visits} visits")
 }
