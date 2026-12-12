@@ -305,6 +305,7 @@ impl Parser {
             | TokenKind::Union
             | TokenKind::Interface
             | TokenKind::Enum => self.parse_type_or_record_decl(false),
+            TokenKind::Ident(s) if s == "use" && matches!(self.peek_at(1).kind, TokenKind::Ident(_)) => self.parse_import_stat(),
             TokenKind::Import => self.parse_import_stat(),
             TokenKind::If => {
                 if has_attrs {
@@ -616,7 +617,23 @@ impl Parser {
     }
 
     fn parse_import_stat(&mut self) -> Result<Stat, (Span, String)> {
-        let sp = self.bump().span; // 'import'
+        let keyword = self.bump();
+        let sp = keyword.span;
+        let mut path = None;
+        let mut binding = None;
+        if matches!(keyword.kind, TokenKind::Ident(_)) {
+            let (mut leaf, _) = self.expect_ident()?;
+            let mut module = leaf.clone();
+            while self.eat(&TokenKind::Dot) {
+                leaf = self.expect_ident()?.0;
+                module.push('.');
+                module.push_str(&leaf);
+            }
+            path = Some(module);
+            if !self.check(&TokenKind::LBrace) {
+                binding = Some(if self.eat(&TokenKind::As) { self.expect_ident()?.0 } else { leaf });
+            }
+        }
         let mut names = Vec::new();
         if self.eat(&TokenKind::LBrace) {
             while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
@@ -633,21 +650,26 @@ impl Parser {
             }
             self.expect(&TokenKind::RBrace, "'}'")?;
         } else {
-            let (local, _) = self.expect_ident()?;
+            let local = match binding { Some(name) => name, None => self.expect_ident()?.0 };
             names.push(LocalName { name: local, is_let: true, attrib: None });
         }
-        self.expect(&TokenKind::From, "'from'")?;
-        let mod_tok = self.bump();
-        let mod_name = match mod_tok.kind {
-            TokenKind::Str(s) => s,
-            _ => return Err((mod_tok.span, "expected module path string".into())),
+        if names.is_empty() { return Err((sp, "expected import binding".into())); }
+        let (mod_name, mod_span) = if let Some(name) = path {
+            (name, sp)
+        } else {
+            self.expect(&TokenKind::From, "'from'")?;
+            let token = self.bump();
+            match token.kind {
+                TokenKind::Str(s) => (s, token.span),
+                _ => return Err((token.span, "expected module path string".into())),
+            }
         };
         let req_call = Expr {
             kind: ExprKind::Call {
                 callee: Box::new(Expr { kind: ExprKind::Name("require".into()), span: sp, inferred_type: None }),
                 args: vec![CallArg {
                     name: None,
-                    expr: Expr { kind: ExprKind::String(mod_name), span: mod_tok.span, inferred_type: None },
+                    expr: Expr { kind: ExprKind::String(mod_name), span: mod_span, inferred_type: None },
                 }],
             },
             span: sp,

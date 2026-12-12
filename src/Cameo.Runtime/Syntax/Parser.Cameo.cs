@@ -1736,7 +1736,10 @@ public sealed partial class Parser
 
     private bool AtCameoImport()
     {
-        if (!_allowExpressionFunctions || !IsName("import")) return false;
+        if (!_allowExpressionFunctions) return false;
+        // Contextual so existing variables and calls named use remain legal.
+        if (IsName("use")) return TokIsName(PeekTok());
+        if (!IsName("import")) return false;
         Token nx = PeekTok();
         if (TokIsOp(nx, "{")) return true;
         return TokIsName(nx) && TokIsName(PeekTok(2)) && PeekTok(2).Text == "from";
@@ -1746,6 +1749,24 @@ public sealed partial class Parser
     {
         Token start = _toks[_p++]; // import
         var stat = At(new CameoImportStat(), start);
+        if (start.Text == "use")
+        {
+            // Reuse the import AST so checking, caching and execution stay identical.
+            Token local = ExpectName();
+            stat.Module = local.Text;
+            while (AcceptOp("."))
+            {
+                local = ExpectName();
+                stat.Module += "." + local.Text;
+            }
+            if (!IsOp("{"))
+            {
+                if (IsName("as")) { _p++; local = ExpectName(); }
+                stat.DefaultName = At(new AttribName { Name = local.Text, Attrib = "const", IsCameoLet = true }, local);
+                AcceptOp(";");
+                return stat;
+            }
+        }
         if (IsOp("{"))
         {
             Token open = _toks[_p++];
@@ -1775,6 +1796,7 @@ public sealed partial class Parser
             Token nameTok = ExpectName();
             stat.DefaultName = At(new AttribName { Name = nameTok.Text, Attrib = "const", IsCameoLet = true }, nameTok);
         }
+        if (start.Text == "use") { AcceptOp(";"); return stat; }
         if (!IsName("from")) throw Error("expected 'from' in import statement");
         _p++;
         if (Cur.Kind != TokenKind.String) throw Error("expected module name string after 'from'");

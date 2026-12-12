@@ -68,6 +68,7 @@ DistinctType  := [ "global" ] "type" Ident Type ;
 ExtFnDecl     := "fn" Type "." Ident [ TypeParams ] "(" [ ParamList ] ")" [ "->" TypeList ] BraceBlock ;
 
 ExportDecl    := "export" ( FnDecl | LetDecl | VarDecl | RecordDecl | UnionDecl | InterfaceDecl | EnumDecl | TypeAliasDecl ) ;
+UseDecl       := "use" Ident { "." Ident } [ "as" Ident | "{" ImportItem { "," ImportItem } "}" ] ;
 ImportDecl    := "import" ( "{" ImportItem { "," ImportItem } "}" | Ident ) "from" StringLit ;
 ImportItem    := Ident [ "as" Ident ] ;
 

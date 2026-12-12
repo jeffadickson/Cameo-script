@@ -1,0 +1,46 @@
+using Cameo.Runtime;
+using Xunit;
+
+namespace Cameo.Tests;
+
+/// <summary>Isolated module roots exercise the public engine just like a host.</summary>
+public sealed class LibraryTests : IDisposable
+{
+    private readonly string root = Directory.CreateTempSubdirectory("cameo-lib-").FullName;
+    public void Dispose() => Directory.Delete(root, recursive: true);
+
+    private string Source(string relative, string source)
+    {
+        string path = Path.Combine(root, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, source);
+        return path;
+    }
+
+    [Fact]
+    public void UseSharesImportSemantics()
+    {
+        Source("eng/wave.cameo", "export let hz = 42");
+        using var engine = CameoEngine.CreateHermetic(modulePaths: [root]);
+        var result = engine.RunString("""
+            use eng.wave
+            use eng.wave as wf
+            use eng.wave { hz as rate }
+            let use = 1
+            return wave.hz + wf.hz + rate + use
+            """);
+        Assert.Equal(127, result[0].I);
+    }
+
+    [Theory]
+    [InlineData("use eng.wave {}")]
+    [InlineData("use eng.wave as")]
+    [InlineData("use eng..wave")]
+    [InlineData("use eng.wave { missing }")]
+    public void BadUseIsDiagnosed(string source)
+    {
+        Source("eng/wave.cameo", "export let hz = 42");
+        using var engine = CameoEngine.CreateHermetic(modulePaths: [root]);
+        Assert.NotEmpty(engine.Check(source));
+    }
+}

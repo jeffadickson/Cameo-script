@@ -447,3 +447,20 @@ RELATIONS:
   VALUE: examples/30-async-reports.cameo
 - TYPE: File
   VALUE: tests/Cameo.Tests/ReportTests.cs
+
+[REQUIREMENT]
+UID: CAMEO-RR-024
+STATUS: Draft
+TITLE: Contextual module imports
+STATEMENT: >>>
+Cameo shall lower use paths, aliases and selected bindings to existing import semantics and retain use as an ordinary identifier outside that syntax.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Syntax/Parser.Cameo.cs
+- TYPE: File
+  VALUE: rust/cameo-parser/src/parser.rs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/LibraryTests.cs
+- TYPE: File
+  VALUE: examples/29-report-generation.cameo

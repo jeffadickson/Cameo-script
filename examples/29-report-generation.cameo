@@ -3,7 +3,7 @@
 // ASCII text, Markdown, HTML and JSON. Zero I/O, `--hermetic`, byte-for-byte
 // deterministic, and verified with `test.table`.
 
-import { Report, Block, create, renderText, renderMarkdown, renderHtml, renderJson } from "lib.report"
+use lib.report { Report, Block, create, renderText, renderMarkdown, renderHtml, renderJson }
 
 fn buildDoc() -> Report {
     return create("Nightly Telemetry Report")
