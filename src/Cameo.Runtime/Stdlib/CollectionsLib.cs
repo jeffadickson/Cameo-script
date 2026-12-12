@@ -310,6 +310,11 @@ public static class CollectionsLib
         OpenSet(L);
         OpenUnionMeta(L);
         OpenParallel(L);
+        L.Register(L.Globals, "snapshot", static (ref CallContext c) =>
+        {
+            c.CheckAny(0);
+            return c.Return(new DataSnapshot(c.L).Create(c[0]));
+        });
         L.Register(L.Globals, "freeze", static (ref CallContext c) =>
         {
             c.CheckAny(0);

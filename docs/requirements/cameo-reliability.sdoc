@@ -291,3 +291,20 @@ RELATIONS:
   VALUE: tests/Cameo.Tests/JitTests.cs
 - TYPE: File
   VALUE: examples/profile-kernel.cameo
+
+[REQUIREMENT]
+UID: CAMEO-RR-016
+STATUS: Draft
+TITLE: Independent frozen data snapshots
+STATEMENT: >>>
+snapshot shall copy supported data graphs with preserved aliases and cycles, reject executable values, and leave originals mutable. clone remains shallow and freeze operates in place.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/CollectionsLib.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Types/prelude/dotnet.d.tl
+- TYPE: File
+  VALUE: tests/Cameo.Tests/SnapshotTests.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/DataSnapshot.cs

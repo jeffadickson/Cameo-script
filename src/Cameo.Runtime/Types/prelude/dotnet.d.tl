@@ -1021,6 +1021,7 @@ global record test
    bench: function(string, function(integer), ? number): BenchResult
 end
 
+global snapshot: function<T>(T): T
 global freeze: function<T>(T): T
 global isFrozen: function(any): boolean
 global args: List<string>

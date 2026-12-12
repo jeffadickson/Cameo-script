@@ -144,3 +144,7 @@ Windows Release, one process per case, run --profile, 50 repetitions combining f
 
 Jit and MaxSteps filters passed 130/130, 25.30% lines and 18.02% branches. Includes the repository CsCheck seed (600 arithmetic programs), callback, vararg, timeout, recovery and budget checks.
 Windows Release run --profile examples/profile-kernel.cameo, alternating --jit/default three times. Baseline e32e628 vs this change including spread. All 12 outputs were 5000150000. Automatic tier entries were 99951 inc and 51 fill. Median owner bytes fell from 65552304 to 26464208 with JIT. Default remained 7398264. Elapsed medians rose from 464 to 570 ms JIT and 296 to 492 ms default while other builds ran. This is an allocation improvement only. Callback argument and result arrays remain.
+
+## 016
+
+SnapshotTests and FunctionalCoreTests passed 15/15, 26.06% lines and 18.17% branches. Includes shared children, list cycle, rejected write and executable field, and nested record method access. Record type metadata remains shared. Worker transfer can copy executable state and map globals, so is unsuitable for frozen data. A Windows Release 150 ms test.bench sample on a frozen list of integers 0..999 measured 2720 ns/op for another freeze and 24461 ns/op for snapshot. No cache added because an immutable wrapper can contain mutable children.
