@@ -50,6 +50,15 @@ export union Block {
     Table(headers: List<string>, rows: List<List<string>>),
     Code(text: string, language: string),
     Callout(kind: string, text: string),
+    Chart(kind: string, title: string, labels: List<string>, values: List<number>, unit: string),
+}
+
+fn series(kind: string, title: string, labels: List<string>, values: List<number>, unit: string) -> Block {
+    if labels.len() != values.len() || labels.len() == 0 { error("chart requires a label for every value and at least one point") }
+    for value in values {
+        if !math.isfinite(value) { error("chart values must be finite") }
+    }
+    return Block.Chart(kind, title, labels.clone(), values.clone(), unit)
 }
 
 fn headingLevel(level: integer) -> integer {
@@ -88,6 +97,14 @@ export record Report {
 
     // Immutable fluent builder: every step copy-updates the record with `with`,
     // so a Report handed to a renderer can never change underneath it.
+    fn barChart(title: string, labels: List<string>, values: List<number>, unit: string = "") -> Report {
+        return self with { blocks = self.blocks + [series("bar", title, labels, values, unit)] }
+    }
+
+    fn lineChart(title: string, labels: List<string>, values: List<number>, unit: string = "") -> Report {
+        return self with { blocks = self.blocks + [series("line", title, labels, values, unit)] }
+    }
+
     fn meta(subtitle: string, generatedBy: string) -> Report {
         return self with { subtitle = subtitle, generatedBy = generatedBy }
     }
@@ -164,6 +181,14 @@ export mut record ReportBuilder {
 
     fn callout(kind: string, text: string) {
         self.blocks.push(Block.Callout(kind, text))
+    }
+
+    fn barChart(title: string, labels: List<string>, values: List<number>, unit: string = "") {
+        self.blocks.push(series("bar", title, labels, values, unit))
+    }
+
+    fn lineChart(title: string, labels: List<string>, values: List<number>, unit: string = "") {
+        self.blocks.push(series("line", title, labels, values, unit))
     }
 
     fn build() -> Report {
@@ -282,6 +307,12 @@ fn writeTextRow(cells: List<string>, widths: List<integer>, w: Writer) {
 
 fn writeTextBlock(b: Block, w: Writer) {
     match b {
+        Block.Chart(_, title, labels, values, unit) => {
+            emit(w, $"\n {title}\n")
+            for i in 0..values.len() {
+                emit(w, $"   {singleLine(labels[i])}: {string.format("%.5g", values[i])} {unit}\n")
+            }
+        }
         Block.Heading(text, requested) => {
             let level = headingLevel(requested)
             let bar = if level <= 1 { "=".rep(text.len()) } else { "-".rep(text.len()) }
@@ -353,6 +384,12 @@ export fn writeText(r: Report, w: Writer) {
 
 fn writeMarkdownBlock(b: Block, w: Writer) {
     match b {
+        Block.Chart(_, title, labels, values, unit) => {
+            emit(w, $"\n**{mdCell(title)}**\n\n| Label | Value |\n| --- | ---: |\n")
+            for i in 0..values.len() {
+                emit(w, $"| {mdCell(labels[i])} | {string.format("%.5g", values[i])} {mdCell(unit)} |\n")
+            }
+        }
         Block.Heading(text, requested) => {
             let level = headingLevel(requested)
             emit(w, $"\n{"#".rep(level)} {text}\n")
@@ -420,8 +457,68 @@ pre { background: rgba(127, 127, 127, 0.12); padding: 0.75rem; overflow-x: auto;
 aside { border-left: 0.25rem solid #888; background: rgba(127, 127, 127, 0.1); padding: 0.5rem 0.75rem; margin: 1rem 0; }
 """
 
+// Scale before subtracting endpoints to keep opposite extremes finite.
+// Zero belongs to both chart domains. A flat all-zero series uses unit span.
+fn chartScale(values: List<number>) -> number {
+    var scale = 0.0
+    for v in values {
+        if math.abs(v) > scale { scale = math.abs(v) }
+    }
+    return if scale == 0 { 1.0 } else { scale }
+}
+
+fn coord(n: number) -> string {
+    return string.format("%.2f", n)
+}
+
+fn svgChart(kind: string, title: string, labels: List<string>, values: List<number>, unit: string, w: Writer) {
+    let scale = chartScale(values)
+    let count = values.len()
+    let bars = kind == "bar"
+    let width = if bars { 680 } else { 80 + count * 110 }
+    let height = if bars { 30 + count * 36 } else { 270 }
+    let caption = if unit == "" { title } else { $"{title} ({unit})" }
+    emit(w, $"\n<figure style=\"overflow-x:auto\"><figcaption>{htmlEsc(caption)}</figcaption>\n")
+    emit(w, $"<svg xmlns=\"http://www.w3.org/2000/svg\" role=\"img\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">")
+    emit(w, $"<title>{htmlEsc(caption)}</title><g font-size=\"12\" fill=\"currentColor\">")
+    if bars {
+        emit(w, $"<path stroke=\"currentColor\" d=\"M390 8 V{height - 8}\"/>")
+    } else {
+        emit(w, $"<path stroke=\"currentColor\" d=\"M20 120 H{width - 20}\"/>")
+        var points: List<string> = []
+        for i in 0..count {
+            points.push($"{95 + i * 110},{coord(120 - values[i] / scale * 87)}")
+        }
+        emit(w, $"<polyline fill=\"none\" stroke=\"#2478ba\" stroke-width=\"2\" points=\"{points.join(" ")}\"/>")
+    }
+    for i in 0..count {
+        let label = htmlEsc(singleLine(labels[i]))
+        let value = htmlEsc(string.format("%.5g", values[i]))
+        emit(w, $"<g><title>{label}: {value}</title>")
+        if bars {
+            let y = 16 + i * 36
+            let delta = values[i] / scale * 175
+            let x = if delta < 0 { 390 + delta } else { 390.0 }
+            emit(w, $"<text x=\"8\" y=\"{y + 15}\">{label}</text>")
+            emit(w, $"<rect x=\"{coord(x)}\" y=\"{y}\" width=\"{coord(math.abs(delta))}\" height=\"22\" fill=\"#2478ba\"/>")
+            emit(w, $"<text x=\"580\" y=\"{y + 15}\">{value}</text>")
+        } else {
+            let x = 95 + i * 110
+            let y = 120 - values[i] / scale * 87
+            emit(w, $"<circle cx=\"{x}\" cy=\"{coord(y)}\" r=\"4\" fill=\"#2478ba\"/>")
+            emit(w, $"<text text-anchor=\"middle\" x=\"{x}\" y=\"{coord(y - 10)}\">{value}</text>")
+            emit(w, $"<text text-anchor=\"middle\" x=\"{x}\" y=\"244\">{label}</text>")
+        }
+        emit(w, "</g>")
+    }
+    emit(w, "</g></svg></figure>\n")
+}
+
 fn writeHtmlBlock(b: Block, w: Writer) {
     match b {
+        Block.Chart(kind, title, labels, values, unit) => {
+            svgChart(kind, title, labels, values, unit, w)
+        }
         Block.Heading(text, requested) => {
             let level = headingLevel(requested)
             let h = level
@@ -496,6 +593,9 @@ export fn writeHtml(r: Report, w: Writer) {
 
 fn writeJsonBlock(b: Block, w: Writer) {
     match b {
+        Block.Chart(kind, title, labels, values, unit) => {
+            emit(w, $"{{\"type\":\"chart\",\"kind\":{jq(kind)},\"title\":{jq(title)},\"labels\":{json.encode(labels)},\"values\":{json.encode(values)},\"unit\":{jq(unit)}}}")
+        }
         Block.Heading(text, requested) => {
             let level = headingLevel(requested)
             emit(w, $"{{\"type\":\"heading\",\"level\":{level},\"text\":{jq(text)}}}")

@@ -81,3 +81,9 @@ A rejecting sink received only one call. All four buffer comparisons passed.
 ReportTests passed 1/1 on Windows with 342/372 module line numbers observed.
 The library regression script passed strict, hermetic and JIT checks.
 Threshold equality, a failure concealed by rounding, and reversed bounds are covered.
+
+## 010
+
+ReportTests passed 1/1 on Windows with 408/447 module line numbers observed.
+The library regression script passed strict, hermetic and JIT checks.
+Inspected an Edge screenshot of negative, zero and positive bars and a flat zero line. Parsed the bar SVG as XML. Mismatched counts are rejected.

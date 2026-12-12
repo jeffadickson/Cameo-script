@@ -177,3 +177,16 @@ RELATIONS:
   VALUE: examples/lib/report.cameo
 - TYPE: File
   VALUE: examples/report-tests.cameo
+
+[REQUIREMENT]
+UID: CAMEO-RR-010
+STATUS: Draft
+TITLE: Inline charts
+STATEMENT: >>>
+Nonempty labeled finite series shall render as self-contained bar and line charts with signed and zero values, accessible titles and equivalent data in the other renderers.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: examples/lib/report.cameo
+- TYPE: File
+  VALUE: examples/report-tests.cameo

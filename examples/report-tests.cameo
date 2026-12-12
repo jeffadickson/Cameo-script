@@ -93,3 +93,22 @@ fn reversed() -> boolean {
 }
 let valid, _ = pcall(reversed)
 test.expect(!valid, "reject inverted range")
+
+// Charts share the same raw series across all renderers.
+let charts = create("Plots")
+    .barChart("A & B", ["neg", "<zero>", "pos"], [-2.0, 0.0, 3.0], "mV")
+    .lineChart("Flat", ["t0", "t1"], [0.0, 0.0])
+let chartHtml = renderHtml(charts)
+test.expect(chartHtml.contains("<svg ") && chartHtml.contains("<polyline "), "inline charts")
+test.expect(chartHtml.contains("&lt;zero&gt;") && chartHtml.contains("A &amp; B"), "escape svg")
+test.expect(!chartHtml.contains("NaN") && !chartHtml.contains("Infinity"), "finite layout")
+test.expect(renderMarkdown(charts).contains("neg"), "chart fallback")
+test.expect(renderText(charts).contains("Flat"), "text fallback")
+let series = json.decode(renderJson(charts))
+test.expectEq(series.blocks[1].values[1], -2, "signed raw point")
+fn unequal() -> boolean {
+    let _ = create("Bad").barChart("bad", ["x"], [1.0, 2.0])
+    return true
+}
+let aligned, _ = pcall(unequal)
+test.expect(!aligned, "labels and values must align")

@@ -44,3 +44,20 @@ accepts 0 through 12 places. Units label values and bounds, with no implicit
 conversion. Supply 98.5 for 98.5 percent. JSON adds number, decimals,
 status and supplied limits to numeric entries. String metrics keep the
 original schema.
+
+## Inline charts
+
+Both APIs support `barChart("Duration", ["A", "B"], [-1.0, 2.0], "ms")`
+and `lineChart` with equally spaced categories. HTML uses inline SVG with
+a zero axis and symmetric range. Other formats retain the labels and
+numbers. Use short category labels for the fixed layout. Long series
+scroll horizontally. Empty series and mismatched lengths are errors.
+
+The current [PlotForge](https://github.com/jeffadickson/PlotForge) .NET 11
+host is a candidate for general scientific plotting. Its README blob
+f2e49b94077834ae2c9240ee245beee23c9d9d27 describes the native C# stack.
+Embedding [Vega-Lite](https://vega.github.io/vega-lite/usage/embed.html)
+in the browser would introduce script dependencies. Neither host is
+required for these two simple, offline plots. The implementation emits
+[SVG 2 shapes](https://www.w3.org/TR/SVG2/shapes.html) through the existing
+Writer. No external scripts, fonts, plotting libraries or assets are bundled.
