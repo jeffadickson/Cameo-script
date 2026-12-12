@@ -6,18 +6,18 @@ fn normalize(text: string) -> string {
 }
 
 fn label(text: string) -> Future<string> {
-    return Future.completedFuture($"release: {text.upper()}")
+    return Future.ready($"release: {text.upper()}")
 }
 
 let release = aio.readFile($"{root}/release.txt")
-    .thenApply(normalize)
-    .thenCompose(label)
+    .map(normalize)
+    .andThen(label)
     .get()
 let contents = aio.readFile($"{root}/digest.txt").get()
 print(release)
 print($"sha256: {crypto.sha256(contents)}")
 
 // A callback that invokes get is explicitly bound; extracting a method is not binding.
-let completed = Future.completedFuture(7)
+let completed = Future.ready(7)
 let fetch = () => completed.get()
 print($"bound callback: {fetch()}")

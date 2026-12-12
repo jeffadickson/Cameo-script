@@ -1705,7 +1705,7 @@ public sealed partial class Parser
                             CameoDotCall = _allowExpressionFunctions && e is IndexExpr { IsDot: true },
                             IsOptional = e is IndexExpr { IsOptional: true },
                         }, t);
-                        if (call.CameoDotCall && e is IndexExpr { Key: StringExpr { Value: "await" } }
+                        if (call.CameoDotCall && e is IndexExpr { Key: StringExpr { Value: "await" or "result" } }
                             && PeekTok().Text == "timeout" && TokIsName(PeekTok()) && TokIsOp(PeekTok(2), ":"))
                         {
                             call.Args = ParseCameoAwaitArgs();
@@ -1731,7 +1731,7 @@ public sealed partial class Parser
         return e;
     }
 
-    // Contextual labels lower in source order to the shared Future.await ABI.
+    // Contextual labels lower in source order to the shared Future.await and Future.result ABI.
     // Parenthesize each option internally so a final call cannot expand extra results.
     private List<Expr> ParseCameoAwaitArgs()
     {

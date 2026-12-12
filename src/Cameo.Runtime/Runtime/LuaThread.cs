@@ -46,8 +46,9 @@ public sealed class LuaThread
     internal bool IsTask;
     /// <summary>The future this task is suspended on, set just before it yields.</summary>
     internal LuaFuture? Awaiting;
-    /// <summary>Whether the pending wait re-raises a failure (get) or returns it (await).</summary>
-    internal bool AwaitThrows;
+    // Capture before yielding so resume produces the same shape as a ready future.
+    internal enum WaitMode { Pair, Throw, Result }
+    internal WaitMode AwaitMode;
     /// <summary>An error to raise inside the coroutine as soon as it is resumed.</summary>
     internal bool HasPendingThrow;
     internal Value PendingThrow;

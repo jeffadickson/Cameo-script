@@ -252,6 +252,19 @@ public sealed partial class TypeChecker
         if (taggedResults)
         {
             _resultDefinition = _globals.Lookup("Result")?.TypeDef as RecordType;
+            // Future belongs to the shared prelude. Bind the Cameo-only method
+            // once Result is known, reusing await's receiver and optional arguments.
+            if (_futureDefinition != null && _resultDefinition != null &&
+                LookupField(_futureDefinition, "await") is FuncType wait)
+            {
+                _futureDefinition.Fields["result"] = new FuncType
+                {
+                    Params = [.. wait.Params], Optional = [.. wait.Optional],
+                    IsMethod = wait.IsMethod, SelfNamed = wait.SelfNamed,
+                    Returns = [new InstType(_resultDefinition, [.. wait.Returns])]
+                };
+                _futureDefinition.FieldOrder.Add("result");
+            }
             _okConstructor = _globals.Lookup("ok");
             _errConstructor = _globals.Lookup("err");
         }

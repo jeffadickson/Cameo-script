@@ -25,6 +25,10 @@ public static class FutureLib
     private static void RegisterInstance(Table table, string name, NativeFn function) =>
         table.SetStr(name, Value.FromFunction(new NativeFunction(name, function) { FutureInstanceMethod = true }));
 
+    // Only the Cameo source profile installs the tagged Result library.
+    internal static void EnableResults(Table futures) =>
+        RegisterInstance(futures, "result", static (ref CallContext c) => Await(ref c, LuaThread.WaitMode.Result));
+
     public static void Open(LuaState L)
     {
         var f = new Table();
@@ -65,11 +69,12 @@ public static class FutureLib
         });
         L.Register(f, "parallel", Parallel);
         L.Register(f, "processors", static (ref CallContext c) => c.Return(Environment.ProcessorCount));
-        L.Register(f, "allOf", AllOf);
+        L.Register(f, "allOf", static (ref CallContext c) => AllOf(ref c, asList: false));
+        L.Register(f, "all", static (ref CallContext c) => AllOf(ref c, asList: true));
         L.Register(f, "anyOf", AnyOf);
         L.Register(f, "race", Race);
 
-        RegisterInstance(f, "await", Await);
+        RegisterInstance(f, "await", static (ref CallContext c) => Await(ref c, LuaThread.WaitMode.Pair));
         RegisterInstance(f, "get", static (ref CallContext c) => Wait(ref c, throws: true));
         RegisterInstance(f, "join", static (ref CallContext c) => Wait(ref c, throws: true));
         RegisterInstance(f, "getNow", static (ref CallContext c) =>
@@ -96,6 +101,13 @@ public static class FutureLib
         RegisterInstance(f, "thenCombine", ThenCombine);
         RegisterInstance(f, "orTimeout", static (ref CallContext c) => Ret(ref c, WithTimeout(c.L, Check(ref c, 0), c.CheckNumber(1), null)));
         RegisterInstance(f, "completeOnTimeout", static (ref CallContext c) => Ret(ref c, WithTimeout(c.L, Check(ref c, 0), c.CheckNumber(2), c[1])));
+
+        // Alias the original native values, preserving dot-call receiver metadata.
+        f.SetStr("ready", f.GetStr("completedFuture"));
+        f.SetStr("any", f.GetStr("anyOf"));
+        f.SetStr("map", f.GetStr("thenApply"));
+        f.SetStr("andThen", f.GetStr("thenCompose"));
+        f.SetStr("recover", f.GetStr("exceptionally"));
 
         var sandbox = new Table();
         L.Register(sandbox, "run", Sandbox);
@@ -178,12 +190,14 @@ public static class FutureLib
             L.Scheduler.Post(() => Step(L, co, target, Array.Empty<Value>(), default, false, keepResult, flatten));
             return;
         }
-        bool throws = co.AwaitThrows;
+        var mode = co.AwaitMode;
         awaited.OnComplete(done =>
         {
-            if (done.Error is { } e)
+            if (mode == LuaThread.WaitMode.Result)
+                Step(L, co, target, [Outcome(L, done)], default, false, keepResult, flatten);
+            else if (done.Error is { } e)
             {
-                if (throws) Step(L, co, target, Array.Empty<Value>(), e.ToValue(L), true, keepResult, flatten);
+                if (mode == LuaThread.WaitMode.Throw) Step(L, co, target, Array.Empty<Value>(), e.ToValue(L), true, keepResult, flatten);
                 else Step(L, co, target, new[] { Value.Nil, e.ToValue(L) }, default, false, keepResult, flatten);
             }
             else Step(L, co, target, new[] { done.Value }, default, false, keepResult, flatten);
@@ -420,7 +434,10 @@ public static class FutureLib
 
     // await (returns value, err) / get, join (raise the FutureError). Inside a task the task is
     // suspended; elsewhere the scheduler is run until the future is done.
-    private static int Await(ref CallContext c)
+    private static Value Outcome(LuaState state, LuaFuture future) =>
+        ResultLib.CreateValue(state, future.Error == null, future.Error?.ToValue(state) ?? future.Value);
+
+    private static int Await(ref CallContext c, LuaThread.WaitMode mode)
     {
         LuaFuture source = Check(ref c, 0);
         bool cancel = false;
@@ -432,14 +449,14 @@ public static class FutureLib
         if (c.IsNoneOrNil(1))
         {
             if (cancel) throw c.ArgError(1, "cancelOnTimeout requires a timeout");
-            return WaitFor(ref c, source, throws: false, timeout: -1);
+            return WaitFor(ref c, source, mode, timeout: -1);
         }
 
         double seconds = c.CheckNumber(1);
         // Bound scheduler tick conversion and its intermediate millisecond arithmetic.
         if (!double.IsFinite(seconds) || seconds < 0 || seconds > int.MaxValue / 1000.0)
             throw c.ArgError(1, "timeout must be finite and between 0 and 2147483.647 seconds");
-        if (source.IsDone) return WaitFor(ref c, source, throws: false, timeout: -1);
+        if (source.IsDone) return WaitFor(ref c, source, mode, timeout: -1);
 
         var deadline = new LuaFuture(c.L);
         Mirror(source, deadline, c.L);
@@ -456,7 +473,7 @@ public static class FutureLib
                 source.Fail(new FutureError(FutureErrorKind.Cancelled, "cancelled"));
             }
         });
-        return WaitFor(ref c, deadline, throws: false, timeout: -1);
+        return WaitFor(ref c, deadline, mode, timeout: -1);
     }
 
     private static int Wait(ref CallContext c, bool throws)
@@ -468,8 +485,12 @@ public static class FutureLib
 
     /// <summary>Waits for <paramref name="fut"/> on behalf of the running native function
     /// (which must return what this returns): suspends the task, or runs the scheduler.</summary>
-    internal static int WaitFor(ref CallContext c, LuaFuture fut, bool throws, double timeout)
+    internal static int WaitFor(ref CallContext c, LuaFuture fut, bool throws, double timeout) =>
+        WaitFor(ref c, fut, throws ? LuaThread.WaitMode.Throw : LuaThread.WaitMode.Pair, timeout);
+
+    private static int WaitFor(ref CallContext c, LuaFuture fut, LuaThread.WaitMode mode, double timeout)
     {
+        bool throws = mode == LuaThread.WaitMode.Throw;
         LuaState L = c.L;
         if (!fut.IsDone)
         {
@@ -480,7 +501,7 @@ public static class FutureLib
             if (th.IsTask && th.ExecDepth == 1 && L.DirectNativeCall)
             {
                 th.Awaiting = timeout >= 0 ? WithTimeout(L, fut, timeout, null) : fut;
-                th.AwaitThrows = throws;
+                th.AwaitMode = mode;
                 return c.YieldNone();
             }
             long deadline = timeout >= 0 ? Stopwatch.GetTimestamp() + (long)(timeout * Stopwatch.Frequency) : long.MaxValue;
@@ -489,10 +510,12 @@ public static class FutureLib
                 FutureError err = timeout >= 0 && Stopwatch.GetTimestamp() >= deadline
                     ? new FutureError(FutureErrorKind.Timeout, "timed out")
                     : new FutureError(FutureErrorKind.Deadlock, "nothing left to run that could complete this future");
+                if (mode == LuaThread.WaitMode.Result) return c.Return(ResultLib.CreateValue(L, false, err.ToValue(L)));
                 if (throws) throw new LuaException(err.ToValue(L), true);
                 return c.Return(Value.Nil, err.ToValue(L));
             }
         }
+        if (mode == LuaThread.WaitMode.Result) return c.Return(Outcome(L, fut));
         if (fut.Error is { } e)
         {
             if (throws) throw new LuaException(e.ToValue(L), true);
@@ -601,24 +624,35 @@ public static class FutureLib
     }
 
     // Completes with the array of all results (in argument order); fails as soon as one fails.
-    private static int AllOf(ref CallContext c)
+    private static int AllOf(ref CallContext c, bool asList)
     {
         List<LuaFuture> all = Futures(ref c);
         var result = new LuaFuture(c.L);
         int remaining = all.Count;
-        if (remaining == 0) result.Complete(Value.FromTable(new Table()));
+        var resultState = c.L;
+        if (asList) resultState.CheckArrayLength(remaining);
+        void CompleteOrdered()
+        {
+            if (asList)
+            {
+                var items = new LuaList(resultState, all.Count);
+                foreach (var input in all) items.Items.Add(input.Value);
+                result.Complete(Value.FromUserdata(items));
+            }
+            else
+            {
+                var ordered = new Table(all.Count, 0);
+                ordered.SetRange(0, all.Select(x => x.Value).ToArray());
+                result.Complete(Value.FromTable(ordered));
+            }
+        }
+        if (remaining == 0) CompleteOrdered();
         foreach (LuaFuture f in all)
         {
             f.OnComplete(d =>
             {
                 if (d.Error is { } e) { result.Fail(e); return; } // Fail is a no-op once settled
-                if (--remaining == 0)
-                {
-                    // built in one go, in argument order, so nil results keep their positions
-                    var ordered = new Table(all.Count, 0);
-                    ordered.SetRange(0, all.Select(x => x.Value).ToArray());
-                    result.Complete(Value.FromTable(ordered));
-                }
+                if (--remaining == 0) CompleteOrdered();
             });
         }
         return Ret(ref c, result);

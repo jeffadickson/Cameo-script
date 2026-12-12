@@ -182,3 +182,7 @@ At b9cd494 the full Windows Release suite passed 1446/1446 with no skips using d
 | 018 presentation | 37e907c | 1443 |
 | 019 prelude | f97dd21 | 1445 |
 | 020 cookbook | b9cd494 | 1446 |
+
+## 022
+
+Windows Release filter FullyQualifiedName~Future|FullyQualifiedName~CameoAwaitDeadlineTests passed 118/118 with 23.12% lines and 15.15% branches. Five of the first seven tests failed before implementation. Includes CsCheck seed 0000KOIPe0C6, 60 reverse-completion cases, malformed arguments, false successes, cancellation, delayed and immediate results, checker errors and aliases. Existing scheduler, callback and deadline paths are reused. No extra future or scheduler turn is required to wrap a ready result. Examples 04, 08 and 12 retain their output.

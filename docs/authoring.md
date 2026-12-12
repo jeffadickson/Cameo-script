@@ -230,7 +230,8 @@ and a repair; they do not promise all inference or parser combinations are suppo
 - Use arrows only with concrete parameter context and one known fixed result.
 - Validate outside data before building typed records; retain missing versus null semantics.
 - Preserve both values of a fallible pair until you handle or unwrap it.
-- Use `await` for recovery, `get`/`unwrap` for deliberate abort, one presentation boundary.
+- Prefer `try job.result()` for propagation, `await()` for two-value recovery and
+  `get()` for a deliberate abort. Keep one presentation boundary.
 - Check and run the complete script using the documented CLI. A clean fragment does not
   establish module, cancellation, permission or malformed-input behavior.
 
@@ -246,7 +247,7 @@ explicit `cancel()`, and the typed `cancelled`/`timeout` errors returned by `awa
 returns the usual value/error pair. If the deadline wins, the wait returns
 `timeout` and the owned source settles as `cancelled`. Omit the second option
 or pass `false` when the source should continue. The labels are supported on
-direct Cameo `.await(...)` calls, in the order shown. In that position, `timeout:`
+direct Cameo `.await(...)` and `.result(...)` calls, in the order shown. In that position, `timeout:`
 starts a named option. Parenthesize a positional colon call as
 `job.await((timeout:read()))` to disambiguate it. Teal uses positional
 `job:await(2, true)`. Timeouts accept finite seconds from 0 through 2147483.647.

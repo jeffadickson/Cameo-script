@@ -183,7 +183,7 @@ explicit `cancel()`, and the typed `cancelled`/`timeout` errors returned by `awa
 returns the usual value/error pair. If the deadline wins, the wait returns
 `timeout` and the owned source settles as `cancelled`. Omit the second option
 or pass `false` when the source should continue. The labels are supported on
-direct Cameo `.await(...)` calls, in the order shown. In that position, `timeout:`
+direct Cameo `.await(...)` and `.result(...)` calls, in the order shown. In that position, `timeout:`
 starts a named option. Parenthesize a positional colon call as
 `job.await((timeout:read()))` to disambiguate it. Teal uses positional
 `job:await(2, true)`. Timeouts accept finite seconds from 0 through 2147483.647.

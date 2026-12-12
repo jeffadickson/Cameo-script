@@ -397,3 +397,32 @@ RELATIONS:
   VALUE: tests/Cameo.Tests/PresentationTests.cs
 - TYPE: File
   VALUE: src/Cameo.Units/UnitsLibrary.cs
+
+[REQUIREMENT]
+UID: CAMEO-RR-022
+STATUS: Draft
+TITLE: Typed future composition and recovery
+STATEMENT: >>>
+Future.result shall yield a tagged Result for ready, suspended and timed waits. Future.all shall produce a native ordered list preserving repeated inputs. ready, any, map, andThen and recover shall preserve the respective original operations. Legacy waits and allOf shall remain compatible.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/FutureLib.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Runtime/LuaThread.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Types/TypeChecker.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Types/prelude/dotnet.d.tl
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Syntax/Parser.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/ScriptEngine.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/FutureErgonomicsTests.cs
+- TYPE: File
+  VALUE: examples/04-async-workflow.cameo
+- TYPE: File
+  VALUE: examples/08-file-futures.cameo
+- TYPE: File
+  VALUE: examples/12-recover-deadline.cameo

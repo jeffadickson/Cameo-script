@@ -21,7 +21,7 @@ and [pipelines and results](../examples/14-pipelines-and-results.cameo).
 
 ```text
 fn finishReport(job: Future<Report>, cached: Report) -> Result<Report, FutureError> {
-    let report = try Result.fromPair(job.await(timeout: 2, cancelOnTimeout: true))
+    let report = try job.result(timeout: 2, cancelOnTimeout: true)
         catch timeout { cached }
 
     return ok(report)
@@ -42,9 +42,9 @@ type. Nested functions and tasks own their propagation separately.
 The supported grammar is `let|var name = try operation()` (or `try (expr)`) with optional
 `catch kind [(e)] { fallback }` and trailing `catch (e) { fallback }` / `catch _ { fallback }`
 clauses. The operand must start with a name or `(` on the same line as `try` and
-produce a tagged Result. Use `Result.fromPair(job.await(...))` to explicitly
-adapt a value/error API such as Future.await. The adapter takes the two result
-slots and treats nil as success. Raised Lua errors and host aborts continue on their
+produce a tagged Result. A Cameo future supplies one directly through
+`job.result(...)`. Existing `Result.fromPair(job.await(...))` calls remain
+valid. The adapter treats a nil error slot as success. Raised Lua errors and host aborts continue on their
 existing paths.
 
 ## Compiler and execution

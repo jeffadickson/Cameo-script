@@ -181,6 +181,35 @@ the Teal/Lua parser. `load` and parallel worker engines retain their owning lang
 dynamic `load` retains the existing unchecked-load behavior. Paths, byte strings,
 permissions and VM thread affinity follow the shared engine's contracts.
 
+## Futures and typed recovery
+
+A `Future<T>` represents work that may already have completed. Start independent
+operations before waiting. Continuations run on the owning VM. Use
+`Future.parallel` for worker execution with copied values. Futures are available
+in the ordinary CLI and sandbox, outside the hermetic and static profiles.
+
+| Operation | Contract | Compatible spelling |
+|---|---|---|
+| `Future.ready(x)` | already completed successfully | `completedFuture` |
+| `job.map(f)` | apply T → U on success | `thenApply` |
+| `job.andThen(f)` | apply T → Future<U> and follow its outcome | `thenCompose` |
+| `job.recover(f)` | replace any failure with a T | `exceptionally` |
+| `Future.any(jobs)` | mirror first settlement, including failure | `anyOf` |
+| `Future.all(jobs)` | ordered Future<List<T>> or first failure | `allOf` retains its legacy table |
+
+Use a nonempty collection for `any`. An empty input leaves it pending.
+`all` returns an empty list for empty input and preserves duplicates. Neither
+combinator cancels other inputs. Use `Future.race` to wait for a winner's
+zero-based index, value and error.
+
+Choose a single boundary for recovery. `job.result()` waits and returns
+`Result<T, FutureError>` for `try` or `match`. `job.await()` returns two values
+and `job.get()` raises on failure. Success can contain false or nil.
+Use `job.result(timeout: 2, cancelOnTimeout: true)` only when you own the
+source. The deadline is in seconds. Invalid arguments are programming errors.
+See [deadline recovery](../examples/12-recover-deadline.cameo) and
+[the file pipeline](../examples/08-file-futures.cameo).
+
 ## Run and embed
 
 From the repository root with its pinned .NET SDK:

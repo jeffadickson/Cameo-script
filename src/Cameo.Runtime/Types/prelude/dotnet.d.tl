@@ -100,6 +100,7 @@ global record Future<T>
    userdata
 
    new: function<U>(): Future<U>
+   ready: function<U>(U): Future<U>
    completedFuture: function<U>(U): Future<U>
    failedFuture: function<U>(any): Future<U>
    supplyAsync: function<U>(function(): U): Future<U>
@@ -110,6 +111,8 @@ global record Future<T>
    -- what it captures and its arguments are copied there, and the result is copied back
    parallel: function<U>(function(...: any): (U), ...: any): Future<U>
    processors: function(): integer
+   all: function<U>({Future<U>} | List<Future<U>>): Future<List<U>>
+   any: function<U>({Future<U>} | List<Future<U>>): Future<U>
    allOf: function<U>({Future<U>} | List<Future<U>>): Future<{U}>
    anyOf: function<U>({Future<U>} | List<Future<U>>): Future<U>
    race: function<U>({Future<U>} | List<Future<U>>): integer, U, FutureError
@@ -128,6 +131,9 @@ global record Future<T>
    completeExceptionally: function(self, any): boolean
    cancel: function(self): boolean
 
+   map: function<U>(self, function(T): U): Future<U>
+   andThen: function<U>(self, function(T): Future<U>): Future<U>
+   recover: function(self, function(FutureError): T): Future<T>
    thenApply: function<U>(self, function(T): U): Future<U>
    thenAccept: function(self, function(T)): Future<any>
    thenRun: function(self, function()): Future<any>

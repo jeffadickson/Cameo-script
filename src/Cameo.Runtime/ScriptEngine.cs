@@ -121,6 +121,7 @@ public sealed partial class ScriptEngine
         if (_language.UsesTaggedResults)
         {
             ResultLib.Open(State);
+            if (State.Globals.GetStr("Future").O is Table futures) FutureLib.EnableResults(futures);
             State.SnapshotStdlib();
         }
         State.ModuleLoader = LoadModule;
