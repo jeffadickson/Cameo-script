@@ -1,5 +1,5 @@
 // Hermetic regressions. An uncaught expectation fails the CLI and the host test.
-import { create, renderJson, builder, renderMarkdown, renderText, renderHtml } from "lib.report"
+import { create, renderJson, builder, renderMarkdown, renderText, renderHtml, writeText, writeMarkdown, writeHtml, writeJson } from "lib.report"
 
 // Embedded quotes, control characters, an empty cell and Unicode must survive
 // the nested List encoder. Compare decoded fields with the source directly.
@@ -46,3 +46,32 @@ test.expect(renderHtml(edge).contains("<h6>Out</h6>"), "HTML heading")
 test.expect(renderJson(edge).contains("\"level\":6"), "JSON heading")
 test.expect(!renderMarkdown(create("T").code("ok", "a\nb")).contains("a\nb"), "unsafe info")
 test.expect(renderMarkdown(create("E").table([], [])).contains("Column 1"), "empty grid")
+
+// Streaming preserves final line breaks. Convenience methods trim the tail.
+let sink = BytesBuffer.new()
+writeText(edge, sink)
+test.expectEq(sink.toString().rtrim(), renderText(edge), "stream text")
+sink.clear()
+writeMarkdown(edge, sink)
+test.expectEq(sink.toString().rtrim(), renderMarkdown(edge), "stream md")
+sink.clear()
+writeHtml(edge, sink)
+test.expectEq(sink.toString().rtrim(), renderHtml(edge), "stream html")
+sink.clear()
+writeJson(edge, sink)
+test.expectEq(sink.toString(), renderJson(edge), "stream json")
+
+mut record RejectingWriter {
+    calls: integer
+    fn write(chunk: string) -> boolean {
+        self.calls += 1
+        return chunk.len() < 0
+    }
+}
+let rejecting = RejectingWriter { calls = 0 }
+fn attempt() -> boolean {
+    writeText(edge, rejecting)
+    return true
+}
+let accepted, _ = pcall(attempt)
+test.expect(!accepted && rejecting.calls == 1, "stop on rejection")

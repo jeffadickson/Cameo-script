@@ -151,3 +151,16 @@ RELATIONS:
   VALUE: examples/lib/report.cameo
 - TYPE: File
   VALUE: examples/report-tests.cameo
+
+[REQUIREMENT]
+UID: CAMEO-RR-008
+STATUS: Draft
+TITLE: Write to a synchronous sink
+STATEMENT: >>>
+Each format shall accept a Writer, stop on explicit rejection and leave sink lifecycle under caller control.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: examples/lib/report.cameo
+- TYPE: File
+  VALUE: examples/report-tests.cameo

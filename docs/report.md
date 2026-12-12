@@ -26,3 +26,11 @@ be rectangular. Text and Markdown use single-line cells. JSON preserves
 original line breaks. Markdown code fences exceed the longest contained
 backtick run. Invalid info strings are omitted. Prose is trusted Markdown
 and may contain markup. See the [GFM specification](https://github.github.com/gfm/).
+
+## Write to a synchronous sink
+
+Use `writeText(doc, sink)`, `writeMarkdown`, `writeHtml` or `writeJson`.
+A sink can return false or throw to abort. Bytes written before failure are
+not rolled back. Close or flush in the caller. Streaming preserves terminal
+line breaks. Convenience renderers trim trailing whitespace. The table JSON
+encoder still holds one encoded table at a time.
