@@ -175,7 +175,7 @@ raw string rules and the ownership contract of `snapshot<T>(T)`.
 8. **Structured File I/O & Verilog Memory Images:** See `docs/requirements/file-io.md` (`REQ-IO-001`–`REQ-IO-007`). Raw binary files use `fs.read` / `fs.write`; format modules provide railway one-call `json.load`/`json.save`, `csv.load`/`csv.save`, `hex.load`/`hex.save`, and Verilog `$readmemh`/`$readmemb` `hex.readmem`/`hex.writemem` (with pure string codecs `hex.parseMem`/`hex.formatMem` available in all profiles). Schema-driven `json.decodeAs<T>(text)` and `csv.decodeAs<T>(text)` validate records, optional fields, nested lists/dicts, and enums at runtime against the checked static type, returning `Result<T, DecodeError>` with exact field paths (`$.boards[0].baud`, `row 1.hours`).
 9. **Nominal Newtypes, Integer/Bitmask Enums & Static Extension Functions:** `type TaskId integer` defines a zero-overhead nominal type distinct from `integer` (explicitly converted via `TaskId(x)` / `integer(t)`). `enum Flags : integer { A = 1 << iota, B = 1 << iota }` folds members to integer constants at compile time with bitwise ops and exhaustive `match`. `fn Type.method(...) -> Ret { ... }` binds a lexically scoped extension method statically at compile time with zero runtime metatables (safe in `--hermetic` and `Cameo.Embed`); real methods on the receiver type take precedence.
 10. **Control Flow, Cleanup & Range Ergonomics:** `defer` executes LIFO on every exit from its enclosing block (evaluating `return` values first; `return`/`break`/`continue` cannot escape a `defer`). `guard` enforces that its `else` block exits scope and narrows bindings/facts for the rest of the enclosing block. `if let x = expr { ... }` narrows non-nil `x` inside the `then` branch. `for i in a..b` (half-open) / `a..=b` (inclusive) and `x in a..b` / `a..=b` lower directly to integer loops/comparisons.
-11. **Concurrency, I/O Contracts, Error Wrapping & Testing:** `Context` (`background`, `withCancel`, `withTimeout`, `deriveCancel`, `deriveTimeout`, `await`, `select`), `TaskScope` (`run`, `errGroup`), and `Future.race` provide structured cancellation and deadlines. Structural `Reader`/`Writer`/`Closer` interfaces unify `FILE`, hermetic `BytesBuffer`, and user records via `BytesBuffer.copy` / `io.copy`. `Error.wrap`/`unwrap`/`root`/`is`/`chain` and `Result.withContext(msg)` attach context while preserving typed causes. `test.case`/`table`/`expect`/`expectEq`/`expectErr`/`summary`/`bench` provide built-in table-driven subtests and microbenchmarks.
+11. **Concurrency, I/O Contracts, Error Wrapping & Testing:** `Context` (`background`, `withCancel`, `withTimeout`, `deriveCancel`, `deriveTimeout`, `await`, `select`), `TaskScope` (`run`, `errGroup`, `joinAll`), and `Future.race` provide structured cancellation and deadlines. Structural `Reader`/`Writer`/`Closer` interfaces unify `FILE`, hermetic `BytesBuffer`, and user records via `BytesBuffer.copy` / `io.copy`. `Error.wrap`/`unwrap`/`root`/`is`/`chain` and `Result.withContext(msg)` attach context while preserving typed causes. `test.case`/`table`/`expect`/`expectEq`/`expectErr`/`summary`/`bench` provide built-in table-driven subtests and microbenchmarks.
 
 ---
 
@@ -219,7 +219,25 @@ When running in `Hermetic` mode:
 
 ---
 
-## 9. CLI, Language Server & Reference Examples
+## 9. Managed Concurrency, CLI, Language Server & Reference Examples
+
+### Managed concurrency contract
+
+With the future library enabled, `job.result()` has type `Result<T, FutureError>`.
+It accepts the same positional arguments and direct dot-call labels as
+`await(timeout: seconds, cancelOnTimeout: flag)`. A timeout ends the wait.
+Source cancellation is opt-in. The existing `await` pair and throwing `get`
+remain supported. The short names `ready`, `any`, `map`, `andThen` and
+`recover` alias `completedFuture`, `anyOf`, `thenApply`, `thenCompose` and
+`exceptionally`. `Future.all` resolves to a zero-based List in input order.
+Legacy `allOf` returns a table. Neither operation owns sibling cancellation.
+
+`TaskScope.joinAll([parent,] body)` returns `Result<T, List<FutureError>>`.
+Return the body value only on success. Report the body or cancellation reason
+first, then failed children in spawn order. See the [scope rules](language.md#choose-a-task-scope).
+These managed APIs are unavailable in the hermetic and static profiles.
+
+### CLI and language server
 
 - `cameo check [--json] [--strict] <file.cameo>...` — static type check (human or JSON diagnostics; `--strict` rejects legacy Lua/Teal synonyms and promotes unused diagnostics to errors).
 - `cameo run [--hermetic|--sandboxed] [--jit] [--profile] [--max-steps N] [--timeout S] <file.cameo> [args...]` — execute script.
@@ -229,7 +247,7 @@ When running in `Hermetic` mode:
 - `cameo embed [...] <file.cameo>` — static `CEMB` v1 compiler, C++20 `.rodata` header/hex/map emitter, SVD regmap generator, FST trace exporter, and UART uploader.
 - `cameo repl [--sandboxed|--hermetic]` / `cameo dump` / `cameo -e|-n|-p`.
 
-### Reference Example Gallery (`examples/run.sh` — 29 numbered programs with mode-specific checks)
+### Reference Example Gallery (`examples/run.sh` — 30 numbered programs with mode-specific checks)
 
 | Range | Area | Highlights |
 | --- | --- | --- |
@@ -249,5 +267,6 @@ When running in `Hermetic` mode:
 | `27` | Structured Telemetry Pipeline | `Context`, `TaskScope.run`/`errGroup`, `Future.race`, `Context.select`, LIFO `defer`, `csv.decodeAs<T>`, `FloatArray` median/max |
 | `28` | Hardware Protocol Frame Codec | Width-checked `Bv<32>` + `bit.bits`/`concat`/`popcnt` + signed `>>>`, `iota` bitmask `enum`, `union Frame` + guarded exhaustive `match`, `test.table` |
 | `29` | Report Generation Module | `examples/lib/report.cameo` shipped as a real `export`/`import` module: typed `record` + `union` document AST, fluent immutable `with` builder, four pure `Writer`/`BytesBuffer` renderers (ASCII, Markdown, HTML, JSON), `test.table` probes, JSON decode/re-encode round-trip |
+| `30` | Async reports | Typed futures, ordered batches, first settlement, recovery and collected scope failures |
 
 Shared modules live in `examples/lib/` and resolve relative to the importing script (`import { ... } from "lib.report"` → `examples/lib/report.cameo`); example `29` renders its output through all four encoders with zero I/O inside the module.

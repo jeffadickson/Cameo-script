@@ -14,13 +14,15 @@ public sealed class ReportTests(ITestOutputHelper output)
     [InlineData("report")]
     [InlineData("presentation")]
     [InlineData("cookbook")]
+    [InlineData("30-async-reports")]
     public void ReportExamplesExerciseExecutableLines(string name)
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root != null && !File.Exists(Path.Combine(root.FullName, "Cameo.slnx"))) root = root.Parent;
         Assert.NotNull(root);
         var examples = Path.Combine(root.FullName, "examples");
-        var module = Path.Combine(examples, name == "cookbook" ? "" : "lib", name + ".cameo");
+        bool scheduled = name == "30-async-reports";
+        var module = Path.Combine(examples, scheduled || name == "cookbook" ? "" : "lib", name + ".cameo");
         var lines = new HashSet<int>();
         var hit = new HashSet<int>();
         void Collect(Proto p)
@@ -30,9 +32,13 @@ public sealed class ReportTests(ITestOutputHelper output)
             foreach (var child in p.Protos) Collect(child);
         }
 
-        foreach (string file in new[] { "29-report-generation.cameo", "report-tests.cameo", "presentation-tests.cameo", "cookbook.cameo" })
+        // Only the async batch needs the cooperative scheduler.
+        string[] scripts = scheduled ? [name + ".cameo"]
+            : ["29-report-generation.cameo", "report-tests.cameo", "presentation-tests.cameo", "cookbook.cameo"];
+        var libraries = scheduled ? CameoLibraries.Sandboxed : CameoLibraries.Hermetic;
+        foreach (string file in scripts)
         {
-            using var engine = new CameoEngine(new CameoRuntimeOptions { Libraries = CameoLibraries.Hermetic, ModulePaths = [examples] });
+            using var engine = new CameoEngine(new CameoRuntimeOptions { Libraries = libraries, ModulePaths = [examples] });
             engine.State.Stdout = TextWriter.Null;
             if (lines.Count == 0) Collect(engine.Runtime.CompileFile(module));
             var debugger = Debugger.Attach(engine.State);

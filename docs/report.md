@@ -136,3 +136,10 @@ of the payload so `false` and `null` are valid. `publishJson` sends the validate
 bytes in one write and raises on false. An external writer may already have
 consumed bytes when it fails. For large report streams use the existing
 `writeJson(report, writer)` renderer directly.
+
+## Asynchronous batches
+
+The [batch recipe](cookbook.md#11-build-a-batch-of-reports) renders each
+document separately, joins the children, then checks the Result before
+publication. Keep the final writer in the caller so concurrent callbacks
+cannot interleave output. Individual renderers remain synchronous.

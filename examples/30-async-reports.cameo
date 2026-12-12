@@ -1,0 +1,57 @@
+// Build reports concurrently on the VM and publish only a complete batch.
+import { create, renderMarkdown } from "lib.report"
+
+fn render(name: string) -> string {
+    return renderMarkdown(create(name).paragraph("ready"))
+}
+
+fn publish(names: List<string>) -> Result<List<string>, List<FutureError>> {
+    return TaskScope.joinAll((scope: TaskScope) -> List<string> => {
+        let jobs: List<Future<string>> = List.new(names.len())
+        for name in names {
+            let job = scope.spawn(() -> string => render(name))
+            jobs.push(job)
+        }
+        // The scope accounts for child failures. Avoid raising the same error
+        // again from the body when the batch fails.
+        return Future.all(jobs).result().unwrapOr([])
+    })
+}
+
+let batch = publish(["Timing", "Coverage", "Power"])
+test.expect(batch.isOk())
+let pages = batch.value()
+test.expectEq(pages.len(), 3)
+test.expect(pages[0].contains("Timing"))
+test.expect(pages[1].contains("Coverage"))
+test.expect(pages[2].contains("Power"))
+print($"published: {pages.len()}")
+
+// A map returns a value. An andThen returns another future.
+fn lookup(name: string) -> Future<string> { return Future.ready(render(name)) }
+let preview = Future.ready(" Timing ")
+    .map((s: string) => s.trim())
+    .andThen(lookup)
+let cached = Future.ready("cached")
+let winner = Future.any([cached, preview]).result()
+test.expectEq(winner.value(), "cached")
+test.expectEq(preview.get(), pages[0])
+print($"preview: {winner.value()}")
+
+// Use recover only where a fallback is valid for every failure kind.
+let unavailable: Future<string> = Future.failedFuture("offline")
+let title = unavailable.recover((issue: FutureError) => $"unavailable ({issue.kind})")
+print(title.get())
+
+// Even discarded child handles contribute errors in spawn order.
+let failed = TaskScope.joinAll((scope: TaskScope) -> integer => {
+    let _ = scope.spawn(() -> integer => { error("timing failed") return 0 })
+    let _ = scope.spawn(() -> integer => { error("power failed") return 0 })
+    return 2
+})
+test.expect(failed.isErr())
+let errors = failed.issue()
+test.expectEq(errors.len(), 2)
+test.expect(errors[0].message.contains("timing failed"))
+test.expect(errors[1].message.contains("power failed"))
+print($"child failures: {errors.len()}")

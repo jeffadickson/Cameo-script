@@ -255,3 +255,11 @@ starts a named option. Parenthesize a positional colon call as
 Cancellation uses the source future's ordinary cancellation behavior.
 External operations still need to cooperate with cancellation, and host
 watchdog aborts remain a separate execution boundary.
+
+## Account for background work
+
+Prefer `TaskScope.joinAll` when every failure should reach the caller.
+Use `errGroup` for cooperative sibling cancellation. With `run`, inspect
+every child yourself. A bare `Future.all` can fail while sibling jobs still
+run. See [scope selection](language.md#choose-a-task-scope) and the
+[batch recipe](cookbook.md#11-build-a-batch-of-reports).

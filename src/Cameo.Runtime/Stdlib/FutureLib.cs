@@ -143,22 +143,28 @@ public static class FutureLib
 
     // ------------------------------------------------------------------ tasks
 
-    /// <summary>Runs fn(args) as a task; its result (or typed error) settles <paramref name="target"/>.</summary>
-    /// <summary>Schedules a function as a task and returns the future of its (first) result.
-    /// Nothing runs until the scheduler does.</summary>
-    internal static LuaFuture StartTask(LuaState L, Value fn, Value[] args)
+    /// <summary>Schedules a task. An optional public handle separates its
+    /// caller-controlled outcome from the completion owned by a joining scope.</summary>
+    internal static LuaFuture StartTask(LuaState L, Value fn, Value[] args, LuaFuture? handle = null)
     {
         var fut = new LuaFuture(L);
-        Spawn(L, fut, fn, args, keepResult: true, flatten: true);
+        if (handle != null) Mirror(fut, handle, L);
+        Spawn(L, fut, fn, args, keepResult: true, flatten: true, handle: handle);
         return fut;
     }
 
-    private static void Spawn(LuaState L, LuaFuture target, Value fn, Value[] args, bool keepResult, bool flatten = false)
+    private static void Spawn(LuaState L, LuaFuture target, Value fn, Value[] args, bool keepResult, bool flatten = false, LuaFuture? handle = null)
     {
         LuaThread co = L.NewThread(fn);
         co.IsTask = true;
         L.Scheduler.LiveTasks++;
-        L.Scheduler.Post(() => Step(L, co, target, args, default, false, keepResult, flatten));
+        L.Scheduler.Post(() =>
+        {
+            // Cancellation before dispatch suppresses execution. Once started,
+            // keep joining the private task even if a caller settles its handle.
+            if (handle?.Error is { Kind: FutureErrorKind.Cancelled } cancelled) target.Fail(cancelled);
+            Step(L, co, target, args, default, false, keepResult, flatten);
+        });
     }
 
     // Resumes a task and, when it stops, either settles its future or parks it on the future it awaits.

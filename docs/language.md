@@ -210,6 +210,31 @@ source. The deadline is in seconds. Invalid arguments are programming errors.
 See [deadline recovery](../examples/12-recover-deadline.cameo) and
 [the file pipeline](../examples/08-file-futures.cameo).
 
+### Choose a task scope
+
+| Method | When to use it | Returned error |
+|---|---|---|
+| `TaskScope.joinAll` | Every child outcome matters and siblings can finish independently | `List<FutureError>` |
+| `TaskScope.errGroup` | An early failure makes sibling work unnecessary | One body or child error with cooperative cancellation |
+| `TaskScope.run` | The body handles individual outcomes explicitly | Body error only |
+
+Each takes a callback and optionally a leading parent Context. A successful
+scope returns the callback's value inside Ok. Use joinAll for a batch where
+dropping a failed future would lose a diagnostic. It skips the body for an
+already cancelled parent and captures body failure or context cancellation
+before normal teardown. That reason comes first, followed by one error per
+failed child in spawn order, even if its handle was read or discarded.
+A body that rethrows a child failure can report both occurrences.
+
+The join tracks tasks started through `scope.spawn`, including children
+spawned by a sibling. It cannot discover detached work created separately.
+Settling a public handle cannot hide a later task failure. If both fail,
+the task's error takes precedence. Cancellation before dispatch skips that
+child. After dispatch the task must cooperate with the context. If the
+scheduler cannot make progress, the join reports deadlock, wakes context
+waiters and marks remaining unreachable children cancelled. This gives no
+guarantee that external operations have stopped. See [recipe 11](cookbook.md#11-build-a-batch-of-reports).
+
 ## Run and embed
 
 From the repository root with its pinned .NET SDK:
@@ -387,7 +412,7 @@ APIs; awaiting host work never authorizes another thread to touch VM state.
 
 ## Reference programs
 
-`examples` contains 29 numbered programs plus [cookbook](cookbook.md), report, verification and performance scripts.
+`examples` contains 30 numbered programs plus [cookbook](cookbook.md), report, verification and performance scripts.
 
 1. File organizer: asynchronous directory listing and a sorted, reviewable plan;
    it does not move files.
@@ -413,9 +438,9 @@ script (`17-embed-axi-debug.cameo`) targeting `Cameo.Embed` and the zero-heap st
 
 Examples 18–29 cover functional modeling, build graphs, expression evaluation,
 protocols, ETL, simulation, tail calls, hardware configuration, RTOS supervision,
-telemetry, binary frames and [reports](report.md).
+telemetry, binary frames and [reports](report.md). Example 30 composes futures and checks child failures.
 
-`bash examples/run.sh` verifies all 29 through CLI, embedded compiler or host entries
+`bash examples/run.sh` verifies all 30 through CLI, embedded compiler or host entries
 after building. The automated suite also checks malformed fixture and denied-network paths.
 No live internet service or GUI toolkit is required.
 

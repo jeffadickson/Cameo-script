@@ -66,3 +66,47 @@ The fixture distinguishes 0 of 2 (0.00%) from 0 of 0 (unknown), rejects impossib
 The final record round-trips a requirement ID, source revision, replay seed and synthetic outcomes through typed JSON. A 75% score for three killed and one surviving mutant says nothing about untested locations. Keep timeouts and invalid mutants separate. Look up [CAMEO-RR-017](requirements/cameo-reliability.sdoc) and its verification entry for the actual formatting campaign.
 
 The repository gate runs the deterministic companion and checks the benchmark scripts. Machine-dependent list timings stay outside the golden output.
+
+## 11. Build a batch of reports
+
+Run the [async reports example](../examples/30-async-reports.cameo) in the
+ordinary managed profile. It needs the scheduler and uses no external service.
+
+```sh
+cameo check --strict examples/30-async-reports.cameo
+cameo run examples/30-async-reports.cameo
+cameo run --jit examples/30-async-reports.cameo
+```
+
+For one input, transform the future before waiting. The callback to `map`
+returns a plain value. The callback to `andThen` starts another operation.
+
+```cameo
+fn lookup(name: string) -> Future<string> {
+    return Future.ready($"Report for {name}")
+}
+fn preview(raw: string) -> Result<string, FutureError> {
+    let title = try Future.ready(raw)
+        .map((s: string) => s.trim())
+        .andThen(lookup)
+        .result()
+    return ok(title)
+}
+print(preview(" Timing ").value())
+```
+
+For a batch, start the children inside `TaskScope.joinAll`. Gather pages
+with `Future.all(jobs)` so the titles keep their input order. In the example,
+`unwrapOr([])` supplies a temporary body value on failure. The scope still
+reports failed children, so the outer caller cannot publish a partial batch
+as a success. The three pages are Timing, Coverage and Power.
+
+A separate preview uses `Future.any`. The cached value is already ready.
+A failed future could also win, and the other job keeps running. Use
+`recover` only when every error kind warrants the fallback. To handle
+only a timeout, use [example 12](../examples/12-recover-deadline.cameo).
+
+The last block discards two handles deliberately. The scope returns both
+errors, timing first and power second. Compare the four output lines with
+[the golden file](../examples/30-async-reports.expected). For sibling
+cancellation instead, use the [telemetry task group](../examples/27-structured-telemetry-pipeline.cameo).

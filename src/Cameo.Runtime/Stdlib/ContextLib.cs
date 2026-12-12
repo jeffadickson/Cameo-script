@@ -61,6 +61,8 @@ public static class ContextLib
         public LuaContext Context { get; }
         public bool FailFast { get; }
         public List<LuaFuture> Children { get; } = new();
+        // Only joinAll exposes separate handles. Keep both lists in spawn order.
+        public List<LuaFuture>? Handles { get; init; }
         public FutureError? FirstError;
 
         public LuaTaskScope(Table meta, LuaContext ctx, bool failFast)
@@ -244,7 +246,7 @@ public static class ContextLib
         scopeMeta.SetStr("__index", Value.FromTable(scopeMethods));
         scopeMeta.SetStr("__name", Value.FromText("TaskScope"));
 
-        int RunScope(ref CallContext c, bool failFast)
+        int RunScope(ref CallContext c, bool failFast, bool collect = false)
         {
             LuaContext? parent;
             Value fn;
@@ -259,12 +261,16 @@ public static class ContextLib
                 fn = c.CheckFunction(0);
             }
             LuaContext childCtx = MakeChild(c.L, parent, null);
-            var scope = new LuaTaskScope(scopeMeta, childCtx, failFast);
+            var scope = new LuaTaskScope(scopeMeta, childCtx, failFast)
+            {
+                Handles = collect ? new() : null
+            };
             Value bodyResult = Value.Nil;
             FutureError? bodyErr = null;
             try
             {
-                bodyResult = c.L.Call1(fn, Value.FromUserdata(scope));
+                if (!collect || !childCtx.IsCancelled)
+                    bodyResult = c.L.Call1(fn, Value.FromUserdata(scope));
             }
             catch (LuaException ex)
             {
@@ -280,15 +286,32 @@ public static class ContextLib
             if (scope.Children.Count > 0)
             {
                 // First let cooperative tasks wake up on Context.Done and finish cleanly.
-                bool allDone = c.L.Scheduler.RunUntil(() =>
+                // Settled futures cannot become pending again. Skip the joined
+                // prefix but re-read Count because a child can spawn more work.
+                int joined = 0;
+                bool AllJoined()
                 {
-                    foreach (LuaFuture child in scope.Children)
-                        if (!child.IsDone) return false;
+                    while (joined < scope.Children.Count)
+                    {
+                        if (!scope.Children[joined].IsDone || scope.Handles?[joined].IsDone == false) return false;
+                        joined++;
+                    }
                     return true;
-                });
+                }
+                bool allDone = c.L.Scheduler.RunUntil(AllJoined);
                 if (!allDone)
                 {
-                    scope.CancelAll(childCtx.Error, forceFailChildren: true);
+                    var stalled = collect ? new FutureError(FutureErrorKind.Deadlock, "no runnable task can complete this scope") : null;
+                    // Wake context-aware waiters before marking unreachable
+                    // children cancelled. Let their cleanup run inside the join.
+                    if (collect) childCtx.Cancel(stalled);
+                    if (!collect || !c.L.Scheduler.RunUntil(AllJoined))
+                    {
+                        scope.CancelAll(childCtx.Error, forceFailChildren: true);
+                        if (scope.Handles != null)
+                            foreach (var handle in scope.Handles)
+                                if (!handle.IsDone) handle.Fail(childCtx.Error!);
+                    }
                 }
                 if (failFast && scope.FirstError == null)
                 {
@@ -303,6 +326,24 @@ public static class ContextLib
                 }
             }
 
+            if (scope.Handles is { } handles)
+            {
+                // Capture cancellation before normal scope teardown. The body
+                // and its cancellation share one reason. Never count it twice.
+                var reason = bodyErr ?? childCtx.Error;
+                childCtx.Cancel();
+                var errors = new LuaList(c.L);
+                if (reason != null) errors.Items.Add(reason.ToValue(c.L));
+                for (int i = 0; i < scope.Children.Count; i++)
+                {
+                    var failure = scope.Children[i].Error ?? handles[i].Error;
+                    if (failure != null) errors.Items.Add(failure.ToValue(c.L));
+                }
+                c.L.CheckArrayLength(errors.Items.Count);
+                bool success = errors.Items.Count == 0;
+                return c.Return(ResultLib.CreateValue(c.L, success, success ? bodyResult : Value.FromUserdata(errors)));
+            }
+
             // Ensure context is closed when the scope exits.
             childCtx.Cancel();
 
@@ -312,6 +353,7 @@ public static class ContextLib
             return c.Return(ResultLib.CreateValue(c.L, true, bodyResult));
         }
 
+        L.Register(scopeMethods, "joinAll", (ref CallContext c) => RunScope(ref c, failFast: false, collect: true));
         L.Register(scopeMethods, "run", (ref CallContext c) => RunScope(ref c, failFast: false));
         L.Register(scopeMethods, "errGroup", (ref CallContext c) => RunScope(ref c, failFast: true));
 
@@ -321,7 +363,9 @@ public static class ContextLib
         {
             LuaTaskScope scope = CheckScope(ref c, 0);
             Value fn = c.CheckFunction(1);
-            LuaFuture fut = FutureLib.StartTask(c.L, fn, c.ArgsFrom(2));
+            LuaFuture? handle = scope.Handles == null ? null : new LuaFuture(c.L);
+            LuaFuture fut = FutureLib.StartTask(c.L, fn, c.ArgsFrom(2), handle);
+            if (handle != null) scope.Handles!.Add(handle);
             scope.Children.Add(fut);
             if (scope.Context.IsCancelled)
                 fut.Fail(scope.Context.Error ?? new FutureError(FutureErrorKind.Cancelled, "cancelled"));
@@ -336,7 +380,7 @@ public static class ContextLib
                     }
                 });
             }
-            return c.Return(Value.FromUserdata(fut));
+            return c.Return(Value.FromUserdata(handle ?? fut));
         });
 
         L.Globals.SetStr("TaskScope", Value.FromTable(scopeMethods));

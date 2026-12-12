@@ -243,3 +243,12 @@ for the typed run command. A request can opt in with
 For units, the Cameo quantity wrapper delegates default display and
 `q.format("eng:F2")` to SharpUnits using invariant culture. See
 [quantity and scalar formatting](language.md#formatting-engineering-values).
+
+## Host futures and scope ownership
+
+A registered task exposed via `asFuture: true` can use the same
+[future methods](language.md#futures-and-typed-recovery) as script work.
+The VM owner executes continuations. A timeout can settle a wait without
+stopping an underlying .NET task. Connect host cancellation separately when
+external work must stop. A joined scope accounts for its own spawned tasks.
+See [the batch example](../examples/30-async-reports.cameo).

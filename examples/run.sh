@@ -41,6 +41,14 @@ for mode in --hermetic --jit; do
   [[ $(dotnet "$cli" run "$mode" examples/profile-kernel.cameo) == 5000150000 ]]
 done
 
+# Scheduling is deliberately outside the hermetic profile. The fixture
+# coordinates with futures, without relying on a timing race.
+dotnet "$cli" check --strict examples/30-async-reports.cameo
+dotnet "$cli" run examples/30-async-reports.cameo > "$output"
+diff -u examples/30-async-reports.expected "$output"
+dotnet "$cli" run --jit examples/30-async-reports.cameo > "$output"
+diff -u examples/30-async-reports.expected "$output"
+
 for name in 01-file-organizer 02-csv-report 03-json-client 04-async-workflow 06-stock-report 07-recursion-and-captures 08-file-futures 09-explicit-recovery 10-cancellation-deadlines 11-tagged-results 12-recover-deadline 13-using-resource 14-pipelines-and-results 15-interfaces 27-structured-telemetry-pipeline; do
   dotnet "$cli" check --strict "examples/$name.cameo"
   dotnet "$cli" run "examples/$name.cameo" examples/fixtures > "$output"
@@ -62,4 +70,4 @@ dotnet "$cli" embed --boot-only-closures examples/17-embed-axi-debug.cameo > /de
 dotnet "$cli" embed --boot-only-closures examples/26-rtos-dma-supervisor.cameo > /dev/null
 dotnet examples/host/bin/Release/net11.0/CameoHost.dll examples/05-embedded-events.cameo > "$output"
 diff -u examples/05-embedded-events.expected "$output"
-echo 'Cameo examples: 29 passed (fmt --check, check --strict, CLI, --hermetic, --jit, Cameo.Embed static compiler, and managed host)'
+echo 'Cameo examples: 30 passed (fmt --check, check --strict, CLI, --hermetic, --jit, Cameo.Embed static compiler, and managed host)'

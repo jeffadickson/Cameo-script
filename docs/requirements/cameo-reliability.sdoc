@@ -426,3 +426,24 @@ RELATIONS:
   VALUE: examples/08-file-futures.cameo
 - TYPE: File
   VALUE: examples/12-recover-deadline.cameo
+
+[REQUIREMENT]
+UID: CAMEO-RR-023
+STATUS: Draft
+TITLE: Joined task outcomes and asynchronous report batches
+STATEMENT: >>>
+TaskScope.joinAll shall preserve the body value on success, or expose a body or cancellation reason followed by each failed child in spawn order. Caller-controlled handle settlement shall not hide a task failure. TaskScope.run and errGroup shall retain their policies.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/ContextLib.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Types/prelude/cameo-result.d.tl
+- TYPE: File
+  VALUE: tests/Cameo.Tests/JoinedScopeTests.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/FutureLib.cs
+- TYPE: File
+  VALUE: examples/30-async-reports.cameo
+- TYPE: File
+  VALUE: tests/Cameo.Tests/ReportTests.cs

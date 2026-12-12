@@ -57,6 +57,8 @@ global record TaskScope
    userdata
    run: function<T>(function(TaskScope): T): Result<T, FutureError>
    run: function<T>(Context, function(TaskScope): T): Result<T, FutureError>
+   joinAll: function<T>(function(TaskScope): T): Result<T, List<FutureError>>
+   joinAll: function<T>(Context, function(TaskScope): T): Result<T, List<FutureError>>
    errGroup: function<T>(function(TaskScope): T): Result<T, FutureError>
    errGroup: function<T>(Context, function(TaskScope): T): Result<T, FutureError>
    ctx: function(self): Context
