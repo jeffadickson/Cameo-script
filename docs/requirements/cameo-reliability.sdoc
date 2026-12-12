@@ -481,3 +481,24 @@ RELATIONS:
   VALUE: tests/Cameo.Tests/LibraryTests.cs
 - TYPE: File
   VALUE: examples/cookbook.cameo
+
+[REQUIREMENT]
+UID: CAMEO-RR-026
+STATUS: Draft
+TITLE: Namespace discovery
+STATEMENT: >>>
+The library catalog shall list dotted module names in ordinal order and resolve file and directory entries according to file execution precedence.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/LibraryCatalog.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Parse.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Execute.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommandModels.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoCommandTests.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/LibraryTests.cs

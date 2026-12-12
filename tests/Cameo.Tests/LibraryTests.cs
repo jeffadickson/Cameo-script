@@ -24,6 +24,21 @@ public sealed class LibraryTests : IDisposable
         Assert.Equal(expected, engine.RunFile(entry)[0].I);
     }
 
+    [Fact]
+    public void NamespaceInitializersAndCatalogMatchExecution()
+    {
+        string init = Source("lib/eng/wave/init.cameo", "export let hz = 42");
+        Assert.Equal(init, LibraryCatalog.List(root)["eng.wave"]);
+        Assert.Null(LibraryCatalog.Resolve(root, "../eng.wave"));
+        string file = Source("lib/eng/wave.cameo", "export let hz = 43");
+        Assert.Equal(file, LibraryCatalog.List(root)["eng.wave"]);
+        using var engine = CameoEngine.CreateHermetic();
+        Assert.Equal(43, engine.RunFile(Source("main.cameo", "use eng.wave\nreturn wave.hz"))[0].I);
+        var result = CameoCommands.Execute(new CameoLibListCommand(root), TextWriter.Null, TextWriter.Null);
+        Assert.Contains("eng.wave\t" + file, result.Text);
+        Assert.NotNull(CameoCommands.Parse(["lib", "list", ".", "extra"]).Error);
+    }
+
     private string Source(string relative, string source)
     {
         string path = Path.Combine(root, relative);

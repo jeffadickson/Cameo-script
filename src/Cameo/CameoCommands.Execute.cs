@@ -46,6 +46,8 @@ public static partial class CameoCommands
                         "Test execution timeout defaults to 30 seconds per file.\n");
                 case CameoDescribeCommand:
                     return new(0,[],JsonSerializer.Serialize(Descriptions,JsonOptions)+"\n");
+                case CameoLibListCommand request:
+                    return new(0, [], string.Concat(LibraryCatalog.List(request.Project).Select(pair => $"{pair.Key}\t{pair.Value}\n")));
                 case CameoLspCommand:
                 {
                     using Stream stdin = Console.OpenStandardInput();

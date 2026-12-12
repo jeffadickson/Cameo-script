@@ -155,3 +155,6 @@ public enum CameoUndoPolicy
 /// <param name="Id">Stable operation identifier.</param><param name="Usage">Supported CLI shape.</param>
 /// <param name="InputModel">Managed typed request name.</param><param name="Undo">Explicit recovery policy.</param>
 public sealed record CameoCommandDescriptor(string Id, string Usage, string InputModel, CameoUndoPolicy Undo);
+
+/// <summary>Request for <c>cameo lib list [project]</c>.</summary>
+public sealed record CameoLibListCommand(string Project) : CameoCommand;
