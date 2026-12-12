@@ -1,5 +1,5 @@
 // Hermetic regressions. An uncaught expectation fails the CLI and the host test.
-import { Measurement, create, renderJson, builder, renderMarkdown, renderText, renderHtml, writeText, writeMarkdown, writeHtml, writeJson } from "lib.report"
+import { readBaseline, compare, themedHtml, Measurement, create, renderJson, builder, renderMarkdown, renderText, renderHtml, writeText, writeMarkdown, writeHtml, writeJson } from "lib.report"
 
 // Embedded quotes, control characters, an empty cell and Unicode must survive
 // the nested List encoder. Compare decoded fields with the source directly.
@@ -112,3 +112,36 @@ fn unequal() -> boolean {
 }
 let aligned, _ = pcall(unequal)
 test.expect(!aligned, "labels and values must align")
+
+let nested = create("Nested").section("Evidence", charts.blocks)
+test.expect(themedHtml(nested, "dark").contains("color-scheme: dark"), "theme")
+test.expect(renderHtml(nested).contains("<section>"), "section element")
+test.expect(renderJson(nested).contains("\"type\":\"section\""), "section JSON")
+test.expect(renderText(nested).contains("Flat"), "section text")
+test.expect(renderMarkdown(nested).contains("## Evidence"), "section Markdown")
+let before = create("Baseline")
+    .measure(Measurement { name = "Time", value = 2, unit = "s" })
+    .measure(Measurement { name = "Gone", value = 42 })
+    .measure(Measurement { name = "Mixed", value = 4, unit = "ms" })
+let after = create("Current")
+    .measure(Measurement { name = "Time", value = 1, unit = "s", higherIsBetter = false })
+    .measure(Measurement { name = "New", value = 0 })
+    .measure(Measurement { name = "Mixed", value = 5, unit = "s" })
+let diff = renderMarkdown(compare(after, before))
+test.expect(diff.contains("IMPROVED") && diff.contains("REMOVED") && diff.contains("ADDED"), "comparison")
+test.expect(diff.contains("UNIT CHANGED"), "incompatible units")
+
+let restored = readBaseline(renderJson(before))
+test.expectEq(renderMarkdown(compare(after, restored)), diff, "baseline round trip")
+let lower = create("Decline").measure(Measurement { name = "Time", value = 3, unit = "s", higherIsBetter = false })
+test.expect(renderText(compare(lower, before)).contains("REGRESSED"), "higher latency")
+fn duplicate() -> boolean {
+    let _ = compare(before.metric("Gone", "42"), after)
+    return true
+}
+let unique, _ = pcall(duplicate)
+test.expect(!unique, "reject duplicate keys")
+
+test.expect(themedHtml(measurements, "engineering").contains("class=\"negative\""), "visually flagged metric")
+test.expect(themedHtml(measurements, "print").contains("break-inside:avoid"), "print layout")
+test.expect(renderJson(after).contains("\"higherIsBetter\":false"), "preserve false direction")

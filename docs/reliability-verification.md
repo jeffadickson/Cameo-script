@@ -87,3 +87,9 @@ Threshold equality, a failure concealed by rounding, and reversed bounds are cov
 ReportTests passed 1/1 on Windows with 408/447 module line numbers observed.
 The library regression script passed strict, hermetic and JIT checks.
 Inspected an Edge screenshot of negative, zero and positive bars and a flat zero line. Parsed the bar SVG as XML. Mismatched counts are rejected.
+
+## 011
+
+ReportTests passed 1/1 on Windows with 505/556 module line numbers observed.
+The library regression script passed strict, hermetic and JIT checks.
+Tested nested sections, typed baseline round trips, missing and duplicate names, opposite direction, different units and four theme paths.

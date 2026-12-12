@@ -190,3 +190,16 @@ RELATIONS:
   VALUE: examples/lib/report.cameo
 - TYPE: File
   VALUE: examples/report-tests.cameo
+
+[REQUIREMENT]
+UID: CAMEO-RR-011
+STATUS: Draft
+TITLE: Themes, sections and comparisons
+STATEMENT: >>>
+Reports shall support named HTML themes, nested sections, typed baseline loading and metric changes without implicitly converting units or inferring numerical direction.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: examples/lib/report.cameo
+- TYPE: File
+  VALUE: examples/report-tests.cameo

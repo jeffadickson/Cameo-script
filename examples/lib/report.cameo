@@ -17,6 +17,7 @@ export record Measurement {
     decimals?: integer
     minimum?: number
     maximum?: number
+    higherIsBetter?: boolean
 }
 
 export record Metric {
@@ -50,6 +51,7 @@ export union Block {
     Table(headers: List<string>, rows: List<List<string>>),
     Code(text: string, language: string),
     Callout(kind: string, text: string),
+    Section(title: string, level: integer, children: List<Block>),
     Chart(kind: string, title: string, labels: List<string>, values: List<number>, unit: string),
 }
 
@@ -118,6 +120,11 @@ export record Report {
         return self with { metrics = self.metrics + [measured(m)] }
     }
 
+    fn section(title: string, children: List<Block>, level: integer = 2) -> Report {
+        let section = Block.Section(title, headingLevel(level), children.clone())
+        return self with { blocks = self.blocks + [section] }
+    }
+
     fn heading(text: string, level: integer = 2) -> Report {
         return self with { blocks = self.blocks + [Block.Heading(text, level)] }
     }
@@ -161,6 +168,10 @@ export mut record ReportBuilder {
 
     fn measure(m: Measurement) {
         self.metrics.push(measured(m))
+    }
+
+    fn section(title: string, children: List<Block>, level: integer = 2) {
+        self.blocks.push(Block.Section(title, headingLevel(level), children.clone()))
     }
 
     fn heading(text: string, level: integer = 2) {
@@ -307,6 +318,10 @@ fn writeTextRow(cells: List<string>, widths: List<integer>, w: Writer) {
 
 fn writeTextBlock(b: Block, w: Writer) {
     match b {
+        Block.Section(title, level, children) => {
+            writeTextBlock(Block.Heading(title, level), w)
+            for child in children { writeTextBlock(child, w) }
+        }
         Block.Chart(_, title, labels, values, unit) => {
             emit(w, $"\n {title}\n")
             for i in 0..values.len() {
@@ -384,6 +399,10 @@ export fn writeText(r: Report, w: Writer) {
 
 fn writeMarkdownBlock(b: Block, w: Writer) {
     match b {
+        Block.Section(title, level, children) => {
+            writeMarkdownBlock(Block.Heading(title, level), w)
+            for child in children { writeMarkdownBlock(child, w) }
+        }
         Block.Chart(_, title, labels, values, unit) => {
             emit(w, $"\n**{mdCell(title)}**\n\n| Label | Value |\n| --- | ---: |\n")
             for i in 0..values.len() {
@@ -514,8 +533,20 @@ fn svgChart(kind: string, title: string, labels: List<string>, values: List<numb
     emit(w, "</g></svg></figure>\n")
 }
 
+fn statusClass(value: string) -> string {
+    if value == "PASS" || value == "IMPROVED" { return " class=\"positive\"" }
+    if value == "FAIL" || value == "REGRESSED" { return " class=\"negative\"" }
+    return ""
+}
+
 fn writeHtmlBlock(b: Block, w: Writer) {
     match b {
+        Block.Section(title, level, children) => {
+            emit(w, "<section>\n")
+            writeHtmlBlock(Block.Heading(title, level), w)
+            for child in children { writeHtmlBlock(child, w) }
+            emit(w, "</section>\n")
+        }
         Block.Chart(kind, title, labels, values, unit) => {
             svgChart(kind, title, labels, values, unit, w)
         }
@@ -536,7 +567,7 @@ fn writeHtmlBlock(b: Block, w: Writer) {
             for row in rows {
                 emit(w, "<tr>")
                 for c in row {
-                    emit(w, $"<td>{htmlEsc(c)}</td>")
+                    emit(w, $"<td{statusClass(c)}>{htmlEsc(c)}</td>")
                 }
                 emit(w, "</tr>\n")
             }
@@ -552,7 +583,24 @@ fn writeHtmlBlock(b: Block, w: Writer) {
     }
 }
 
-export fn writeHtml(r: Report, w: Writer) {
+export enum Theme {
+    "classic",
+    "engineering",
+    "dark",
+    "print"
+}
+
+// Whitelisted style sheets keep data and CSS separate.
+fn themeCss(theme: Theme) -> string {
+    return match theme {
+        "classic" => "",
+        "engineering" => "body { color:#16314f; background:#f6f9fc; } main { background:white; padding:2rem; border-top:5px solid #086e80; } th { background:#e2f0f4; } td { font-variant-numeric:tabular-nums; } h2 { color:#086e80; }\n",
+        "dark" => ":root { color-scheme: dark; } body { background:#101827; color:#f0f4fa; } p.meta { color:#becadb; } th { background:#273a50; } h2 { color:#8ad6ea; }\n",
+        "print" => "body { color:black; padding:0; font:11pt serif; } main { max-width:none; } tr,figure,pre { break-inside:avoid; } h1,h2,h3 { break-after:avoid; } svg { max-width:100%; height:auto; }\n",
+    }
+}
+
+export fn writeThemedHtml(r: Report, w: Writer, theme: Theme) {
     let title = htmlEsc(r.title)
     let sub = htmlEsc(r.subtitle ?? "")
     let gen = htmlEsc(r.generatedBy ?? "")
@@ -564,6 +612,10 @@ export fn writeHtml(r: Report, w: Writer) {
     emit(w, $"<title>{title}</title>\n")
     emit(w, "<style>\n")
     emit(w, htmlStyle)
+    if theme != "classic" {
+        emit(w, themeCss(theme))
+        emit(w, ".positive { color:#075641; background:#def5eb; } .negative { color:#92211b; background:#ffe7df; } .positive,.negative { font-weight:650; } td,th { overflow-wrap:anywhere; } figure { margin:1rem 0; } figcaption { font-weight:650; } @media(max-width:640px) { body,main { padding:0.65rem; } td,th { padding:0.28rem; } }\n")
+    }
     emit(w, "</style>\n</head>\n<body>\n<main>\n")
     emit(w, $"<h1>{title}</h1>\n")
 
@@ -577,7 +629,9 @@ export fn writeHtml(r: Report, w: Writer) {
     if r.metrics.len() > 0 {
         emit(w, "<table class=\"metrics\">\n<thead><tr><th>Metric</th><th>Value</th></tr></thead>\n<tbody>\n")
         for m in r.metrics {
-            emit(w, $"<tr><td>{htmlEsc(m.name)}</td><td>{htmlEsc(joinedValue(m))}</td></tr>\n")
+            var cls = ""
+            if let reading = m.reading { cls = statusClass(statusOf(reading)) }
+            emit(w, $"<tr><td>{htmlEsc(m.name)}</td><td{cls}>{htmlEsc(joinedValue(m))}</td></tr>\n")
         }
         emit(w, "</tbody>\n</table>\n")
     }
@@ -589,10 +643,28 @@ export fn writeHtml(r: Report, w: Writer) {
     emit(w, "</main>\n</body>\n</html>\n")
 }
 
+export fn writeHtml(r: Report, w: Writer) {
+    writeThemedHtml(r, w, "classic")
+}
+
+export fn themedHtml(r: Report, theme: Theme) -> string {
+    let buf = BytesBuffer.new()
+    writeThemedHtml(r, buf, theme)
+    return buf.toString().rtrim()
+}
+
 // ---------------------------------------------------------------- JSON
 
 fn writeJsonBlock(b: Block, w: Writer) {
     match b {
+        Block.Section(title, level, children) => {
+            emit(w, $"{{\"type\":\"section\",\"title\":{jq(title)},\"level\":{headingLevel(level)},\"children\":[")
+            for i in 0..children.len() {
+                if i > 0 { emit(w, ",") }
+                writeJsonBlock(children[i], w)
+            }
+            emit(w, "]}")
+        }
         Block.Chart(kind, title, labels, values, unit) => {
             emit(w, $"{{\"type\":\"chart\",\"kind\":{jq(kind)},\"title\":{jq(title)},\"labels\":{json.encode(labels)},\"values\":{json.encode(values)},\"unit\":{jq(unit)}}}")
         }
@@ -630,6 +702,7 @@ export fn writeJson(r: Report, w: Writer) {
         emit(w, $"{{\"name\":{jq(m.name)},\"value\":{jq(m.value)},\"unit\":{jq(unit)}")
         if let r = m.reading {
             emit(w, $",\"number\":{json.encode(r.value)},\"decimals\":{r.decimals ?? 2},\"status\":{jq(statusOf(r))}")
+            if r.higherIsBetter != nil { emit(w, $",\"higherIsBetter\":{json.encode(r.higherIsBetter)}") }
             if r.minimum != nil { emit(w, $",\"minimum\":{json.encode(r.minimum)}") }
             if r.maximum != nil { emit(w, $",\"maximum\":{json.encode(r.maximum)}") }
         }
@@ -669,4 +742,101 @@ export fn renderJson(r: Report) -> string {
     let buf = BytesBuffer.new()
     writeJson(r, buf)
     return buf.toString().rtrim()
+}
+
+// Names identify metrics within a report. Refuse ambiguous joins and never
+// infer direction, convert units, or substitute zero for missing data.
+fn metricIndex(r: Report) -> Dict<string, Metric> {
+    var index: Dict<string, Metric> = #{}
+    for m in r.metrics {
+        if m.name in index { error($"duplicate metric: {m.name}") }
+        index.set(m.name, m)
+    }
+    return index
+}
+
+fn difference(current: Metric, baseline: Metric) -> List<string> {
+    let left = joinedValue(baseline)
+    let right = joinedValue(current)
+    if (current.unit ?? "") != (baseline.unit ?? "") {
+        return [current.name, left, right, "", "UNIT CHANGED"]
+    }
+    if let now = current.reading {
+        if let old = baseline.reading {
+            // Convert before subtraction to avoid integer wrap across opposite signs.
+            let delta = if (now.value < 0) != (old.value < 0) { 1.0 * now.value - old.value } else { now.value - old.value }
+            if !math.isfinite(delta) { error("metric delta exceeds numeric range") }
+            var verdict = "CHANGED"
+            if now.value == old.value {
+                verdict = "UNCHANGED"
+            } else if now.higherIsBetter != nil {
+                verdict = if (now.value > old.value) == now.higherIsBetter { "IMPROVED" } else { "REGRESSED" }
+            }
+            let unit = current.unit ?? ""
+            let suffix = if unit == "%" { " pp" } else { if unit == "" { "" } else { $" {unit}" } }
+            return [current.name, left, right, string.format("%.6g", delta) .. suffix, verdict]
+        }
+    }
+    return [current.name, left, right, "", if left == right { "UNCHANGED" } else { "UNRATED" }]
+}
+
+export fn compare(current: Report, baseline: Report) -> Report {
+    let old = metricIndex(baseline)
+    let now = metricIndex(current)
+    var rows: List<List<string>> = []
+    for m in current.metrics {
+        if m.name in old {
+            rows.push(difference(m, old.get(m.name)))
+        } else {
+            rows.push([m.name, "", joinedValue(m), "", "ADDED"])
+        }
+    }
+    for m in baseline.metrics {
+        if !(m.name in now) { rows.push([m.name, joinedValue(m), "", "", "REMOVED"]) }
+    }
+    return create($"{current.title} vs {baseline.title}").table(["Metric", "Baseline", "Current", "Delta", "Status"], rows)
+}
+
+// A comparison consumes only the title and metrics. Do not deserialize
+// presentation blocks or interpret display strings as numeric data.
+record SavedMetric {
+    name: string
+    value: string
+    unit: string
+    number?: number
+    decimals?: integer
+    minimum?: number
+    maximum?: number
+    higherIsBetter?: boolean
+}
+
+record SavedReport {
+    title: string
+    metrics: List<SavedMetric>
+}
+
+export fn readBaseline(text: string) -> Report {
+    match json.decodeAs<SavedReport>(text) {
+        Err(issue) => error($"baseline {issue.path}: {issue.message}")
+        Ok(saved) => {
+            let b = builder(saved.title)
+            for m in saved.metrics {
+                if let value = m.number {
+                    b.measure(Measurement {
+                        name = m.name,
+                        unit = m.unit,
+                        value = value,
+                        decimals = m.decimals,
+                        minimum = m.minimum,
+                        maximum = m.maximum,
+                        higherIsBetter = m.higherIsBetter,
+                    })
+                } else {
+                    b.metric(m.name, m.value, m.unit)
+                }
+            }
+            return b.build()
+        }
+    }
+    error("invalid baseline")
 }

@@ -61,3 +61,16 @@ in the browser would introduce script dependencies. Neither host is
 required for these two simple, offline plots. The implementation emits
 [SVG 2 shapes](https://www.w3.org/TR/SVG2/shapes.html) through the existing
 Writer. No external scripts, fonts, plotting libraries or assets are bundled.
+
+## Themes, sections and comparisons
+
+Use `themedHtml(doc, "engineering")` or `writeThemedHtml(doc, sink, "print")`.
+The other themes are classic and dark. `doc.section("Data", child.blocks, 2)`
+preserves nested blocks. The caller chooses heading levels.
+
+`compare(current, readBaseline(savedJson))` returns a report. Baseline
+loading reads only title and metrics. Unique metric names are the keys.
+Use `higherIsBetter = false` for latency or true for throughput. When
+direction is absent, different numeric values are CHANGED. Missing metrics
+are ADDED or REMOVED, and incompatible units have no delta. A percent
+difference is in percentage points. No statistical significance is implied.
