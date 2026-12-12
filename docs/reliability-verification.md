@@ -22,3 +22,9 @@ Linux check.sh passed 1421 tests, 29 examples, native audits including RV32IM,
 two Rust tests, StrictDoc and editor checks. For steps 1 and 2 the local CXX
 wrapper selects GCC 14 with -std=c++23 only for nexrt_compat_probe.cpp.
 First attempt found a separate CSV property failure (seed 8IkKL4pYQqn3).
+
+## 002
+
+CameoCommandTests passed 38/38 on Windows (17.93%, 10.19%). All three new
+tests failed before binding was shared. Cases cover Unicode, spaces,
+hermetic eval, ordinary eval and line mode with an input file.

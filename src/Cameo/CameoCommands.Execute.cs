@@ -386,19 +386,11 @@ public static partial class CameoCommands
         engine.State.StdoutBytes = outputBytes; engine.State.StderrBytes = errorBytes;
         if (input != null) engine.State.Stdin = input;
 
-        string[] scriptArgs = eval.Arguments.ToArray();
-        var argt = new Table();
-        argt.SetInt(0, Value.FromText("(command line)"));
-        var argv = new Value[scriptArgs.Length];
-        for (int k = 0; k < scriptArgs.Length; k++) { argv[k] = Value.FromText(scriptArgs[k]); argt.SetInt(k + 1, argv[k]); }
-        engine.State.Globals.SetStr("arg", argt);
-        engine.State.ScriptArgs = scriptArgs;
+        Value[] argv = engine.Runtime.BindScriptArguments("(command line)", eval.Arguments.ToArray());
 
         string source = eval.LineMode ? BuildOneLinerSource(eval) : eval.Code;
         string chunkName = eval.LineMode ? "(one-liner)" : "(command line)";
-        RunResult result = eval.LineMode
-            ? RunStringWithArgs(engine, source, chunkName, argv)
-            : RunStringWithArgs(engine, source, chunkName, argv);
+        RunResult result = RunStringWithArgs(engine, source, chunkName, argv);
         engine.State.FlushOut(); engine.State.FlushErr();
         return MapRunResult(result, chunkName);
     }

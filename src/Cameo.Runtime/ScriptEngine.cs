@@ -408,13 +408,22 @@ public sealed partial class ScriptEngine
     public Value[] RunFile(string path, params string[] scriptArgs)
     {
         AddSearchDir(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path)));
+        var argv = BindScriptArguments(path, scriptArgs);
+        Proto p = CompileFile(path);
+        return RunWatched(p, argv);
+    }
+
+    // All CLI modes expose the same values via varargs, cli.parse, zero-based args
+    // and the legacy one-based arg table (whose slot zero identifies the script).
+    internal Value[] BindScriptArguments(string path, string[] scriptArgs)
+    {
         var argt = new Table();
         argt.SetInt(0, Value.FromText(path));
         var argv = new Value[scriptArgs.Length];
         for (int i = 0; i < scriptArgs.Length; i++)
         {
-            argt.SetInt(i + 1, Value.FromText(scriptArgs[i]));
             argv[i] = Value.FromText(scriptArgs[i]);
+            argt.SetInt(i + 1, argv[i]);
         }
         State.Globals.SetStr("arg", argt);
         if (State.ListMeta != null)
@@ -422,9 +431,8 @@ public sealed partial class ScriptEngine
             var argsList = new Stdlib.LuaList(State, new List<Value>(argv));
             State.Globals.SetStr("args", Value.FromUserdata(argsList));
         }
-        State.ScriptArgs = scriptArgs; // what cli.parse reads
-        Proto p = CompileFile(path);
-        return RunWatched(p, argv);
+        State.ScriptArgs = scriptArgs;
+        return argv;
     }
 
     // ------------------------------------------------------------------ modules

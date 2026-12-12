@@ -141,6 +141,31 @@ public class CameoCommandTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EvalArgumentsMatchFileArguments(bool hermetic)
+    {
+        var output = new StringWriter { NewLine = "\n" };
+        var command = new CameoEvalCommand("print(args.len(), args[0], args[1], arg[1], arg[2])",
+            ["é", "two words"], Hermetic: hermetic);
+        var result = CameoCommands.Execute(command, output, TextWriter.Null);
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal("2\té\ttwo words\té\ttwo words\n", output.ToString());
+    }
+
+    [Fact]
+    public void OneLinerArgumentsIncludeInputFiles()
+    {
+        WithSource("one", path =>
+        {
+            var output = new StringWriter { NewLine = "\n" };
+            var command = new CameoEvalCommand("print(args[0] == filename)", [path], LineMode: true, TypeCheck: false);
+            Assert.Equal(0, CameoCommands.Execute(command, output, TextWriter.Null).ExitCode);
+            Assert.Equal("true\n", output.ToString());
+        });
+    }
+
+    [Theory]
     [InlineData("print(arg[1])",0,"é\n",null)]
     [InlineData("let f = (x) => x",1,"","CAMEO001")]
     [InlineData("error('héllo')",1,"","CAMEORUNTIME")]

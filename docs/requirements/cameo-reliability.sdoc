@@ -57,3 +57,18 @@ RELATIONS:
   VALUE: src/Cameo.Runtime/Runtime/Limits.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/LimitsTests.cs
+
+[REQUIREMENT]
+UID: CAMEO-RR-002
+STATUS: Draft
+TITLE: Consistent CLI argument binding
+STATEMENT: >>>
+File, eval and line modes shall bind zero-based args and preserve one-based arg, varargs and cli.parse.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo.Runtime/ScriptEngine.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Execute.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoCommandTests.cs
