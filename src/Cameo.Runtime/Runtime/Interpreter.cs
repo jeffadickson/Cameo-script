@@ -698,10 +698,11 @@ public sealed partial class LuaState
             Proto p = ncl.Proto;
             if (p.TierAttempted && p.TierBody == null) return false;
             if (p.TierBody == null && ++p.CallCount < JitTierThreshold) return false;
-            nf = AutoTierCompiler!(ncl);
+            nf = AutoTierCompiler!(ncl, Profile);
             if (nf == null) return false;
             ncl.TieredFunction = nf;
         }
+        Profile?.Enter(ncl.Proto, tiered: true);
         th.Frames[th.FrameCount - 1].PC = pc;
         th.CallTop = callRa + 1 + nargs;
         if (th.CallTop + 8 > th.Stack.Length) th.EnsureStack(th.CallTop + 8);

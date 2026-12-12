@@ -20,7 +20,11 @@ public sealed record CameoCheckCommand(IReadOnlyList<string> Files, bool Json = 
 public sealed record CameoRunCommand(string File, IReadOnlyList<string> Arguments,
     bool AllowNetwork = false, bool AllowProcesses = false, bool AllowDatabase = false,
     TimeSpan? Timeout = null, long? MaxMemoryBytes = null, bool Sandboxed = false,
-    long? MaxSteps = null, bool Jit = false, bool Hermetic = false) : CameoCommand;
+    long? MaxSteps = null, bool Jit = false, bool Hermetic = false) : CameoCommand
+{
+    /// <summary>Collect owner-thread runtime statistics for this run.</summary>
+    public bool Profile { get; init; }
+}
 /// <summary>Evaluate an inline snippet or Perl-style line-processing one-liner (-e, -n, -p, -a, -F, -i).</summary>
 public sealed record CameoEvalCommand(string Code, IReadOnlyList<string> Arguments,
     bool LineMode = false, bool PrintLines = false, bool AutoSplit = false, string? FieldSeparator = null,
@@ -100,6 +104,8 @@ public sealed record CameoCommandParse(CameoCommand? Command, CameoDiagnostic? E
 public sealed record CameoCommandResult(int ExitCode, IReadOnlyList<CameoDiagnostic> Diagnostics,
     string? Text = null, bool Json = false)
 {
+    /// <summary>Runtime counters, when requested for a script run.</summary>
+    public ExecutionProfile? Profile { get; init; }
     /// <summary>Captured case outcomes for a valid test run, or null for other commands.</summary>
     public IReadOnlyList<CameoTestCaseResult>? TestCases { get; init; }
 }

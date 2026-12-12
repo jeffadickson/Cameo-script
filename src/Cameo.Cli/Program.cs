@@ -25,6 +25,7 @@ internal static class Program
                     Console.Out.WriteLine(JsonSerializer.Serialize(tests,CameoCommands.JsonOptions));
                 else if(result.Json)Console.Out.WriteLine(JsonSerializer.Serialize(result.Diagnostics,CameoCommands.JsonOptions));
                 else foreach(var diagnostic in result.Diagnostics)WriteDiagnostic(diagnostic);
+                if(result.Profile is { } profile)Console.Error.WriteLine(JsonSerializer.Serialize(profile,CameoCommands.JsonOptions));
                 exit=result.ExitCode;
             }
             catch(Exception unexpected)

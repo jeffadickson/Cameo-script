@@ -485,6 +485,7 @@ public sealed partial class ScriptEngine
 
     private Value LoadModule(LuaState L, string name)
     {
+        if (L.Profile is { } profile) profile.ModuleLoads++;
         Module? m;
         try
         {

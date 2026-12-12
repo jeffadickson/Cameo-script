@@ -34,7 +34,7 @@ public static class JitLibrary
             c.L.JitTierThreshold = (int)threshold;
             return c.Return(Value.FromInt(c.L.JitTierThreshold));
         });
-        L.AutoTierCompiler = static closure =>
+        L.AutoTierCompiler = static (closure, profile) =>
         {
             Proto p = closure.Proto;
             CompiledBody? body = p.TierBody as CompiledBody;
@@ -42,7 +42,10 @@ public static class JitLibrary
             {
                 if (p.TierAttempted) return null;
                 p.TierAttempted = true;
-                if (!IlCompiler.TryCompile(p, out body, out _) || body == null) return null;
+                long start = profile == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
+                bool success = IlCompiler.TryCompile(p, out body, out var error);
+                profile?.Compile(p, start, error?.Message);
+                if (!success || body == null) return null;
                 p.TierBody = body;
             }
             var binding = new CompiledFunction(body, closure);

@@ -220,3 +220,34 @@ RELATIONS:
   VALUE: examples/report-bench.cameo
 - TYPE: File
   VALUE: examples/report-tests.cameo
+
+[REQUIREMENT]
+UID: CAMEO-RR-013
+STATUS: Draft
+TITLE: Opt-in owner-thread profiling
+STATEMENT: >>>
+Run --profile shall return elapsed time, managed allocation, push growth, module loader entries and per-prototype interpreter and automatic tier observations without exposing host counters to scripts.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Runtime/ExecutionProfile.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommandModels.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Parse.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Execute.cs
+- TYPE: File
+  VALUE: src/Cameo.Jit/JitLibrary.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Runtime/LuaState.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Runtime/Interpreter.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/ScriptEngine.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/CollectionsLib.cs
+- TYPE: File
+  VALUE: src/Cameo.Cli/Program.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoCommandTests.cs

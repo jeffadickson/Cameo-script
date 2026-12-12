@@ -140,6 +140,33 @@ public class CameoCommandTests
         });
     }
 
+    [Fact]
+    public void ProfileCapturesTieringWithoutChangingProgramOutput()
+    {
+        WithSource("""
+            fn inc(x: integer) -> integer { return x + 1 }
+            var xs: List<integer> = []
+            for i in 0..75 { xs.push(inc(i)) }
+            print(xs[74])
+            """, path =>
+        {
+            foreach (bool jit in new[] { false, true })
+            {
+                var output = new StringWriter();
+                var command = CameoCommands.Parse(jit ? ["run", "--profile", "--jit", path] : ["run", "--profile", path]);
+                var result = CameoCommands.Execute(command.Command!, output, TextWriter.Null);
+                Assert.Equal(0, result.ExitCode);
+                Assert.Equal("75", output.ToString().Trim());
+                var profile = result.Profile;
+                Assert.NotNull(profile);
+                Assert.True(profile.OwnerAllocatedBytes > 0);
+                Assert.True(profile.ListGrowths > 0);
+                Assert.Contains(profile.Functions, f => f.Calls == 75 && (f.TieredCalls > 0) == jit);
+            }
+            Assert.Null(CameoCommands.Execute(new CameoRunCommand(path, []), TextWriter.Null, TextWriter.Null).Profile);
+        });
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

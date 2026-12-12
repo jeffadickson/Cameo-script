@@ -51,7 +51,7 @@ public static partial class CameoCommands
         if(IsEvalInvocation(args)) return ParseEval(args);
         int i=args[0]=="run" ? 1 : args[0].EndsWith(".cameo",StringComparison.OrdinalIgnoreCase) ? 0 : -1;
         if(i<0)return Invalid($"Unknown command: {args[0]}");
-        bool network=false,processes=false,database=false,sandboxed=false,hermetic=false,jit=false;TimeSpan? timeout=null;long? memory=null,maxSteps=null;
+        bool network=false,processes=false,database=false,sandboxed=false,hermetic=false,jit=false,profile=false;TimeSpan? timeout=null;long? memory=null,maxSteps=null;
         while(i<args.Count && args[i].StartsWith('-'))
         {
             string option=args[i++];
@@ -61,6 +61,7 @@ public static partial class CameoCommands
             if(option=="--allow-db"){database=true;continue;}
             if(option=="--sandboxed"){sandboxed=true;continue;}
             if(option=="--hermetic"){hermetic=true;continue;}
+            if(option=="--profile"){profile=true;continue;}
             if(option=="--jit"){jit=true;continue;}
             if(option is not ("--timeout" or "--max-memory" or "--max-steps"))return Invalid($"Unknown run option: {option}");
             if(i>=args.Count)return Invalid($"{option} requires a value");
@@ -85,7 +86,7 @@ public static partial class CameoCommands
             }
         }
         if(i>=args.Count || string.IsNullOrWhiteSpace(args[i]))return Invalid("run requires a source file");
-        return new(new CameoRunCommand(args[i],args.Skip(i+1).ToArray(),network,processes,database,timeout,memory,sandboxed,maxSteps,jit,hermetic),null);
+        return new(new CameoRunCommand(args[i],args.Skip(i+1).ToArray(),network,processes,database,timeout,memory,sandboxed,maxSteps,jit,hermetic){Profile=profile},null);
     }
 
     private static CameoCommandParse ParseDump(IReadOnlyList<string> args)

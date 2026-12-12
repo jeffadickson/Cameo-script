@@ -42,7 +42,7 @@ public static partial class CameoCommands
                 case CameoHelpCommand:
                     return new(0,[],"Cameo 1.0 - statically typed, deterministic, embeddable scripting language\n\n"+
                         string.Join("\n",Descriptions.Select(d=>"  cameo "+d.Usage))+
-                        "\n\nRun options: --allow-net --allow-run --allow-db --sandboxed --hermetic --jit --timeout <seconds> --max-memory <MiB> --max-steps <steps>\n"+
+                        "\n\nRun options: --allow-net --allow-run --allow-db --sandboxed --hermetic --jit --profile --timeout <seconds> --max-memory <MiB> --max-steps <steps>\n"+
                         "Test execution timeout defaults to 30 seconds per file.\n");
                 case CameoDescribeCommand:
                     return new(0,[],JsonSerializer.Serialize(Descriptions,JsonOptions)+"\n");
@@ -108,9 +108,10 @@ public static partial class CameoCommands
                     engine.State.Stdout=output;engine.State.Stderr=error;
                     engine.State.StdoutBytes=outputBytes;engine.State.StderrBytes=errorBytes;
                     if (input != null) engine.State.Stdin = input;
+                    if(run.Profile) engine.State.Profile=new ProfileCollector();
                     RunResult result=engine.TryRunFile(run.File,run.Arguments.ToArray());
                     engine.State.FlushOut();engine.State.FlushErr();
-                    return MapRunResult(result, run.File);
+                    return MapRunResult(result, run.File) with { Profile=engine.State.Profile?.Finish() };
                 }
                 case CameoEvalCommand eval:
                     return ExecuteEval(eval, output, error, outputBytes, errorBytes, input);

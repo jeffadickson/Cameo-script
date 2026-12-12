@@ -270,7 +270,7 @@ public sealed partial class LuaState
     internal void ResetStepBudget() => _stepsRemaining = StepBudget > 0 ? StepBudget : long.MaxValue;
 
     /// <summary>Optional hook registered by <c>Cameo.Jit</c> for automatic hot-function compilation.</summary>
-    internal Func<Closure, NativeFunction?>? AutoTierCompiler;
+    internal Func<Closure, ProfileCollector?, NativeFunction?>? AutoTierCompiler;
 
     /// <summary>Call-count threshold for automatic IL compilation (0 = disabled).</summary>
     internal int JitTierThreshold;
@@ -741,6 +741,7 @@ public sealed partial class LuaState
 
     internal void PushLuaFrame(LuaThread th, Closure cl, int @base, int nargs, int retDest, int nresults, bool isProtected)
     {
+        Profile?.Enter(cl.Proto);
         Proto p = cl.Proto;
         th.EnsureStack(@base + p.MaxStack + 8);
         Value[] varargs = Array.Empty<Value>();

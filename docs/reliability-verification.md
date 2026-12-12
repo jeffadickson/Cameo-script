@@ -129,3 +129,8 @@ The separate uninstrumented Windows rerun of dotnet test Cameo.slnx -c
 Release --no-build passed 1426/1426 with no skips in 70 seconds. Both
 instrumentation and concurrent workload differed. The timeout cause has
 not been isolated.
+
+## 013
+
+CameoCommandTests passed 39/39, 18.98% lines and 11.23% branches.
+ProfileCapturesTieringWithoutChangingProgramOutput checks 75 calls, automatic tier on/off and disabled collection. Use `cameo run --profile --jit file.cameo` for one JSON record on stderr. Time covers TryRunFile including compilation and loading. Bytes include collector overhead, exclude other threads and native memory. Growth counts push resizes. Counts exclude explicit jit.compile, native calls and frame reuse. Compile time includes automatic eligibility and emission, not CLR native code generation. No new dependencies. See [elapsed time](https://learn.microsoft.com/dotnet/api/system.diagnostics.stopwatch.getelapsedtime) and [thread allocation](https://learn.microsoft.com/dotnet/api/system.gc.getallocatedbytesforcurrentthread).

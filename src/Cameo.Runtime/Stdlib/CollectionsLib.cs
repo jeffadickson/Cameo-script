@@ -421,7 +421,11 @@ public static class CollectionsLib
         {
             LuaList l = CheckList(ref c, 0);
             l.CheckMutable();
-            for (int i = 1; i < c.Count; i++) l.Items.Add(c[i]);
+            for (int i = 1; i < c.Count; i++)
+            {
+                if (c.L.Profile is { } profile && l.Items.Count == l.Items.Capacity) profile.ListGrowths++;
+                l.Items.Add(c[i]);
+            }
             if (c.Count > 1) l.Version++;
             return c.Return(Value.FromInt(l.Items.Count));
         });
