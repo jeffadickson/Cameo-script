@@ -1,0 +1,11 @@
+// Deterministic output lets run --profile compare dispatch modes and allocations.
+fn inc(x: integer) -> integer { return x + 1 }
+fn fill(n: integer) -> integer {
+    let xs: List<integer> = List.new(n)
+    for j in 0..n { xs.push(j) }
+    return xs.len()
+}
+var sum = 0
+for i in 0..100000 { sum = sum + inc(i) }
+for i in 0..100 { sum = sum + fill(1000) }
+print(sum)

@@ -53,6 +53,16 @@ internal sealed class CompiledFrame(CompiledProgram program, Closure closure, in
         frame.Tail = tail;
     }
 
+    // ActiveStep is selected once per frame, so a slot's type cannot change.
+    // Its box is private to this activation, even during reentrant callbacks.
+    public static void Spill<T>(object?[] area, int slot, T value) where T : struct
+    {
+        if (area[slot] is { } box)
+            System.Runtime.CompilerServices.Unsafe.Unbox<T>(box) = value;
+        else
+            area[slot] = value;
+    }
+
     public static object?[] SaveArea(CompiledFrame frame, int count)
     {
         if (frame.Saved.Length == 0) frame.Saved = new object?[count];
@@ -85,7 +95,8 @@ internal sealed class CompiledProgram(CompiledStep step, CompiledStep? generic, 
     internal int Run(LuaState state, LuaThread thread, int @base, int count, Closure closure, Value[] constants)
     {
         int savedTop = thread.CallTop;
-        var frames = new List<CompiledFrame>();
+        // Leaf functions and calls back into the VM need no suspended parent stack.
+        List<CompiledFrame>? frames = null;
         var current = new CompiledFrame(this, closure, @base, count);
         int bottom = Math.Max(savedTop, @base + count);
         int used = 0;
@@ -115,7 +126,7 @@ internal sealed class CompiledProgram(CompiledStep step, CompiledStep? generic, 
                             current.Tail ? current.Base : thread.CallTop, arguments.Length);
                         if (!current.Tail)
                         {
-                            frames.Add(current);
+                            (frames ??= new()).Add(current);
                             used = checked(used + current.Slots);
                         }
                         // Tail replacement neither grows the continuation stack nor keeps
@@ -133,7 +144,7 @@ internal sealed class CompiledProgram(CompiledStep step, CompiledStep? generic, 
                     if (!current.Tail) continue;
                     result = JitOps.RetN(current.Results, thread, current.Base);
                 }
-                if (frames.Count == 0)
+                if (frames == null || frames.Count == 0)
                 {
                     if (current.Base != @base) Array.Copy(thread.Stack, current.Base, thread.Stack, @base, result);
                     return result;
@@ -152,7 +163,7 @@ internal sealed class CompiledProgram(CompiledStep step, CompiledStep? generic, 
             Exception active = err;
             try { JitOps.CloseFrom(state, current, 0, errVal); }
             catch (Exception closeErr) { active = closeErr; errVal = closeErr is LuaException cle ? cle.Value : Value.FromText(closeErr.Message); }
-            for (int fi = frames.Count - 1; fi >= 0; fi--)
+            for (int fi = (frames?.Count ?? 0) - 1; fi >= 0; fi--)
             {
                 try { JitOps.CloseFrom(state, frames[fi], 0, errVal); }
                 catch (Exception closeErr) { active = closeErr; errVal = closeErr is LuaException cle ? cle.Value : Value.FromText(closeErr.Message); }

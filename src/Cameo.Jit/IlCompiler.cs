@@ -550,8 +550,8 @@ public static class IlCompiler
         Call(nameof(JitOps.Unreachable));
         Return();
 
-        // Snapshot only at call boundaries. Primitive locals are boxed here, never in the
-        // arithmetic loop itself. All continuation labels are inside the same try region.
+        // Snapshot only at call boundaries. Each value slot is boxed once per frame.
+        // Subsequent suspensions update the same private slot. All continuation labels are inside the same try region.
         il.MarkLabel(save);
         LocalBuilder saved = il.DeclareLocal(typeof(object[]));
         Frame(); Int(locals.Count); FrameCall(nameof(CompiledFrame.SaveArea)); il.Emit(OpCodes.Stloc, saved);
@@ -559,8 +559,9 @@ public static class IlCompiler
         {
             LocalBuilder local = locals[slot];
             il.Emit(OpCodes.Ldloc, saved); Int(slot); il.Emit(OpCodes.Ldloc, local);
-            if (local.LocalType.IsValueType) il.Emit(OpCodes.Box, local.LocalType);
-            il.Emit(OpCodes.Stelem_Ref);
+            if (local.LocalType.IsValueType)
+                il.Emit(OpCodes.Call, typeof(CompiledFrame).GetMethod(nameof(CompiledFrame.Spill))!.MakeGenericMethod(local.LocalType));
+            else il.Emit(OpCodes.Stelem_Ref);
         }
         Int(-1); Return();
 

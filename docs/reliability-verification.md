@@ -139,3 +139,8 @@ ProfileCapturesTieringWithoutChangingProgramOutput checks 75 calls, automatic ti
 
 CameoSyntaxTests passed 36/36, 17.46% lines and 10.40% branches. The alias/side-effect test failed before lowering. Malformed, scalar and wrong-element spreads are rejected. Rust treats balanced lists as opaque nodes. The compiler uses existing List.new, push and extend operations. The normal + operator retains its copies because alias escape through calls prevents a general ownership assumption.
 Windows Release, one process per case, run --profile, 50 repetitions combining four references to one frozen 0-based range list. Each checked length and last element. For 10/250/1000/10000 source items, spread allocated 5063040/7097160/13402832/89242416 owner bytes vs chained + at 5112760/7698192/15816208/113272176. Logical source copies per repetition were 4n vs 9n excluding capacity growth. Preallocated nested push at 10000 used 53360088 bytes. Timings at 10000 were 290/221/772 ms respectively including startup, insufficient for a speedup claim.
+
+## 015
+
+Jit and MaxSteps filters passed 130/130, 25.30% lines and 18.02% branches. Includes the repository CsCheck seed (600 arithmetic programs), callback, vararg, timeout, recovery and budget checks.
+Windows Release run --profile examples/profile-kernel.cameo, alternating --jit/default three times. Baseline e32e628 vs this change including spread. All 12 outputs were 5000150000. Automatic tier entries were 99951 inc and 51 fill. Median owner bytes fell from 65552304 to 26464208 with JIT. Default remained 7398264. Elapsed medians rose from 464 to 570 ms JIT and 296 to 492 ms default while other builds ran. This is an allocation improvement only. Callback argument and result arrays remain.

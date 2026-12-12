@@ -274,3 +274,20 @@ RELATIONS:
   VALUE: src/Cameo.Embed/EmbedCompiler.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/CameoSyntaxTests.cs
+
+[REQUIREMENT]
+UID: CAMEO-RR-015
+STATUS: Draft
+TITLE: Reuse private compiled continuation storage
+STATEMENT: >>>
+Compiled frames shall reuse private spill boxes without sharing activations or changing call results, exception unwinding or VM budgets. Allocate a parent stack only for nested compiled calls.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo.Jit/CompiledExecution.cs
+- TYPE: File
+  VALUE: src/Cameo.Jit/IlCompiler.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/JitTests.cs
+- TYPE: File
+  VALUE: examples/profile-kernel.cameo

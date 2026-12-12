@@ -9,6 +9,25 @@ namespace Cameo.Tests;
 /// <summary>The IL target: a compiled function must do exactly what the interpreted one does.</summary>
 public class JitTests
 {
+    [Fact]
+    public void Repeated_suspensions_preserve_mixed_locals_across_callbacks()
+    {
+        const string definition = """
+            function f(callback, ...)
+                local total, text = 0, ""
+                for i = 1, 240 do
+                    local a, b = callback(i, ...)
+                    total = total + a + i
+                    text = text .. b
+                end
+                return total, text
+            end
+            """;
+        var pair = Both(definition, "f(function(i, k) return i*k, tostring(i%10) end, 2)");
+        Assert.Contains("86760", pair.Interpreted);
+        Assert.Equal(pair.Interpreted, pair.Compiled);
+    }
+
     private static ScriptEngine Engine(CameoRuntimeOptions? options = null)
     {
         var e = new ScriptEngine(options ?? new CameoRuntimeOptions { TypeCheck = false });
