@@ -1,0 +1,6 @@
+{
+  "name": "engineering.waveform",
+  "version": "1.0.0",
+  "description": "Calibrate a list of signed waveform samples.",
+  "dependencies": { "scaling": "1.0.0" }
+}

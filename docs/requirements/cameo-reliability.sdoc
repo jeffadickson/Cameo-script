@@ -565,3 +565,30 @@ RELATIONS:
   VALUE: tests/Cameo.Tests/LibraryTests.cs
 - TYPE: File
   VALUE: examples/lib/scaling.cameo.json
+
+[REQUIREMENT]
+UID: CAMEO-RR-030
+STATUS: Draft
+TITLE: Independent library checking
+STATEMENT: >>>
+The CLI shall check an exported module without evaluating it, including exact transitive pins for manifested libraries.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/LibraryCheck.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Parse.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Execute.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommandModels.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoCommandTests.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/LibraryTests.cs
+- TYPE: File
+  VALUE: examples/lib/engineering/waveform.cameo
+- TYPE: File
+  VALUE: examples/lib/engineering/waveform.cameo.json
+- TYPE: File
+  VALUE: examples/cookbook.cameo

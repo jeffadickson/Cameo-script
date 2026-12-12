@@ -1,0 +1,7 @@
+// Scale integer samples using the same gain as an embedded source module.
+use scaling { scaleCounts }
+
+// Return a fresh list. The source samples remain unchanged.
+export fn calibrated(samples: List<integer>, gain: integer) -> List<integer> {
+    return [scaleCounts(x, gain) for x in samples]
+}

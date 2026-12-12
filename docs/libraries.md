@@ -60,3 +60,23 @@ nonnegative integer versions (no ranges, prefixes or leading zeroes).
 ```
 
 The runtime never fetches dependencies. Versions are checked by library tools.
+
+Try `cameo lib check engineering.waveform examples`. The shipped
+[waveform library](../examples/lib/engineering/waveform.cameo) uses the same
+integer scaling function as embedded code. Its manifest pins `scaling` to
+`1.0.0`. From a script beside `examples/lib/`:
+
+```swift
+use engineering.waveform as wf
+let values = wf.calibrated([-2, 0, 3], 4)
+test.expectEq(values[0], -8)
+```
+
+## Check before use
+
+`cameo lib check report examples` requires an explicit export and checks
+the source with the hermetic type checker. For manifested modules, declare
+each top-level source import exactly once in `dependencies`. The checker
+walks exact pins up to 64 levels, including shared dependencies. Missing
+sources, cycles, name mismatches and version conflicts fail. Built-in units
+and safe numerics need no package. Dynamic loads are outside this graph.

@@ -1,5 +1,12 @@
 // Runnable companions to docs/cookbook.md. Each numbered check is deterministic.
 use report { report, section, ReportBuilder, renderMarkdown, compare, create, Measurement }
+use engineering.waveform as wf
+
+let rawSamples = [-2, 0, 3]
+let calibrated = wf.calibrated(rawSamples, 4)
+test.expectEq(calibrated[0], -8)
+test.expectEq(calibrated[2], 12)
+test.expectEq(rawSamples[0], -2)
 
 // 1. Reserve once when the size is known. Spread frozen inputs into a new list.
 let rows: List<integer> = List.new(1000)

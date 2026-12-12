@@ -164,3 +164,6 @@ public sealed record CameoLibExportsCommand(string Module, string Project) : Cam
 
 /// <summary>Request for <c>cameo lib manifest &lt;module&gt; [project]</c>.</summary>
 public sealed record CameoLibManifestCommand(string Module, string Project) : CameoCommand;
+
+/// <summary>Request for <c>cameo lib check &lt;module&gt; [project]</c>.</summary>
+public sealed record CameoLibCheckCommand(string Module, string Project) : CameoCommand;

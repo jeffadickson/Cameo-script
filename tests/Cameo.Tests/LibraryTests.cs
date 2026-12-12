@@ -115,6 +115,47 @@ public sealed class LibraryTests : IDisposable
             Assert.Throws<InvalidDataException>(() => LibraryManifest.Parse(json));
     }
 
+    [Fact]
+    public void NamespaceSegmentsMustEachBeCompleteIdentifiers()
+    {
+        Assert.True(LibraryCatalog.IsName("_eng.wave_form2"));
+        foreach (string invalid in new[] { "eng.2bad", "eng..wave", "eng.wave!", ".wave", "eng." })
+            Assert.False(LibraryCatalog.IsName(invalid), invalid);
+    }
+
+    [Fact]
+    public void CatalogOmitsHiddenOrLinkedSourceFiles()
+    {
+        string real = Source("lib/normal.cameo", "export let hz = 42");
+        if (OperatingSystem.IsWindows())
+        {
+            string hidden = Source("lib/extra.cameo", "export let hz = 43");
+            File.SetAttributes(hidden, File.GetAttributes(hidden) | FileAttributes.Hidden);
+        }
+        else File.CreateSymbolicLink(Path.Combine(root, "lib", "extra.cameo"), real);
+        var catalog = LibraryCatalog.List(root);
+        Assert.Contains("normal", catalog.Keys);
+        Assert.DoesNotContain("extra", catalog.Keys);
+    }
+
+    [Fact]
+    public void CheckValidatesSourceAndExactTransitivePinsWithoutRunning()
+    {
+        Source("lib/gain.cameo", "export let hz = 42");
+        Source("lib/gain.cameo.json", Manifest);
+        Source("lib/wave.cameo", "use gain\nexport let hz = gain.hz");
+        string wave = Manifest.Replace("gain", "wave").Replace("{}", "{\"gain\":\"1.2.0\"}");
+        Source("lib/wave.cameo.json", wave);
+        Assert.Empty(LibraryCheck.Validate(root, "wave"));
+        Source("lib/gain.cameo.json", Manifest.Replace("1.2.0", "2.0.0"));
+        Assert.Throws<InvalidDataException>(() => LibraryCheck.Validate(root, "wave"));
+        Source("lib/gain.cameo.json", Manifest);
+        Source("lib/gain.cameo", "export let hz: integer = \"oops\"");
+        Assert.NotEmpty(LibraryCheck.Validate(root, "wave"));
+        Source("lib/gain.cameo", "let privateOnly = 1");
+        Assert.Throws<InvalidDataException>(() => LibraryCheck.Validate(root, "gain"));
+    }
+
     private string Source(string relative, string source)
     {
         string path = Path.GetFullPath(relative, root);

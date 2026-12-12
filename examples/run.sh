@@ -10,7 +10,8 @@ trap 'rm -f "$output"' EXIT
 cli=src/Cameo.Cli/bin/Release/net11.0/cameo.dll
 
 # Every shipped Cameo 1.0 example must satisfy canonical formatting.
-dotnet "$cli" fmt --check examples/*.cameo examples/lib/*.cameo
+dotnet "$cli" fmt --check examples/*.cameo examples/lib/*.cameo examples/lib/engineering/*.cameo
+dotnet "$cli" lib check engineering.waveform examples
 
 # Library contracts must fail the process when an expectation fails.
 dotnet "$cli" check --strict examples/report-tests.cameo
