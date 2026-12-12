@@ -153,3 +153,14 @@ or `StreamLineTransport`), supporting `SetLineBreakpoint`, `Start`, `StepInstruc
   ARM Cortex-M3 (`mps2-an385`)** firmware (`arm-cameo-embed` + `arm_cameo_embed` passing `Rtos.Tools`
   zero-heap/`.init_array` audit and live UART hot-load/stepping/bustrace via `NexRT.ArmSim`).
 
+
+### Native verification on shared checkouts
+
+Host tools use `embed/cameo_embed/build/<os>-<arch>/`. The managed tests
+compile their own runner once per process in its `differential` subdirectory.
+Windows needs a MinGW g++ on PATH or a CXX executable path with its toolchain
+available. The test build links statically. The Bash suite accepts OUT_DIR.
+Standalone VM probes still require C++20. For the adjacent NexRT probe,
+set NEXRT_CXX to a C++23 compiler supporting explicit object parameters
+(tested with g++-14). The top-level check runs managed tests, examples and
+the other checks concurrently after the Release build and joins all three.

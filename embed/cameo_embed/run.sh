@@ -19,8 +19,12 @@ cd "$(dirname "$0")"
 CXX="${CXX:-g++}"
 NM="${NM:-nm}"
 OBJDUMP="${OBJDUMP:-objdump}"
-OUT_DIR="${OUT_DIR:-build}"
-mkdir -p "$OUT_DIR"
+# Keep native outputs separate when multiple hosts share one source tree.
+host="$(uname -s | tr '[:upper:]' '[:lower:]')"
+arch="$(uname -m)"
+case "$arch" in x86_64|amd64) arch=x64 ;; aarch64) arch=arm64 ;; esac
+OUT_DIR="${OUT_DIR:-build/$host-$arch}"
+if [ ! -d "$OUT_DIR" ]; then mkdir -p "$OUT_DIR"; fi
 
 COMMON_FLAGS=(-std=c++20 -O2 -fno-exceptions -fno-rtti -Wall -Wextra -Werror -pedantic -Iinclude)
 
@@ -82,8 +86,12 @@ echo "== Cameo.Embed C++20: compiling host differential runner"
     tools/cameo_embed_runner.cpp -lm -o "$OUT_DIR/cameo_embed_runner"
 
 if [ -n "${NEXRT_DIR:-}" ] && [ -f "$NEXRT_DIR/include/rtos.hpp" ]; then
-    echo "== Cameo.Embed C++20: verifying NexRT header integration ($NEXRT_DIR)"
-    "$CXX" "${COMMON_FLAGS[@]}" -ffunction-sections -fdata-sections -Os \
+    # Current NexRT uses explicit object parameters. Keep the VM contract at
+    # C++20 and select a C++23 compiler only for this external compatibility TU.
+    echo "== Cameo.Embed: verifying NexRT header integration ($NEXRT_DIR)"
+    nexrt_cxx="${NEXRT_CXX:-$CXX}"
+    if [ -z "${NEXRT_CXX:-}" ] && [ "$CXX" = g++ ] && command -v g++-14 >/dev/null; then nexrt_cxx=g++-14; fi
+    "$nexrt_cxx" "${COMMON_FLAGS[@]}" -std=c++23 -ffunction-sections -fdata-sections -Os \
         -DRTOS_SYNC=1 -DRTOS_LOGGING=1 -DRTOS_TRACE=1 -DRTOS_MONITOR=1 -DRTOS_DMA=1 -DRTOS_STORAGE=1 -DRTOS_HW_SCHED=1 \
         -I"$NEXRT_DIR/include" \
         -c tests/nexrt_compat_probe.cpp -o "$OUT_DIR/nexrt_compat_probe.o"

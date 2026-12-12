@@ -25,32 +25,43 @@ public sealed class CameoEmbedTests
         throw new InvalidOperationException("Could not locate repository root containing Cameo.slnx");
     }
 
-    private static string? EnsureCppRunner()
+    // A runner belongs to one host ABI. Build once per test process, even when
+    // another OS has left an executable in this checkout or a header changed.
+    private static readonly Lazy<string> Runner = new(BuildCppRunner);
+    private static string EnsureCppRunner() => Runner.Value;
+
+    private static string BuildCppRunner()
     {
-        string root = RepoRoot();
-        string embedDir = Path.Combine(root, "embed", "cameo_embed");
-        string runner = Path.Combine(embedDir, "build", "cameo_embed_runner");
-        if (File.Exists(runner))
-            return runner;
-
-        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
-            return null;
-
-        var psi = new ProcessStartInfo("bash", Path.Combine(embedDir, "run.sh"))
+        string embed = Path.Combine(RepoRoot(), "embed", "cameo_embed");
+        string platform = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "darwin" : "linux";
+        string arch = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
+        string output = Path.Combine(embed, "build", $"{platform}-{arch}", "differential");
+        Directory.CreateDirectory(output);
+        string runner = Path.Combine(output, OperatingSystem.IsWindows() ? "cameo_embed_runner.exe" : "cameo_embed_runner");
+        var psi = new ProcessStartInfo(Environment.GetEnvironmentVariable("CXX") ?? "g++")
         {
-            WorkingDirectory = root,
+            WorkingDirectory = embed,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
         };
-        using Process? proc = Process.Start(psi);
-        if (proc is null) return null;
-        string stdout = proc.StandardOutput.ReadToEnd();
-        string stderr = proc.StandardError.ReadToEnd();
-        proc.WaitForExit(60_000);
-        if (proc.ExitCode != 0)
-            throw new InvalidOperationException($"Failed to build cameo_embed_runner:\n{stdout}\n{stderr}");
-        return File.Exists(runner) ? runner : null;
+        foreach (string arg in new[] { "-std=c++20", "-O3", "-fno-exceptions", "-fno-rtti", "-Iinclude",
+            "-DCAMEO_EMBED_ENABLE_FLOAT=1", "-DCAMEO_EMBED_ENABLE_MATH=1", "tools/cameo_embed_runner.cpp", "-o", runner })
+            psi.ArgumentList.Add(arg);
+        // A Windows test process may have no MinGW DLLs in its search path.
+        if (OperatingSystem.IsWindows()) psi.ArgumentList.Add("-static");
+        using var process = Process.Start(psi) ?? throw new InvalidOperationException("Cannot start C++ compiler");
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(120_000))
+        {
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit();
+            throw new TimeoutException("Embedded runner compilation timed out");
+        }
+        if (process.ExitCode != 0 || !File.Exists(runner))
+            throw new InvalidOperationException($"Runner build failed:\n{stdout.GetAwaiter().GetResult()}\n{stderr.GetAwaiter().GetResult()}");
+        return runner;
     }
 
     private static string RunCppVm(byte[] imageBytes, params string[] extraArgs)

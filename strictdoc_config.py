@@ -21,6 +21,9 @@ def create_config() -> ProjectConfig:
             "**/obj/**",
         ],
         include_source_paths=[
+            "embed/cameo_embed/run.sh",
+            "examples/lib/**",
+            "examples/*.cameo",
             "src/**",
             "tests/**",
             "rust/**",

@@ -28,3 +28,11 @@ First attempt found a separate CSV property failure (seed 8IkKL4pYQqn3).
 CameoCommandTests passed 38/38 on Windows (17.93%, 10.19%). All three new
 tests failed before binding was shared. Cases cover Unicode, spaces,
 hermetic eval, ordinary eval and line mode with an input file.
+
+## 003
+
+CameoEmbedTests passed 12/12 on Windows with MSYS2 UCRT64 g++ 16.2.0
+on PATH (24.03%, 16.58%). The old Linux ELF remained in the build root.
+After adding a differential subdirectory, all 12 passed again alongside
+LimitsTests and JitTests in the combined Windows check described in 004.
+The WSL integration probe uses NEXRT_CXX=g++-14 from this step onward.

@@ -72,3 +72,16 @@ RELATIONS:
   VALUE: src/Cameo/CameoCommands.Execute.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/CameoCommandTests.cs
+
+[REQUIREMENT]
+UID: CAMEO-RR-003
+STATUS: Draft
+TITLE: Isolate embedded runner builds
+STATEMENT: >>>
+Differential tests shall use a runner built for the current host OS and architecture. Standalone VM checks shall retain C++20.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoEmbedTests.cs
+- TYPE: File
+  VALUE: embed/cameo_embed/run.sh

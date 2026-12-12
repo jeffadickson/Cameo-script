@@ -8,11 +8,16 @@ echo "== build"
 dotnet build Cameo.slnx -c Release -v quiet
 
 echo "== tests"
-dotnet test Cameo.slnx -c Release --no-build --verbosity minimal
-
+# The differential runner now has its own output directory. These three
+# consumers can share the read-only Release binaries. Reap every job even
+# on failure so the next build never races a previous check.
+dotnet test Cameo.slnx -c Release --no-build --verbosity minimal &
+managed=$!
 echo "== Cameo examples"
-bash examples/run.sh
+bash examples/run.sh &
+examples=$!
 
+(
 echo "== Cameo.Embed static C++20 VM"
 if command -v g++ >/dev/null 2>&1; then
   bash embed/cameo_embed/run.sh
@@ -32,7 +37,7 @@ echo "== StrictDoc requirements"
 if command -v strictdoc >/dev/null 2>&1; then
   SDOC_TMP="$(mktemp -d)"
   trap 'rm -rf "$SDOC_TMP"' EXIT
-  strictdoc export --formats=html,reqif-sdoc --output-dir "$SDOC_TMP" . >/dev/null
+  strictdoc export --formats=html,reqif-sdoc --output-dir "$SDOC_TMP" .
   echo "StrictDoc export & traceability validation passed"
 else
   echo "skipped (strictdoc not installed)"
@@ -50,4 +55,11 @@ else
   echo "skipped (node not installed)"
 fi
 
+) &
+other=$!
+status=0
+for job in "$managed" "$examples" "$other"; do
+  wait "$job" || status=1
+done
+if (( status )); then exit "$status"; fi
 echo "all checks passed"
