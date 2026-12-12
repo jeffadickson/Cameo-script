@@ -12,12 +12,27 @@ public sealed partial class Parser
     private readonly string _src;
     private int _p;
 
-    private Parser(string source, string fileName, bool expressionFunctions = false)
+    // Only assembly-owned declaration resources may use this path. Token
+    // objects are read-only during declaration parsing. Each parse needs its
+    // own list because nested generic closers may replace individual slots.
+    internal sealed class PreludeSource(string source, string file)
+    {
+        private readonly Parser template = new(source, file);
+        internal Chunk Parse() => ParseLanguage(source, file, false, template);
+    }
+
+    private Parser(string source, string fileName, bool expressionFunctions = false, Parser? template = null)
     {
         _allowExpressionFunctions = expressionFunctions;
         _src = source;
         _file = fileName;
-        _toks = Lexer.Tokenize(source, fileName, expressionFunctions, out _comments);
+        if (template == null)
+            _toks = Lexer.Tokenize(source, fileName, expressionFunctions, out _comments);
+        else
+        {
+            _toks = new(template._toks);
+            _comments = new(template._comments);
+        }
     }
 
     public static Chunk Parse(string source, string fileName) => ParseLanguage(source, fileName, false);
@@ -26,9 +41,9 @@ public sealed partial class Parser
     /// on the shared AST while retaining legacy syntax. Source uses LuaText byte strings.</summary>
     public static Chunk ParseCameo(string source, string fileName) => ParseLanguage(source, fileName, true);
 
-    private static Chunk ParseLanguage(string source, string fileName, bool expressionFunctions)
+    private static Chunk ParseLanguage(string source, string fileName, bool expressionFunctions, Parser? template = null)
     {
-        var p = new Parser(source, fileName, expressionFunctions);
+        var p = new Parser(source, fileName, expressionFunctions, template);
         try
         {
             Chunk chunk;
@@ -38,7 +53,7 @@ public sealed partial class Parser
                 // A small embedding thread can run out of stack before the
                 // syntax counter reaches its limit. Retry only the pure parse
                 // on a fresh bounded stack, never user macro expansion.
-                var retry = new Parser(source, fileName, expressionFunctions);
+                var retry = new Parser(source, fileName, expressionFunctions, template);
                 Chunk? parsed = null;
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo? failure = null;
                 var worker = new Thread(() =>

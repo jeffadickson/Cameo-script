@@ -348,3 +348,18 @@ RELATIONS:
   VALUE: examples/presentation-tests.cameo
 - TYPE: File
   VALUE: tests/Cameo.Tests/ReportTests.cs
+
+[REQUIREMENT]
+UID: CAMEO-RR-019
+STATUS: Draft
+TITLE: Reuse only assembly-owned prelude lexing
+STATEMENT: >>>
+Concurrent checkers may share lexed embedded declarations while parsing independent trees and retaining separate host declarations, module caches, diagnostics and capability profiles.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Syntax/Parser.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Types/TypeChecker.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/PreludeIsolationTests.cs

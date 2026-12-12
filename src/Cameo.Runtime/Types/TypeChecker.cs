@@ -201,6 +201,18 @@ public sealed partial class TypeChecker
     /// <summary>Errors found while loading the built-in prelude (expected to be empty).</summary>
     public List<Diagnostic> PreludeErrors { get; } = new();
 
+    // The resource set is fixed for the lifetime of this assembly. No script,
+    // host declaration, checked AST, type graph or capability crosses engines.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Parser.PreludeSource>> Prelude = new();
+
+    private static Parser.PreludeSource ReadPrelude(string name)
+    {
+        using Stream stream = typeof(TypeChecker).Assembly.GetManifestResourceStream(name)!;
+        using var reader = new StreamReader(stream);
+        string file = name.Contains("prelude.d.tl") ? "prelude.d.tl" : "stdlib.d.tl";
+        return new Parser.PreludeSource(reader.ReadToEnd(), file);
+    }
+
     private void LoadPrelude(bool taggedResults)
     {
         Assembly asm = typeof(TypeChecker).Assembly;
@@ -219,13 +231,10 @@ public sealed partial class TypeChecker
         foreach (string n in names)
         {
             if (!taggedResults && n.EndsWith(".cameo-result.d.tl", StringComparison.Ordinal)) continue;
-            using Stream s = asm.GetManifestResourceStream(n)!;
-            using var r = new StreamReader(s);
-            string src = r.ReadToEnd();
-            string fname = n.Contains("prelude.d.tl") ? "prelude.d.tl" : "stdlib.d.tl";
             try
             {
-                Chunk c = Parser.Parse(src, fname);
+                var resource = Prelude.GetOrAdd(n, static name => new(() => ReadPrelude(name)));
+                Chunk c = resource.Value.Parse();
                 CheckResult res = Check(c);
                 PreludeErrors.AddRange(res.Errors);
             }

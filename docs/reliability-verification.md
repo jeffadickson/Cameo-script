@@ -156,3 +156,8 @@ PresentationTests and Interpolat filters passed 9/9, 17.64% lines and 9.99% bran
 ## 018
 
 ReportTests 2/2, 22.49% lines and 16.63% branches. Debugger line tables measured 520/568 report and 15/18 presentation executable lines across 29-report-generation, report-tests and presentation-tests. Strict hermetic and JIT runs cover malformed JSON, null, false, rejected writes, normal encoding, explicit and structural satisfaction and failed section attachment. Validation buffers one complete JSON value. A destination can still fail after receiving bytes. No implicit custom dispatch or special document grammar.
+
+## 019
+
+PreludeIsolationTests 2/2, 14.42% lines and 6.64% branches. Windows uninstrumented Release filter, before and after with 12 parallel initializations (degree three) and 20 sequential fresh engines running a checked list. Mean owner bytes 5225890 to 3096416 and mean elapsed 29.60 to 12.05 ms. Concurrent load makes those timings indicative only. MeasureRepeatedEngineStartup alone after change measured 5746728 bytes and 830 ms first, 3096417 bytes and 11.87 ms warm. The cache retains assembly tokens until unload. No single-process cold speedup claimed.
+Fresh run --hermetic entry.cameo importing mid importing leaf returned 1 then 2, rejected a malformed leaf at exit 1 and recovered to 3 after repair. Existing engines still memoize module identity. Fresh engines are required for reload. Sharing mutable checked ASTs, prototypes, JIT metadata or loaded values would require transitive content, language version, host declarations, capability and profile isolation. No cross-engine script cache added.
