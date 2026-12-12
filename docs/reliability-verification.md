@@ -93,3 +93,39 @@ Inspected an Edge screenshot of negative, zero and positive bars and a flat zero
 ReportTests passed 1/1 on Windows with 505/556 module line numbers observed.
 The library regression script passed strict, hermetic and JIT checks.
 Tested nested sections, typed baseline round trips, missing and duplicate names, opposite direction, different units and four theme paths.
+
+## 012
+
+Linux NEXRT_DIR=../rtos ./check.sh passed the full 1426-test suite (0 skips),
+29 examples, the new tool checks, native host and RV32IM probes, NexRT parity,
+two Rust differential tests, StrictDoc and editor checks. ARM cross-compiler
+unavailable. Standalone CLI checks produced HTML for 12 real cases and
+performance results, inspected in headless Edge. The CLI exit status matrix
+covered success, failure and invalid evidence. No timing is a golden file.
+
+Windows dotnet test Cameo.slnx -c Release --no-build --collect "XPlat Code Coverage"
+--logger "console;verbosity=detailed" ran concurrently with Linux checks.
+1420 passed, six failed (three process-policy, one host scheduler and two
+network tests). Aggregate Coverlet 10.1.0 measured 31543/45350 lines (69.55%)
+and 23470/40484 branches (57.97%) on that run. ReportTests recorded 505/556 bytecode-mapped lines in
+report.cameo. Entry scripts and script branches have no line instrumentation.
+
+Hermetic fuzz cases use math.rng(20261212) for 64 mixed control character,
+Unicode, escape, padding and nested fence trials. Five independent local
+source substitutions were tried one at a time against report-tests.cameo.
+Changing > to >= for the maximum and reversing the percent-unit test initially
+survived. Adding exact equality and 2 pp checks caught both. Dropping the
+extra fence tick, inverting writer rejection and swapping improved/regressed
+were also detected. All five repeat probes failed as intended.
+
+Separate Windows Stryker.NET 5.2.0 trial in a disposable copy during step 007
+used -p Cameo.Runtime.csproj -m '**/TextToolsLib.cs{194..194}{246..246}'
+--test-case-filter 'FullyQualifiedName~CsvKeepsSingleEmptyCell|FullyQualifiedName~Fuzz_CsvRoundTrip_ArbitraryCells'
+-c 2 --configuration Release -r Json -r ClearText. Of 43643 candidates,
+37455 were filtered and 6188 excluded for compilation or injection errors.
+Zero ran. No .NET mutation score is available.
+
+The separate uninstrumented Windows rerun of dotnet test Cameo.slnx -c
+Release --no-build passed 1426/1426 with no skips in 70 seconds. Both
+instrumentation and concurrent workload differed. The timeout cause has
+not been isolated.

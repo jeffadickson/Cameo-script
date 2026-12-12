@@ -45,6 +45,12 @@
 | `docs/` | Cameo 1.0 specification (`spec-v1.md`), StrictDoc specs (`requirements/`), JSON Schemas (`schemas/`), language guide (`language.md`), embedded VM guide (`embed.md`) |
 | `tests/Cameo.Tests` | xUnit, CsCheck, and Hedgehog test suite |
 
+## Reports and performance
+
+See the [report cookbook](docs/report.md) for typed metrics, reusable
+builders, self-contained SVG, saved baselines and runnable tools for
+`cameo test --json` evidence and `test.bench` timings.
+
 ## Quick Start
 
 Clone with submodules (`SharpUnits` and `SharpSafeNumerics`):

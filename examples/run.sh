@@ -14,6 +14,23 @@ dotnet "$cli" check --strict examples/report-tests.cameo
 dotnet "$cli" run --hermetic examples/report-tests.cameo
 dotnet "$cli" run --jit examples/report-tests.cameo
 
+# Test a real CLI result document plus malformed and unsuccessful evidence.
+dotnet "$cli" check --strict examples/verification.cameo examples/report-bench.cameo
+dotnet "$cli" test --json examples/report-tests.cameo > "$output"
+dotnet "$cli" run examples/verification.cameo "$output" text | grep -F '100.00 %' >/dev/null
+printf '%s\n' '[{"file":"failed","outcome":"RuntimeFailed","passed":false}]' > "$output"
+status=0
+result=$(dotnet "$cli" run examples/verification.cameo "$output" markdown) || status=$?
+[[ $status == 1 && $result == *RuntimeFailed* ]]
+for bad in '[]' 'null' '[{}]' '[{"file":"a","outcome":"Completed","passed":false}]'; do
+  printf '%s\n' "$bad" > "$output"
+  status=0
+  dotnet "$cli" run examples/verification.cameo "$output" text 2>/dev/null || status=$?
+  [[ $status == 2 ]]
+done
+dotnet "$cli" run examples/report-bench.cameo json > "$output"
+dotnet "$cli" run examples/report-bench.cameo html "$output" | grep -F 'Regression comparison' >/dev/null
+
 for name in 01-file-organizer 02-csv-report 03-json-client 04-async-workflow 06-stock-report 07-recursion-and-captures 08-file-futures 09-explicit-recovery 10-cancellation-deadlines 11-tagged-results 12-recover-deadline 13-using-resource 14-pipelines-and-results 15-interfaces 27-structured-telemetry-pipeline; do
   dotnet "$cli" check --strict "examples/$name.cameo"
   dotnet "$cli" run "examples/$name.cameo" examples/fixtures > "$output"

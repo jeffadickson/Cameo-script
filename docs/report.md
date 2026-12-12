@@ -74,3 +74,40 @@ Use `higherIsBetter = false` for latency or true for throughput. When
 direction is absent, different numeric values are CHANGED. Missing metrics
 are ADDED or REMOVED, and incompatible units have no delta. A percent
 difference is in percentage points. No statistical significance is implied.
+
+## Cookbook • publish a verification run and compare timings
+
+From a built checkout, these Bash examples use the existing CLI. The
+verification adapter accepts the array emitted by `cameo test --json`.
+It counts script files, excludes captured streams, and checks file names,
+outcomes, explicit exit codes and pass flags. It exits 0 when all scripts
+pass, 1 after reporting failures, and 2 for invalid input. Preserve the
+original test command status when automating this workflow.
+
+```bash
+test -d examples && test -d src/Cameo.Cli/bin/Release/net11.0 || exit 2
+cli=src/Cameo.Cli/bin/Release/net11.0/cameo.dll
+test -d . || exit 2
+results=$(mktemp -d) || exit 2
+test -d "$results" || exit 2
+test_status=0
+dotnet "$cli" test --json examples/report-tests.cameo > "$results/cases.json" || test_status=$?
+report_status=0
+dotnet "$cli" run examples/verification.cameo "$results/cases.json" html > "$results/checks.html" || report_status=$?
+printf 'Reports saved in %s\n' "$results"
+if (( test_status || report_status )); then exit 1; fi
+dotnet "$cli" run examples/report-bench.cameo json > "$results/before.json" || exit 2
+dotnet "$cli" run examples/report-bench.cameo html "$results/before.json" > "$results/after.html"
+```
+
+Both tools accept html (default), json, markdown or text, followed by an
+optional JSON baseline from the same tool. HTML is self-contained. Markdown
+is intended for trusted input. Choose HTML for externally supplied filenames.
+
+The benchmark checks equal outputs for 500 paragraphs before measuring
+construction, then measures JSON rendering on a fixed 1000 by 4 table.
+Each result includes the adaptive iteration count and elapsed milliseconds.
+Use the same machine, SDK, CLI options and workload when comparing. These
+are in-process wall times including a length check. A single change in a
+timing is not evidence of a regression. The benchmark requires an ordinary
+run because the hermetic profile deliberately excludes wall-clock timing.

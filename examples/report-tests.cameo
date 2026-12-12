@@ -145,3 +145,27 @@ test.expect(!unique, "reject duplicate keys")
 test.expect(themedHtml(measurements, "engineering").contains("class=\"negative\""), "visually flagged metric")
 test.expect(themedHtml(measurements, "print").contains("break-inside:avoid"), "print layout")
 test.expect(renderJson(after).contains("\"higherIsBetter\":false"), "preserve false direction")
+
+// Replay seed 20261212. Exercise escaping through independently decoded
+// cells and variable backtick runs through the public construction API.
+let rng = math.rng(20261212)
+let atoms = ["a", "é", "\n", "\r", "\\", "\"", "|", "<", "&", "`"]
+for i in 0..64 {
+    var cell = ""
+    for _ in 0..rng.int(1, 30) {
+        cell = cell .. atoms[rng.int(0, atoms.len() - 1)]
+    }
+    let n = rng.int(3, 18)
+    let ticks = "`".rep(n)
+    let probe = create("Case").table(["First", "Second"], [[cell]]).code(ticks)
+    let raw = json.decode(renderJson(probe))
+    test.expectEq(raw.blocks[1].rows[1][1], cell, $"fuzz cell {i}")
+    test.expectEq(raw.blocks[1].rows[1][2], "", $"padded cell {i}")
+    test.expect(renderMarkdown(probe).contains("\n" .. ticks .. "`\n" .. ticks .. "\n" .. ticks .. "`"), $"fuzz fence {i}")
+}
+
+// Exact upper equality and percent deltas caught two surviving mutations.
+let rate = create("Rate").measure(Measurement { name = "Coverage", value = 92, unit = "%", maximum = 92 })
+let prior = create("Prior").measure(Measurement { name = "Coverage", value = 90, unit = "%" })
+test.expect(renderText(rate).contains("PASS"), "upper equality")
+test.expect(renderMarkdown(compare(rate, prior)).contains("2 pp"), "percentage points")

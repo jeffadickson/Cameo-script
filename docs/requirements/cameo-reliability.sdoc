@@ -203,3 +203,20 @@ RELATIONS:
   VALUE: examples/lib/report.cameo
 - TYPE: File
   VALUE: examples/report-tests.cameo
+
+[REQUIREMENT]
+UID: CAMEO-RR-012
+STATUS: Draft
+TITLE: Verification and performance reports
+STATEMENT: >>>
+The CLI examples shall report actual cameo test JSON and measured workloads in four formats, support saved baselines, reject invalid evidence and distinguish failed tests from invalid input.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: examples/lib/evidence.cameo
+- TYPE: File
+  VALUE: examples/verification.cameo
+- TYPE: File
+  VALUE: examples/report-bench.cameo
+- TYPE: File
+  VALUE: examples/report-tests.cameo

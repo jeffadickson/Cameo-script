@@ -1,0 +1,22 @@
+// Shared output boundary. The library remains hermetic. Only these CLI
+// adapters read a baseline or print to the process streams.
+import { Report, compare, readBaseline, themedHtml, renderText, renderMarkdown, renderJson } from "lib.report"
+
+export fn publish(doc: Report, format: string, baseline: string) {
+    var view = doc
+    if baseline != "" {
+        let previous = readBaseline(aio.readFile(baseline).get())
+        view = doc.section("Regression comparison", compare(doc, previous).blocks)
+    }
+    if format == "html" {
+        print(themedHtml(view, "engineering"))
+    } else if format == "markdown" {
+        print(renderMarkdown(view))
+    } else if format == "text" {
+        print(renderText(view))
+    } else if format == "json" {
+        print(renderJson(view))
+    } else {
+        error("format must be html, markdown, text or json")
+    }
+}

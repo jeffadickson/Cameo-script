@@ -1,0 +1,58 @@
+// In-process wall time. Compare the same documents, exclude fixture setup,
+// and emit raw iteration counts so short runs remain identifiable.
+import { Report, create, builder, Measurement, renderJson } from "lib.report"
+import { publish } from "lib.evidence"
+
+fn compose(count: integer, bulk: boolean) -> Report {
+    if bulk {
+        let b = builder("Build")
+        for _ in 0..count { b.paragraph("line") }
+        return b.build()
+    }
+    var doc = create("Build")
+    for _ in 0..count { doc = doc.paragraph("line") }
+    return doc
+}
+
+fn main() {
+    if args.len() > 2 { error("report-bench.cameo [format] [baseline.json]") }
+    let size = 500
+    test.expectEq(renderJson(compose(size, false)), renderJson(compose(size, true)), "same workload")
+    var rows: List<List<string>> = []
+    for i in 0..1000 { rows.push([$"{i}", "x", "quotes \" and \n", ""]) }
+    let tableDoc = create("R").table(["A", "B", "C", "D"], rows)
+    let expected = renderJson(tableDoc).len()
+
+    let fluent = test.bench("Fluent", (n: integer) => {
+        for _ in 0..n { test.expectEq(compose(size, false).blocks.len(), size) }
+    }, 150.0)
+    let batch = test.bench("Builder", (n: integer) => {
+        for _ in 0..n { test.expectEq(compose(size, true).blocks.len(), size) }
+    }, 150.0)
+    let encoding = test.bench("Table JSON", (n: integer) => {
+        for _ in 0..n { test.expectEq(renderJson(tableDoc).len(), expected) }
+    }, 150.0)
+
+    let b = builder("Cameo report performance")
+    b.meta("Wall time per document", "test.bench")
+    var samples: List<List<string>> = []
+    var names: List<string> = []
+    var timings: List<number> = []
+    for sample in [fluent, batch, encoding] {
+        let ms = sample.nsPerOp / 1000000.0
+        names.push(sample.name)
+        timings.push(ms)
+        b.measure(Measurement { name = sample.name, value = ms, unit = "ms", decimals = 4, higherIsBetter = false })
+        samples.push([sample.name, $"{sample.iterations}", string.format("%.2f", sample.totalMs)])
+    }
+    b.barChart("Per document", names, timings, "ms")
+    b.table(["Operation", "Iterations", "Elapsed ms"], samples)
+    b.paragraph("Build 500 paragraphs or serialize a prepared 1000 x 4 table. Includes a result length check. Repeat on the same host before interpreting small changes.")
+    publish(b.build(), args[0] ?? "html", args[1] ?? "")
+}
+
+let valid, issue = pcall(main)
+if !valid {
+    io.stderr.write($"{issue}\n")
+    os.exit(2)
+}

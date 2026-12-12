@@ -1,0 +1,58 @@
+// Consume the actual array produced by cameo test --json. Count files,
+// not inner test.case assertions. Captured stdout and stderr stay private.
+import { create, Measurement } from "lib.report"
+import { publish } from "lib.evidence"
+
+record Case {
+    file: string
+    outcome: string
+    passed: boolean
+}
+
+fn readCases(text: string) -> List<Case> {
+    match json.decodeAs<List<Case>>(text) {
+        Ok(cases) => { return cases }
+        Err(issue) => error($"{issue.path}: {issue.message}")
+    }
+    error("invalid test evidence")
+}
+
+fn main() -> boolean {
+    if args.len() < 1 || args.len() > 3 { error("verification.cameo cases.json [format] [baseline.json]") }
+    let source = aio.readFile(args[0]).get()
+    let cases = readCases(source)
+    // The CLI writes explicit JSON null for non-exits. Decode the nullable
+    // field separately because decodeAs treats omission and null differently.
+    let raw = json.decode(source)
+    if cases.len() == 0 { error("no test files") }
+    let outcomes = #["Completed", "Exited", "CompileFailed", "RuntimeFailed", "Aborted", "MissingSource", "IoFailed"]
+    var rows: List<List<string>> = []
+    var passed = 0
+    for i in 0..cases.len() {
+        let c = cases[i]
+        if c.file.trim() == "" || !(c.outcome in outcomes) { error("invalid file or outcome") }
+        let code = raw[i + 1].scriptExitCode
+        if c.outcome == "Exited" && !(code is integer) { error("missing exit code") }
+        let expected = c.outcome == "Completed" || (c.outcome == "Exited" && code == 0)
+        if expected != c.passed { error($"contradictory evidence for {c.file}") }
+        if c.passed { passed += 1 }
+        rows.push([c.file, c.outcome, if c.passed { "PASS" } else { "FAIL" }])
+    }
+    let failed = cases.len() - passed
+    let doc = create("Cameo verification", "Script test outcomes", "cameo test --json")
+        .measure(Measurement { name = "Files", value = cases.len(), decimals = 0 })
+        .measure(Measurement { name = "Failed", value = failed, decimals = 0, maximum = 0, higherIsBetter = false })
+        .measure(Measurement { name = "Pass rate", value = passed * 100.0 / cases.len(), unit = "%", higherIsBetter = true })
+        .barChart("Files by outcome", ["Passed", "Failed"], [passed, failed])
+        .heading("Test files")
+        .table(["File", "Outcome", "Status"], rows)
+    publish(doc, args[1] ?? "html", args[2] ?? "")
+    return failed == 0
+}
+
+let valid, result = pcall(main)
+if !valid {
+    io.stderr.write($"{result}\n")
+    os.exit(2)
+}
+if !result { os.exit(1) }
