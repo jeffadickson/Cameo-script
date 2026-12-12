@@ -1,0 +1,411 @@
+// report.cameo — report generation written in Cameo itself.
+//
+// One typed document AST (immutable `record`s wrapping a discriminated `union`)
+// feeds four pure renderers: renderText (ASCII), renderMarkdown, renderHtml and
+// renderJson. The module performs zero I/O — callers decide whether to `print`
+// a rendering or hand it to `fs.write` — and every byte it produces is
+// deterministic, so `--hermetic` runs diff cleanly.
+
+// ---------------------------------------------------------------- document AST
+
+export record Metric {
+    name: string
+    value: string
+    unit?: string
+}
+
+export union Block {
+    Heading(text: string, level: integer),
+    Paragraph(text: string),
+    Table(headers: List<string>, rows: List<List<string>>),
+    Code(text: string, language: string),
+    Callout(kind: string, text: string),
+}
+
+export record Report {
+    title: string
+    subtitle?: string
+    generatedBy?: string
+    metrics: List<Metric>
+    blocks: List<Block>
+
+    // Immutable fluent builder: every step copy-updates the record with `with`,
+    // so a Report handed to a renderer can never change underneath it.
+    fn meta(subtitle: string, generatedBy: string) -> Report {
+        return self with { subtitle = subtitle, generatedBy = generatedBy }
+    }
+
+    fn metric(name: string, value: string, unit: string = "") -> Report {
+        let m = Metric { name = name, value = value, unit = unit }
+        return self with { metrics = self.metrics + [m] }
+    }
+
+    fn heading(text: string, level: integer = 2) -> Report {
+        return self with { blocks = self.blocks + [Block.Heading(text, level)] }
+    }
+
+    fn paragraph(text: string) -> Report {
+        return self with { blocks = self.blocks + [Block.Paragraph(text)] }
+    }
+
+    fn table(headers: List<string>, rows: List<List<string>>) -> Report {
+        let t = Block.Table(headers, rows)
+        return self with { blocks = self.blocks + [t] }
+    }
+
+    fn code(text: string, language: string = "") -> Report {
+        return self with { blocks = self.blocks + [Block.Code(text, language)] }
+    }
+
+    fn callout(kind: string, text: string) -> Report {
+        return self with { blocks = self.blocks + [Block.Callout(kind, text)] }
+    }
+}
+
+// Empty metadata strings are treated as absent by every renderer.
+export fn create(title: string, subtitle: string = "", generatedBy: string = "") -> Report {
+    return Report {
+        title = title,
+        subtitle = subtitle,
+        generatedBy = generatedBy,
+        metrics = [],
+        blocks = [],
+    }
+}
+
+// ---------------------------------------------------------------- shared helpers
+
+// A JSON string literal (quotes included) with the runtime's exact escaping.
+fn jq(s: string) -> string {
+    let q = json.encode(s)
+    return q
+}
+
+fn htmlEsc(s: string) -> string {
+    let a = s.replace("&", "&amp;")
+    let b = a.replace("<", "&lt;")
+    let c = b.replace(">", "&gt;")
+    let d = c.replace("\"", "&quot;")
+    return d
+}
+
+fn mdCell(s: string) -> string {
+    let p = s.replace("|", "\\|")
+    let n = p.replace("\n", " ")
+    return n
+}
+
+fn joinedValue(m: Metric) -> string {
+    let unit = m.unit ?? ""
+    return if unit == "" { m.value } else { $"{m.value} {unit}" }
+}
+
+// ---------------------------------------------------------------- ASCII text
+
+fn writeTextRow(cells: List<string>, widths: List<integer>, w: Writer) {
+    var line = "   "
+    for i in 0..widths.len() {
+        let cell = if i < cells.len() { cells[i] } else { "" }
+        if i + 1 < widths.len() {
+            line = line .. cell.padEnd(widths[i], " ") .. "  "
+        } else {
+            line = line .. cell
+        }
+    }
+    w.write(line .. "\n")
+}
+
+fn writeTextBlock(b: Block, w: Writer) {
+    match b {
+        Block.Heading(text, level) => {
+            let bar = if level <= 1 { "=".rep(text.len()) } else { "-".rep(text.len()) }
+            w.write($"\n {text}\n {bar}\n")
+        }
+        Block.Paragraph(text) => {
+            w.write($"\n{text}\n")
+        }
+        Block.Table(headers, rows) => {
+            var n = headers.len()
+            for row in rows {
+                if row.len() > n { n = row.len() }
+            }
+            var widths: List<integer> = []
+            for i in 0..n {
+                var wide = if i < headers.len() { headers[i].len() } else { 0 }
+                for row in rows {
+                    if i < row.len() && row[i].len() > wide { wide = row[i].len() }
+                }
+                widths.push(wide)
+            }
+            w.write("\n")
+            writeTextRow(headers, widths, w)
+            w.write($"   {widths.map((x) => "-".rep(x)).join("  ")}\n")
+            for row in rows {
+                writeTextRow(row, widths, w)
+            }
+        }
+        Block.Code(text, _) => {
+            let indented = text.replace("\n", "\n    ")
+            w.write($"\n    {indented}\n")
+        }
+        Block.Callout(kind, text) => {
+            w.write($"\n [{kind.upper()}] {text}\n")
+        }
+    }
+}
+
+fn writeText(r: Report, w: Writer) {
+    let sub = r.subtitle ?? ""
+    let gen = r.generatedBy ?? ""
+
+    w.write("=".rep(64) .. "\n")
+    w.write($" {r.title}\n")
+    var meta: List<string> = []
+    if sub != "" { meta.push(sub) }
+    if gen != "" { meta.push($"generated by {gen}") }
+    if meta.len() > 0 {
+        w.write($" {meta.join(" - ")}\n")
+    }
+    w.write("=".rep(64) .. "\n")
+
+    if r.metrics.len() > 0 {
+        w.write("\n KEY METRICS\n")
+        for m in r.metrics {
+            w.write($"   {m.name.padEnd(22, ".")} {joinedValue(m)}\n")
+        }
+    }
+
+    for b in r.blocks {
+        writeTextBlock(b, w)
+    }
+}
+
+// ---------------------------------------------------------------- Markdown
+
+fn writeMarkdownBlock(b: Block, w: Writer) {
+    match b {
+        Block.Heading(text, level) => {
+            w.write($"\n{"#".rep(level)} {text}\n")
+        }
+        Block.Paragraph(text) => {
+            w.write($"\n{text}\n")
+        }
+        Block.Table(headers, rows) => {
+            w.write("\n")
+            w.write($"| {headers.map((h) => mdCell(h)).join(" | ")} |\n")
+            w.write($"| {headers.map((h) => "-".rep(h.len())).join(" | ")} |\n")
+            for row in rows {
+                w.write($"| {row.map((c) => mdCell(c)).join(" | ")} |\n")
+            }
+        }
+        Block.Code(text, language) => {
+            if language == "" {
+                w.write($"\n```\n{text}\n```\n")
+            } else {
+                w.write($"\n```{language}\n{text}\n```\n")
+            }
+        }
+        Block.Callout(kind, text) => {
+            w.write($"\n> **{kind}**: {text}\n")
+        }
+    }
+}
+
+fn writeMarkdown(r: Report, w: Writer) {
+    let sub = r.subtitle ?? ""
+    let gen = r.generatedBy ?? ""
+
+    w.write($"# {r.title}\n")
+    var meta: List<string> = []
+    if sub != "" { meta.push(sub) }
+    if gen != "" { meta.push($"generated by {gen}") }
+    if meta.len() > 0 {
+        w.write($"\n*{meta.join(" - ")}*\n")
+    }
+
+    if r.metrics.len() > 0 {
+        let heads: List<string> = ["Metric", "Value"]
+        w.write("\n")
+        w.write($"| {heads.join(" | ")} |\n")
+        w.write($"| {heads.map((h) => "-".rep(h.len())).join(" | ")} |\n")
+        for m in r.metrics {
+            w.write($"| {mdCell(m.name)} | {mdCell(joinedValue(m))} |\n")
+        }
+    }
+
+    for b in r.blocks {
+        writeMarkdownBlock(b, w)
+    }
+}
+
+// ---------------------------------------------------------------- HTML
+
+let htmlStyle = """
+body { font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; line-height: 1.55; margin: 0; padding: 2rem; }
+main { max-width: 52rem; margin: 0 auto; }
+h1 { margin: 0 0 0.25rem; }
+p.meta { color: #666; margin: 0 0 1.5rem; }
+table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+th, td { border: 1px solid #999; padding: 0.35rem 0.6rem; text-align: left; }
+th { background: rgba(127, 127, 127, 0.15); }
+pre { background: rgba(127, 127, 127, 0.12); padding: 0.75rem; overflow-x: auto; }
+aside { border-left: 0.25rem solid #888; background: rgba(127, 127, 127, 0.1); padding: 0.5rem 0.75rem; margin: 1rem 0; }
+"""
+
+fn writeHtmlBlock(b: Block, w: Writer) {
+    match b {
+        Block.Heading(text, level) => {
+            var h = level
+            if h < 1 { h = 1 }
+            if h > 6 { h = 6 }
+            w.write($"\n<h{h}>{htmlEsc(text)}</h{h}>\n")
+        }
+        Block.Paragraph(text) => {
+            w.write($"\n<p>{htmlEsc(text)}</p>\n")
+        }
+        Block.Table(headers, rows) => {
+            w.write("\n<table>\n<thead><tr>")
+            for h in headers {
+                w.write($"<th>{htmlEsc(h)}</th>")
+            }
+            w.write("</tr></thead>\n<tbody>\n")
+            for row in rows {
+                w.write("<tr>")
+                for c in row {
+                    w.write($"<td>{htmlEsc(c)}</td>")
+                }
+                w.write("</tr>\n")
+            }
+            w.write("</tbody>\n</table>\n")
+        }
+        Block.Code(text, language) => {
+            let cls = if language == "" { "" } else { $" class=\"language-{htmlEsc(language)}\"" }
+            w.write($"\n<pre><code{cls}>{htmlEsc(text)}</code></pre>\n")
+        }
+        Block.Callout(kind, text) => {
+            w.write($"\n<aside class=\"{htmlEsc(kind)}\"><strong>{htmlEsc(kind)}</strong> {htmlEsc(text)}</aside>\n")
+        }
+    }
+}
+
+fn writeHtml(r: Report, w: Writer) {
+    let title = htmlEsc(r.title)
+    let sub = htmlEsc(r.subtitle ?? "")
+    let gen = htmlEsc(r.generatedBy ?? "")
+
+    w.write("<!DOCTYPE html>\n")
+    w.write("<html lang=\"en\">\n<head>\n")
+    w.write("<meta charset=\"utf-8\">\n")
+    w.write("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
+    w.write($"<title>{title}</title>\n")
+    w.write("<style>\n")
+    w.write(htmlStyle)
+    w.write("</style>\n</head>\n<body>\n<main>\n")
+    w.write($"<h1>{title}</h1>\n")
+
+    var meta: List<string> = []
+    if sub != "" { meta.push(sub) }
+    if gen != "" { meta.push($"generated by {gen}") }
+    if meta.len() > 0 {
+        w.write($"<p class=\"meta\">{meta.join(" &middot; ")}</p>\n")
+    }
+
+    if r.metrics.len() > 0 {
+        w.write("<table class=\"metrics\">\n<thead><tr><th>Metric</th><th>Value</th></tr></thead>\n<tbody>\n")
+        for m in r.metrics {
+            w.write($"<tr><td>{htmlEsc(m.name)}</td><td>{htmlEsc(joinedValue(m))}</td></tr>\n")
+        }
+        w.write("</tbody>\n</table>\n")
+    }
+
+    for b in r.blocks {
+        writeHtmlBlock(b, w)
+    }
+
+    w.write("</main>\n</body>\n</html>\n")
+}
+
+// ---------------------------------------------------------------- JSON
+
+fn writeJsonBlock(b: Block, w: Writer) {
+    match b {
+        Block.Heading(text, level) => {
+            w.write($"{{\"type\":\"heading\",\"level\":{level},\"text\":{jq(text)}}}")
+        }
+        Block.Paragraph(text) => {
+            w.write($"{{\"type\":\"paragraph\",\"text\":{jq(text)}}}")
+        }
+        Block.Table(headers, rows) => {
+            var heads: List<string> = []
+            for h in headers {
+                heads.push(jq(h))
+            }
+            w.write($"{{\"type\":\"table\",\"headers\":[{heads.join(",")}],\"rows\":[")
+            var first = true
+            for row in rows {
+                if !first { w.write(",") }
+                first = false
+                var cells: List<string> = []
+                for c in row {
+                    cells.push(jq(c))
+                }
+                w.write($"[{cells.join(",")}]")
+            }
+            w.write("]}")
+        }
+        Block.Code(text, language) => {
+            w.write($"{{\"type\":\"code\",\"language\":{jq(language)},\"text\":{jq(text)}}}")
+        }
+        Block.Callout(kind, text) => {
+            w.write($"{{\"type\":\"callout\",\"kind\":{jq(kind)},\"text\":{jq(text)}}}")
+        }
+    }
+}
+
+fn writeJson(r: Report, w: Writer) {
+    let sub = r.subtitle ?? ""
+    let gen = r.generatedBy ?? ""
+
+    w.write($"{{\"title\":{jq(r.title)},\"subtitle\":{jq(sub)},\"generatedBy\":{jq(gen)},\"metrics\":[")
+    var first = true
+    for m in r.metrics {
+        if !first { w.write(",") }
+        first = false
+        let unit = m.unit ?? ""
+        w.write($"{{\"name\":{jq(m.name)},\"value\":{jq(m.value)},\"unit\":{jq(unit)}}}")
+    }
+    w.write("],\"blocks\":[")
+    var head = true
+    for b in r.blocks {
+        if !head { w.write(",") }
+        head = false
+        writeJsonBlock(b, w)
+    }
+    w.write("]}")
+}
+
+// ---------------------------------------------------------------- public renderers
+
+export fn renderText(r: Report) -> string {
+    let buf = BytesBuffer.new()
+    writeText(r, buf)
+    return buf.toString().rtrim()
+}
+
+export fn renderMarkdown(r: Report) -> string {
+    let buf = BytesBuffer.new()
+    writeMarkdown(r, buf)
+    return buf.toString().rtrim()
+}
+
+export fn renderHtml(r: Report) -> string {
+    let buf = BytesBuffer.new()
+    writeHtml(r, buf)
+    return buf.toString().rtrim()
+}
+
+export fn renderJson(r: Report) -> string {
+    let buf = BytesBuffer.new()
+    writeJson(r, buf)
+    return buf.toString().rtrim()
+}

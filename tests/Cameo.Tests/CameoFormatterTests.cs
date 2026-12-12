@@ -156,7 +156,7 @@ public class CameoFormatterTests
     {
         string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
         string cameoDir = Path.Combine(root, "examples");
-        string[] files = Directory.GetFiles(cameoDir, "*.cameo");
+        string[] files = Directory.GetFiles(cameoDir, "*.cameo", SearchOption.AllDirectories);
         Assert.NotEmpty(files);
 
         foreach (string file in files)

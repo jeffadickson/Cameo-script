@@ -213,7 +213,7 @@ When running in `Hermetic` mode:
 - `cameo embed [...] <file.cameo>` — static `CEMB` v1 compiler, C++20 `.rodata` header/hex/map emitter, SVD regmap generator, FST trace exporter, and UART uploader.
 - `cameo repl [--sandboxed|--hermetic]` / `cameo dump` / `cameo -e|-n|-p`.
 
-### Reference Example Gallery (`examples/run.sh` — 28 programs, all `fmt --check` and `check --strict` verified)
+### Reference Example Gallery (`examples/run.sh` — 29 programs, all `fmt --check` and `check --strict` verified)
 
 | Range | Area | Highlights |
 | --- | --- | --- |
@@ -232,3 +232,6 @@ When running in `Hermetic` mode:
 | `26` | `Cameo.Embed` RTOS DMA Supervisor | Devirtualized inline methods (`DmaChannel`), `defer`, `iota` `enum`, `RegOffset` newtype, fallible `peek`/`poke`/`try_read32`, `MemView` (`sub`/`fill8`/`copy_from`/`equals`/`crc32`/`hexdump`) |
 | `27` | Structured Telemetry Pipeline | `Context`, `TaskScope.run`/`errGroup`, `Future.race`, `Context.select`, LIFO `defer`, `csv.decodeAs<T>`, `FloatArray` median/max |
 | `28` | Hardware Protocol Frame Codec | Width-checked `Bv<32>` + `bit.bits`/`concat`/`popcnt` + signed `>>>`, `iota` bitmask `enum`, `union Frame` + guarded exhaustive `match`, `test.table` |
+| `29` | Report Generation Module | `examples/lib/report.cameo` shipped as a real `export`/`import` module: typed `record` + `union` document AST, fluent immutable `with` builder, four pure `Writer`/`BytesBuffer` renderers (ASCII, Markdown, HTML, JSON), `test.table` probes, JSON decode/re-encode round-trip |
+
+Shared modules live in `examples/lib/` and resolve relative to the importing script (`import { ... } from "lib.report"` → `examples/lib/report.cameo`); example `29` renders its output through all four encoders with zero I/O inside the module.

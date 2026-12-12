@@ -1,0 +1,98 @@
+// Showcase 29: report generation as a pure Cameo module (examples/lib/report.cameo):
+// one typed document AST (immutable records + a discriminated union) rendered to
+// ASCII text, Markdown, HTML and JSON. Zero I/O, `--hermetic`, byte-for-byte
+// deterministic, and verified with `test.table`.
+
+import { Report, Block, create, renderText, renderMarkdown, renderHtml, renderJson } from "lib.report"
+
+fn buildDoc() -> Report {
+    return create("Nightly Telemetry Report")
+        .meta("24h window", "report.cameo 1.0")
+        .metric("samples", "1234")
+        .metric("pass rate", "98.5", "%")
+        .metric("p95 latency", "82", "ms")
+        .paragraph("Latency < 80ms & stable > SLO budget across all stages.")
+        .heading("Pipeline Results", 2)
+        .table(
+            ["stage", "runs", "failed"],
+            [
+                ["ingest", "48", "0"],
+                ["transform", "47", "1"],
+                ["serve", "48", "0"],
+            ]
+        )
+        .code("cameo check --strict examples/*.cameo", "sh")
+        .callout("note", "The transform retry succeeded; see run 47 for details.")
+}
+
+let doc = buildDoc()
+let text = renderText(doc)
+let md = renderMarkdown(doc)
+let html = renderHtml(doc)
+let jsonText = renderJson(doc)
+
+print("=== ASCII ===")
+print(text)
+print("=== Markdown ===")
+print(md)
+print("=== HTML ===")
+print(html)
+print("=== JSON ===")
+print(jsonText)
+
+// The module is pure: an independently built document renders byte-for-byte
+// identically in all four formats.
+let doc2 = buildDoc()
+let detOk, _ = test.case("determinism", () => {
+    test.expectEq(renderText(doc2), text, "text")
+    test.expectEq(renderMarkdown(doc2), md, "markdown")
+    test.expectEq(renderHtml(doc2), html, "html")
+    test.expectEq(renderJson(doc2), jsonText, "json")
+})
+
+// The AST can also be built as a plain record literal; optional fields stay nil.
+let minimal: Report = Report {
+    title = "Minimal Report",
+    metrics = [],
+    blocks = [Block.Heading("Only heading", 3)],
+}
+let minOk, _ = test.case("minimal_doc", () => {
+    test.expectEq(renderMarkdown(minimal), "# Minimal Report\n\n### Only heading", "minimal markdown")
+})
+
+// The JSON rendering decodes back into the same document. Decoded JSON keeps
+// legacy table semantics (1-based arrays, `#` for length), so the strongest
+// round-trip check re-encodes it and demands the exact same bytes.
+let back = json.decode(jsonText)
+let rtOk, _ = test.case("json_round_trip", () => {
+    test.expectEq(back.title, "Nightly Telemetry Report", "title")
+    test.expectEq(#back.metrics, 3, "metric count")
+    test.expectEq(json.encode(back), jsonText, "re-encode")
+})
+
+// Every renderer must contain its format's signature elements.
+record Probe { name: string, needle: string, hay: string }
+let probes: List<Probe> = [
+    { name = "text_title", needle = " Nightly Telemetry Report", hay = text },
+    { name = "text_metric", needle = "98.5 %", hay = text },
+    { name = "text_table", needle = "   stage", hay = text },
+    { name = "md_h1", needle = "# Nightly Telemetry Report", hay = md },
+    { name = "md_metrics", needle = "| Metric | Value |", hay = md },
+    { name = "md_fence", needle = "```sh", hay = md },
+    { name = "html_doctype", needle = "<!DOCTYPE html>", hay = html },
+    { name = "html_escaped", needle = "Latency &lt; 80ms &amp; stable &gt; SLO", hay = html },
+    { name = "json_heading", needle = "{\"type\":\"heading\",\"level\":2,\"text\":\"Pipeline Results\"}", hay = jsonText },
+]
+let probesOk, _ = test.table("renderers", probes, (p: Probe) => {
+    test.expectEq(p.hay.contains(p.needle), true, p.name)
+})
+
+// Raw operators survive into text and Markdown; only HTML escapes them.
+let escOk, _ = test.case("escaping", () => {
+    test.expect(text.contains("Latency < 80ms & stable > SLO"), "text keeps raw operators")
+    test.expect(md.contains("Latency < 80ms & stable > SLO"), "markdown keeps raw operators")
+    test.expect(!html.contains("Latency < 80ms"), "html escapes raw operators")
+})
+
+let summary = test.summary()
+print($"renderers: ok={probesOk && detOk && minOk && rtOk && escOk} ({summary.passed}/{summary.total})")
