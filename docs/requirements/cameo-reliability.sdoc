@@ -106,3 +106,22 @@ RELATIONS:
   VALUE: src/Cameo.Runtime/Syntax/Parser.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/LimitsTests.cs
+
+[REQUIREMENT]
+UID: CAMEO-RR-005
+STATUS: Draft
+TITLE: Preserve tabular data through serialization
+STATEMENT: >>>
+The JSON renderer shall encode nested lists directly, preserving empty cells, escaped text and empty arrays. A sole empty CSV field shall survive decoding.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: examples/lib/report.cameo
+- TYPE: File
+  VALUE: examples/report-tests.cameo
+- TYPE: File
+  VALUE: tests/Cameo.Tests/ReportTests.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/TextToolsLib.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/LimitsAndFuzzTests.cs

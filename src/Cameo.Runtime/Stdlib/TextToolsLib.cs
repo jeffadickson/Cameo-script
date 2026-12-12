@@ -186,10 +186,12 @@ public static class TextToolsLib
         }
         var sb = new StringBuilder();
         LuaState state = c.L;
+        bool singleEmpty = false;
         void Field(in Value v, bool firstField)
         {
             if (!firstField) sb.Append(sep);
             string s = v.IsNil ? "" : v.IsString ? v.AsString : state.ToStringMeta(v);
+            singleEmpty = firstField && s.Length == 0;
             bool quote = s.Length > 0 && (s.AsSpan().IndexOfAny(sep, '"', '\n') >= 0 || s.Contains('\r') || s[0] == ' ' || s[^1] == ' ');
             if (!quote) { sb.Append(s); state.CheckStringLength(sb.Length); return; }
             sb.Append('"').Append(s.Replace("\"", "\"\"")).Append('"');
@@ -203,11 +205,13 @@ public static class TextToolsLib
             if (header)
             {
                 for (int k = 0; k < columns.Count; k++) Field(columns[k], k == 0);
+                if (singleEmpty) sb.Append("\"\"");
                 sb.Append('\n');
             }
         }
         for (int r = 0; r < n; r++)
         {
+            singleEmpty = false;
             Value rowVal = rowList[r];
             if (rowVal.O is Table row)
             {
@@ -238,6 +242,8 @@ public static class TextToolsLib
             {
                 throw c.ArgError(rowsArgIndex, $"row {r + 1} is not a table, Dict, or List");
             }
+            // A sole empty field otherwise decodes as a skipped blank line.
+            if (singleEmpty) sb.Append("\"\"");
             sb.Append('\n');
             c.L.CheckStringLength(sb.Length);
         }

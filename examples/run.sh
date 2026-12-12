@@ -9,6 +9,11 @@ cli=src/Cameo.Cli/bin/Release/net11.0/cameo.dll
 # Every shipped Cameo 1.0 example must satisfy canonical formatting.
 dotnet "$cli" fmt --check examples/*.cameo examples/lib/*.cameo
 
+# Library contracts must fail the process when an expectation fails.
+dotnet "$cli" check --strict examples/report-tests.cameo
+dotnet "$cli" run --hermetic examples/report-tests.cameo
+dotnet "$cli" run --jit examples/report-tests.cameo
+
 for name in 01-file-organizer 02-csv-report 03-json-client 04-async-workflow 06-stock-report 07-recursion-and-captures 08-file-futures 09-explicit-recovery 10-cancellation-deadlines 11-tagged-results 12-recover-deadline 13-using-resource 14-pipelines-and-results 15-interfaces 27-structured-telemetry-pipeline; do
   dotnet "$cli" check --strict "examples/$name.cameo"
   dotnet "$cli" run "examples/$name.cameo" examples/fixtures > "$output"

@@ -45,3 +45,15 @@ passed 116/116 with Coverlet (31.53%, 22.27%). The new subtraction case
 checks reassociation and aliasing. Only pure parsing retries once on a 2 MiB
 thread when the host stack probe refuses further recursion. Logical levels
 remain capped at 200. Macro expansion stays on the original thread.
+
+## 005
+
+ReportTests plus CsvKeepsSingleEmptyCell and Fuzz_CsvRoundTrip_ArbitraryCells
+passed 3/3, Windows Coverlet 20.56%, 14.56%, CsCheck_Seed=8IkKL4pYQqn3.
+A single empty field reduced the previous CSV failure to zero decoded rows
+instead of one. Quote only the otherwise blank record. Report examples
+exercise 235/253 module line numbers. Use dotnet test tests/Cameo.Tests
+-c Release --filter FullyQualifiedName~ReportTests --logger "console;verbosity=detailed".
+These counts use distinct positive line numbers in compiled bytecode,
+including generated returns. They are conservative debugger observations,
+not branch coverage. check.sh also executes strict, hermetic and JIT modes.

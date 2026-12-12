@@ -336,22 +336,9 @@ fn writeJsonBlock(b: Block, w: Writer) {
             w.write($"{{\"type\":\"paragraph\",\"text\":{jq(text)}}}")
         }
         Block.Table(headers, rows) => {
-            var heads: List<string> = []
-            for h in headers {
-                heads.push(jq(h))
-            }
-            w.write($"{{\"type\":\"table\",\"headers\":[{heads.join(",")}],\"rows\":[")
-            var first = true
-            for row in rows {
-                if !first { w.write(",") }
-                first = false
-                var cells: List<string> = []
-                for c in row {
-                    cells.push(jq(c))
-                }
-                w.write($"[{cells.join(",")}]")
-            }
-            w.write("]}")
+            // The runtime handles nested lists, including empty arrays and
+            // control characters, in one traversal without per-cell calls.
+            w.write($"{{\"type\":\"table\",\"headers\":{json.encode(headers)},\"rows\":{json.encode(rows)}}}")
         }
         Block.Code(text, language) => {
             w.write($"{{\"type\":\"code\",\"language\":{jq(language)},\"text\":{jq(text)}}}")

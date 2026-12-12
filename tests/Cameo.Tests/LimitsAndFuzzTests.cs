@@ -193,6 +193,20 @@ public sealed class LimitsAndFuzzTests
         }, iter: 150);
     }
 
+    // Reduced from CsCheck seed 8IkKL4pYQqn3. An empty field is a row,
+    // whereas an unquoted blank line is deliberately ignored on input.
+    [Fact]
+    public void CsvKeepsSingleEmptyCell()
+    {
+        using var engine = new CameoEngine(new CameoRuntimeOptions { Libraries = CameoLibraries.Hermetic });
+        var result = engine.RunString("""
+            let csvText = csv.encode([[""]], { header = false })
+            let parsed = csv.decode(csvText, { header = false })
+            return #parsed
+            """);
+        Assert.Equal(1L, result[0].I);
+    }
+
     [Fact]
     public void Fuzz_CsvRoundTrip_ArbitraryCells()
     {

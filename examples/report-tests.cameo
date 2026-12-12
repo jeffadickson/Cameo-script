@@ -1,0 +1,13 @@
+// Hermetic regressions. An uncaught expectation fails the CLI and the host test.
+import { create, renderJson } from "lib.report"
+
+// Embedded quotes, control characters, an empty cell and Unicode must survive
+// the nested List encoder. Compare decoded fields with the source directly.
+let cells = [["a\"b", "x\ny"], ["", "é"]]
+let tableDoc = create("T").table(["A", "B"], cells)
+let decoded = json.decode(renderJson(tableDoc))
+test.expectEq(decoded.blocks[1].rows[1][1], "a\"b", "quote")
+test.expectEq(decoded.blocks[1].rows[1][2], "x\ny", "newline")
+test.expectEq(decoded.blocks[1].rows[2][1], "", "empty")
+test.expectEq(decoded.blocks[1].rows[2][2], "é", "unicode")
+test.expect(renderJson(create("E").table(["A"], [])).contains("\"rows\":[]"), "empty array")
