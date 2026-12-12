@@ -1165,6 +1165,9 @@ public static class CollectionsLib
             return c.Return(sb.ToString());
         });
 
+        var initialArgs = new LuaList(L);
+        for (int i = 0; i < L.ScriptArgs.Length; i++) initialArgs.Items.Add(Value.FromText(L.ScriptArgs[i]));
+        L.Globals.SetStr("args", Value.FromUserdata(initialArgs));
         L.Globals.SetStr("List", lib);
         L.LoadedModules.SetStr("List", lib);
     }

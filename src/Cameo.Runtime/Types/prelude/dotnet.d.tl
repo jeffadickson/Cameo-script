@@ -1023,6 +1023,7 @@ end
 
 global freeze: function<T>(T): T
 global isFrozen: function(any): boolean
+global args: List<string>
 global __cameo_iter1: function(any): function(): any
 global __cameo_iter2: function(any): function(): any, any
 global __cameo_in: function(any, any): boolean

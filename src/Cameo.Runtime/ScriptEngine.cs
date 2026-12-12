@@ -417,6 +417,11 @@ public sealed partial class ScriptEngine
             argv[i] = Value.FromText(scriptArgs[i]);
         }
         State.Globals.SetStr("arg", argt);
+        if (State.ListMeta != null)
+        {
+            var argsList = new Stdlib.LuaList(State, new List<Value>(argv));
+            State.Globals.SetStr("args", Value.FromUserdata(argsList));
+        }
         State.ScriptArgs = scriptArgs; // what cli.parse reads
         Proto p = CompileFile(path);
         return RunWatched(p, argv);

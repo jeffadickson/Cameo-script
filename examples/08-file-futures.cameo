@@ -1,5 +1,5 @@
 // Files are deterministic fixtures. Future continuations run on the owning VM.
-let root = arg[1] ?? "examples/fixtures"
+let root = args[0] ?? arg[1] ?? "examples/fixtures"
 
 fn normalize(text: string) -> string {
     return text.trim()

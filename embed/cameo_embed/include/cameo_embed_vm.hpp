@@ -486,6 +486,7 @@ enum class BuiltinId : uint16_t {
     MemViewCopyFrom = 337,
     MemViewEquals = 338,
     MemViewHexdump = 339,
+    ArrayLen = 340,
     // Static-arena string.* builtins (350..373, zero-heap .bss arena)
     StrLen = 350,
     StrUpper = 351,
@@ -2418,7 +2419,7 @@ private:
     [[nodiscard]] int64_t array_len(uint16_t rid) const noexcept {
         if (rid >= records_used_ || !records_[rid].used) return 0;
         int64_t n = 0;
-        while (!record_get(rid, Value::from_int(n + 1)).is_nil()) {
+        while (!record_get(rid, Value::from_int(n)).is_nil()) {
             ++n;
         }
         return n;
@@ -3218,6 +3219,11 @@ private:
                     if (debug_writer_) (void)debug_writer_(debug_writer_ctx_, line, pos);
                 }
                 emit1(Value::from_int(dumped));
+                return Status::Ok;
+            }
+            case BuiltinId::ArrayLen: {
+                if (nargs < 1 || !args[0].is_record()) return Status::TypeError;
+                emit1(Value::from_int(array_len(args[0].as_handle())));
                 return Status::Ok;
             }
 
@@ -4241,7 +4247,10 @@ private:
                         const Value k = read_const(ph.const_offset + static_cast<uint32_t>(i.c));
                         stack_[base + static_cast<size_t>(i.a) + 1u] = obj;
                         if (obj.kind == ValueKind::Record) {
-                            stack_[base + static_cast<size_t>(i.a)] = record_get(obj.as_handle(), k);
+                            Value found = record_get(obj.as_handle(), k);
+                            if (found.is_nil() && k.is_string() && detail::eq_sv(string_view_of(k.as_string_id()), "len"))
+                                found = Value::from_builtin_fn(BuiltinId::ArrayLen);
+                            stack_[base + static_cast<size_t>(i.a)] = found;
                         } else if (obj.kind == ValueKind::Ptr && k.is_string()) {
                             stack_[base + static_cast<size_t>(i.a)] = resolve_ptr_method(string_view_of(k.as_string_id()));
                         } else if (obj.kind == ValueKind::MemView && k.is_string()) {
@@ -4263,7 +4272,7 @@ private:
                         const size_t n = (i.b != 0) ? static_cast<size_t>(i.b) : (top > ra + 1u ? top - ra - 1u : 0u);
                         for (size_t j = 1u; j <= n; ++j) {
                             const Status st = record_set(t.as_handle(),
-                                Value::from_int(static_cast<int64_t>(i.c) + static_cast<int64_t>(j)),
+                                Value::from_int(static_cast<int64_t>(i.c) + static_cast<int64_t>(j - 1u)),
                                 stack_[ra + j]);
                             if (st != Status::Ok) return fail(st);
                         }

@@ -68,6 +68,15 @@ public static class EmbedCompiler
         ["poke64"] = (EmbedBuiltinId.Poke64, true),
     };
 
+    private static readonly HashSet<string> DynamicListOnlyMethods = new(StringComparer.Ordinal)
+    {
+        "push", "pop", "insert", "remove", "clear", "extend", "reverse", "sort",
+        "reversed", "sorted", "slice", "map", "filter", "flatMap", "reduce", "fold",
+        "scan", "zip", "enumerate", "take", "skip", "chunk", "windowed", "distinct",
+        "distinctBy", "groupBy", "sortBy", "minBy", "maxBy", "sumBy",
+        "toDict", "toSet", "toTable", "clone", "parallelMap", "freeze", "isFrozen",
+    };
+
     private static readonly HashSet<string> DisallowedEmbedGlobals = new(StringComparer.Ordinal)
     {
         "Dict", "List", "Set", "units", "SharpUnits", "safenum", "FloatArray",
@@ -206,8 +215,7 @@ public static class EmbedCompiler
         {
             if (options.TypeCheck && captureLang.LastChunk is { } checkedChunk)
             {
-                if (hasReadonlyRecords || hasUnions)
-                    LowerReadonlyRecordsAndUnionsForEmbed(checkedChunk);
+                LowerReadonlyRecordsAndUnionsForEmbed(checkedChunk);
                 proto = BytecodeCompiler.Compile(checkedChunk, intrinsics: true);
             }
             else if (hasReadonlyRecords)
@@ -716,6 +724,12 @@ public static class EmbedCompiler
                         if (ins.C >= 0 && ins.C < p.K.Length && p.K[ins.C].Kind == ValueKind.String)
                         {
                             string mname = LuaText.Decode(p.K[ins.C].AsString);
+                            if (DynamicListOnlyMethods.Contains(mname) && !PtrAllMethods.Contains(mname))
+                            {
+                                diagnostics.Add(new("CAMEOEMB001",
+                                    $"Dynamic List method '.{mname}()' requires heap allocation and is excluded from Cameo.Embed; use fixed 0-based arrays '[...]' with indexing and '.len()'",
+                                    sourceName, line));
+                            }
                             if (PtrAllMethods.Contains(mname))
                                 flags |= EmbedImageFlags.HasPointers;
                             if (PtrWriteMethods.Contains(mname))
@@ -1250,7 +1264,7 @@ public static class EmbedCompiler
                     CheckType(map.Value);
                     break;
                 case NameTypeNode nt:
-                    if (nt.Names.Count > 0 && DisallowedEmbedGlobals.Contains(nt.Names[0]))
+                    if (nt.Names.Count > 0 && DisallowedEmbedGlobals.Contains(nt.Names[0]) && nt.Names[0] != "List")
                     {
                         diags.Add(new("CAMEOEMB001",
                             $"Type '{nt.FullName}' is excluded from Cameo.Embed (no units, dynamic dictionaries, or heap containers)",
@@ -1295,9 +1309,7 @@ public static class EmbedCompiler
             switch (e)
             {
                 case CameoListExpr le:
-                    diags.Add(new("CAMEOEMB001",
-                        "Dynamic List literal '[...]' is excluded from Cameo.Embed; use fixed array literals '{ ... }'",
-                        fileName, le.Line, le.Col));
+                    // Fixed 0-based array literals `[a, b, c]` lower to static zero-heap 0-based tables in Cameo.Embed.
                     foreach (Expr item in le.Items) CheckExpr(item);
                     break;
                 case CameoListCompExpr lce:
@@ -1678,6 +1690,21 @@ public static class EmbedCompiler
                     }
                     return tbl;
                 }
+                case CameoListExpr le:
+                {
+                    var tbl = new TableExpr { Line = le.Line, Col = le.Col };
+                    for (int i = 0; i < le.Items.Count; i++)
+                    {
+                        tbl.Items.Add(new TableItem
+                        {
+                            Kind = TableItemKind.Positional,
+                            Value = RewriteExpr(le.Items[i]),
+                            Line = le.Items[i].Line,
+                            Col = le.Items[i].Col,
+                        });
+                    }
+                    return tbl;
+                }
                 case TableExpr te:
                     te.CameoMetatableVar = null;
                     te.CameoMetatableSym = null;
@@ -1872,7 +1899,7 @@ public static class EmbedCompiler
         }
 
         StripBlockDecls(chunk.Body);
-        if (roNames.Count > 0 || unionMap.Count > 0) RewriteBlock(chunk.Body);
+        RewriteBlock(chunk.Body);
     }
 
     private static bool FitsInt16(int v) => v >= short.MinValue && v <= short.MaxValue;

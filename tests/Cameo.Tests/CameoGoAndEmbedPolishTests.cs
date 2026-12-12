@@ -1099,4 +1099,41 @@ public sealed class CameoGoAndEmbedPolishTests
         // 0x10 + 0x11 + 0x12 + 0x13 = 16 + 17 + 18 + 19 = 70
         Assert.Equal(70L, hostRes[0].I);
     }
+
+    // =========================================================================
+    // 18. 0-based fixed `[...]` arrays in Cameo.Embed + 0-based `args[0]`
+    // =========================================================================
+
+    [Fact]
+    public void Zero_based_fixed_arrays_in_Cameo_Embed_and_zero_based_args_match_host()
+    {
+        string embedSrc = """
+            export fn sum_fixed() -> integer {
+                let arr: List<integer> = [10, 20, 30, 40]
+                dbg.expect_eq(arr.len(), 4, 1)
+                dbg.expect_eq(#arr, 4, 2)
+                dbg.expect_eq(arr[0], 10, 3)
+                dbg.expect_eq(arr[3], 40, 4)
+                arr[1] = 25
+                var sum = 0
+                for i in 0..arr.len() {
+                    sum += arr[i]
+                }
+                return sum
+            }
+            """;
+
+        EmbedCompileResult compiled = EmbedCompiler.Compile(embedSrc, "zero_based_embed.cameo");
+        Assert.True(compiled.Success, string.Join("\n", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+
+        var sim = new SimulatedEmbedHost();
+        using var hostEngine = new CameoEngine();
+        sim.Install(hostEngine.Runtime);
+        Value[] modVals = hostEngine.RunString(embedSrc, "zero_based_embed.cameo");
+        var exports = Assert.IsType<Table>(modVals[0].O);
+        Value fn = exports.GetStr("sum_fixed");
+        Value[] hostRes = hostEngine.Runtime.State.Call(fn, ReadOnlySpan<Value>.Empty);
+        // 10 + 25 + 30 + 40 = 105
+        Assert.Equal(105L, hostRes[0].I);
+    }
 }

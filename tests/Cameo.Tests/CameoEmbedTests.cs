@@ -129,10 +129,11 @@ public sealed class CameoEmbedTests
         Assert.False(rKeyed.Success);
         Assert.Contains(rKeyed.Diagnostics, d => d.Code == "CAMEOEMB018");
 
-        // Dynamic List literal excluded
+        // Dynamic heap List operations excluded (fixed 0-based `[...]` literals are supported)
         var rList = EmbedCompiler.Compile("""
             export fn bad() -> integer {
                 let xs: List<integer> = [1, 2, 3]
+                xs.push(4)
                 return xs.len()
             }
             """);
@@ -292,12 +293,13 @@ public sealed class CameoEmbedTests
                 let w0 = base.read32()
                 let w1 = (base + 4).read32()
 
-                // Fixed array (no dicts) + bitfield ops
-                let arr: {integer} = { dbg.popcount(0xF0F0), dbg.clz32(0x00010000), dbg.ctz32(0x00000080), dbg.bswap32(0x12345678) }
-                dbg.expect_eq(arr[1], 8, 6)
-                dbg.expect_eq(arr[2], 15, 7)
-                dbg.expect_eq(arr[3], 7, 8)
-                dbg.expect_eq(arr[4], 0x78563412, 9)
+                // Fixed 0-based array (no dicts) + bitfield ops
+                let arr: List<integer> = [ dbg.popcount(0xF0F0), dbg.clz32(0x00010000), dbg.ctz32(0x00000080), dbg.bswap32(0x12345678) ]
+                dbg.expect_eq(arr.len(), 4, 5)
+                dbg.expect_eq(arr[0], 8, 6)
+                dbg.expect_eq(arr[1], 15, 7)
+                dbg.expect_eq(arr[2], 7, 8)
+                dbg.expect_eq(arr[3], 0x78563412, 9)
 
                 // Read-only AXI window must deny write cleanly
                 let ro_ok = axi.write32(0x10010000, 123)

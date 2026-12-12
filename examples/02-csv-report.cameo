@@ -21,7 +21,7 @@ fn workItem(row: {string:string}, index: integer) -> WorkItem {
 }
 
 fn main() {
-    let root = arg[1] ?? "examples/fixtures"
+    let root = args[0] ?? arg[1] ?? "examples/fixtures"
     let path = $"{root}/{arg[2] ?? 'tasks.csv'}"
     let source = aio.readFile(path).get()
     let rows = unwrap(csv.decode(source))
