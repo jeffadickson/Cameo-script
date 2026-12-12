@@ -34,3 +34,13 @@ A sink can return false or throw to abort. Bytes written before failure are
 not rolled back. Close or flush in the caller. Streaming preserves terminal
 line breaks. Convenience renderers trim trailing whitespace. The table JSON
 encoder still holds one encoded table at a time.
+
+## Typed measurements
+
+Import `Measurement` and use `doc.measure(Measurement { name = "Latency",
+value = 80.004, maximum = 80, unit = "ms", decimals = 2 })`. The display
+rounds to 80.00 ms but the status is FAIL. Precision defaults to two and
+accepts 0 through 12 places. Units label values and bounds, with no implicit
+conversion. Supply 98.5 for 98.5 percent. JSON adds number, decimals,
+status and supplied limits to numeric entries. String metrics keep the
+original schema.

@@ -1,5 +1,5 @@
 // Hermetic regressions. An uncaught expectation fails the CLI and the host test.
-import { create, renderJson, builder, renderMarkdown, renderText, renderHtml, writeText, writeMarkdown, writeHtml, writeJson } from "lib.report"
+import { Measurement, create, renderJson, builder, renderMarkdown, renderText, renderHtml, writeText, writeMarkdown, writeHtml, writeJson } from "lib.report"
 
 // Embedded quotes, control characters, an empty cell and Unicode must survive
 // the nested List encoder. Compare decoded fields with the source directly.
@@ -75,3 +75,21 @@ fn attempt() -> boolean {
 }
 let accepted, _ = pcall(attempt)
 test.expect(!accepted && rejecting.calls == 1, "stop on rejection")
+
+// Inclusive limits use raw numbers even if rounding conceals a small miss.
+let measurements = create("Numbers")
+    .measure(Measurement { name = "P95", value = 80.004, unit = "ms", decimals = 2, maximum = 80 })
+    .measure(Measurement { name = "Rate", value = 98.5, unit = "%", minimum = 98.5 })
+let measuredJson = json.decode(renderJson(measurements))
+test.expectEq(measuredJson.metrics[1].number, 80.004, "raw precision")
+test.expectEq(measuredJson.metrics[1].status, "FAIL", "unrounded limit")
+test.expectEq(measuredJson.metrics[2].status, "PASS", "inclusive")
+test.expect(renderText(measurements).contains("80.00 ms"), "fixed format")
+test.expect(renderMarkdown(measurements).contains("FAIL"), "md status")
+test.expect(renderHtml(measurements).contains("PASS"), "html status")
+fn reversed() -> boolean {
+    let _ = create("Bad").measure(Measurement { name = "x", value = 0, minimum = 1, maximum = 0 })
+    return true
+}
+let valid, _ = pcall(reversed)
+test.expect(!valid, "reject inverted range")

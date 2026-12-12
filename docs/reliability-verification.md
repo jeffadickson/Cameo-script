@@ -75,3 +75,9 @@ Cases include a nested triple fence, injected language newline, empty and uneven
 ReportTests passed 1/1 on Windows with 314/338 module line numbers observed.
 The library regression script passed strict, hermetic and JIT checks.
 A rejecting sink received only one call. All four buffer comparisons passed.
+
+## 009
+
+ReportTests passed 1/1 on Windows with 342/372 module line numbers observed.
+The library regression script passed strict, hermetic and JIT checks.
+Threshold equality, a failure concealed by rounding, and reversed bounds are covered.

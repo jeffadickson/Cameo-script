@@ -164,3 +164,16 @@ RELATIONS:
   VALUE: examples/lib/report.cameo
 - TYPE: File
   VALUE: examples/report-tests.cameo
+
+[REQUIREMENT]
+UID: CAMEO-RR-009
+STATUS: Draft
+TITLE: Typed measurements
+STATEMENT: >>>
+Measurements shall retain a finite raw number, compare inclusive bounds before formatting, reject inverted ranges and leave string metrics compatible.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: examples/lib/report.cameo
+- TYPE: File
+  VALUE: examples/report-tests.cameo

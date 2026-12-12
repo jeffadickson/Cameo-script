@@ -8,10 +8,40 @@
 
 // ---------------------------------------------------------------- document AST
 
+// Values and inclusive bounds share one unit. Percentages are already in
+// percent units. Decimals control display only, never comparison precision.
+export record Measurement {
+    name: string
+    value: number
+    unit?: string
+    decimals?: integer
+    minimum?: number
+    maximum?: number
+}
+
 export record Metric {
     name: string
     value: string
     unit?: string
+    reading?: Measurement
+}
+
+fn statusOf(m: Measurement) -> string {
+    if m.minimum == nil && m.maximum == nil { return "" }
+    if m.minimum != nil && m.value < m.minimum { return "FAIL" }
+    if m.maximum != nil && m.value > m.maximum { return "FAIL" }
+    return "PASS"
+}
+
+fn measured(m: Measurement) -> Metric {
+    let places = m.decimals ?? 2
+    if places < 0 || places > 12 { error("decimals must be 0..12") }
+    if !math.isfinite(m.value) || !math.isfinite(m.minimum ?? 0) || !math.isfinite(m.maximum ?? 0) {
+        error("measurements and limits must be finite")
+    }
+    if m.minimum != nil && m.maximum != nil && m.minimum > m.maximum { error("minimum exceeds maximum") }
+    let display = string.format($"%.{places}f", m.value)
+    return Metric { name = m.name, value = display, unit = m.unit ?? "", reading = m }
 }
 
 export union Block {
@@ -67,6 +97,10 @@ export record Report {
         return self with { metrics = self.metrics + [m] }
     }
 
+    fn measure(m: Measurement) -> Report {
+        return self with { metrics = self.metrics + [measured(m)] }
+    }
+
     fn heading(text: string, level: integer = 2) -> Report {
         return self with { blocks = self.blocks + [Block.Heading(text, level)] }
     }
@@ -106,6 +140,10 @@ export mut record ReportBuilder {
 
     fn metric(name: string, value: string, unit: string = "") {
         self.metrics.push(Metric { name = name, value = value, unit = unit })
+    }
+
+    fn measure(m: Measurement) {
+        self.metrics.push(measured(m))
     }
 
     fn heading(text: string, level: integer = 2) {
@@ -208,7 +246,16 @@ fn fenceFor(text: string) -> string {
 
 fn joinedValue(m: Metric) -> string {
     let unit = m.unit ?? ""
-    return if unit == "" { m.value } else { $"{m.value} {unit}" }
+    let display = if unit == "" { m.value } else { $"{m.value} {unit}" }
+    if let r = m.reading {
+        let status = statusOf(r)
+        if status != "" {
+            let lo = if r.minimum == nil { "" } else { $" >= {r.minimum}" }
+            let hi = if r.maximum == nil { "" } else { $" <= {r.maximum}" }
+            return $"{display} [{status}{lo}{hi}]"
+        }
+    }
+    return display
 }
 
 // Synchronous writers may return no value. A false status or an exception
@@ -480,7 +527,13 @@ export fn writeJson(r: Report, w: Writer) {
         if !first { emit(w, ",") }
         first = false
         let unit = m.unit ?? ""
-        emit(w, $"{{\"name\":{jq(m.name)},\"value\":{jq(m.value)},\"unit\":{jq(unit)}}}")
+        emit(w, $"{{\"name\":{jq(m.name)},\"value\":{jq(m.value)},\"unit\":{jq(unit)}")
+        if let r = m.reading {
+            emit(w, $",\"number\":{json.encode(r.value)},\"decimals\":{r.decimals ?? 2},\"status\":{jq(statusOf(r))}")
+            if r.minimum != nil { emit(w, $",\"minimum\":{json.encode(r.minimum)}") }
+            if r.maximum != nil { emit(w, $",\"maximum\":{json.encode(r.maximum)}") }
+        }
+        emit(w, "}")
     }
     emit(w, "],\"blocks\":[")
     var head = true
