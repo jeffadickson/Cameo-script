@@ -360,8 +360,12 @@ public class ParallelAndAioTests
         private readonly HttpListener _listener = new();
         public string Url { get; }
 
-        public SlowServer(int delayMs = 0)
+        public SlowServer(int delayMs = 0, int rendezvous = 0)
         {
+            // No response can complete until every participant has arrived.
+            // The deadline only bounds a broken implementation or a stalled host.
+            var allArrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            int arrivals = 0;
             for (int attempt = 0; ; attempt++)
             {
                 int port = Random.Shared.Next(20000, 60000);
@@ -391,6 +395,18 @@ public class ParallelAndAioTests
                     {
                         try
                         {
+                            if (rendezvous > 0)
+                            {
+                                if (Interlocked.Increment(ref arrivals) == rendezvous) allArrived.TrySetResult();
+                                try { await allArrived.Task.WaitAsync(TimeSpan.FromSeconds(15)); }
+                                catch (TimeoutException)
+                                {
+                                    allArrived.TrySetResult();
+                                    ctx.Response.StatusCode = 503;
+                                    ctx.Response.Close();
+                                    return;
+                                }
+                            }
                             if (delayMs > 0) await Task.Delay(delayMs);
                             using var ms = new MemoryStream();
                             await ctx.Request.InputStream.CopyToAsync(ms);
@@ -436,8 +452,7 @@ public class ParallelAndAioTests
     [Fact]
     public void Http_requests_run_concurrently()
     {
-        using var server = new SlowServer(delayMs: 300);
-        var sw = Stopwatch.StartNew();
+        using var server = new SlowServer(rendezvous: 6);
         string output = Ok($"""
             local fs = {"{"}{"}"}
             for i = 1, 6 do fs[i] = aio.httpGet('{server.Url}' .. i) end
@@ -446,7 +461,7 @@ public class ParallelAndAioTests
             print(n)
             """, Net);
         Assert.Equal("1200\n", output);
-        Assert.True(sw.Elapsed < TimeSpan.FromMilliseconds(1500), $"six 300 ms requests took {sw.ElapsedMilliseconds} ms: not concurrent");
+        // A serial client would receive a 503 and fail the status sum above.
     }
 
     [Fact]

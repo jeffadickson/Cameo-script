@@ -1848,9 +1848,14 @@ public static class CollectionsLib
                 }
             }
 
-            // Check outcomes in deterministic chunk order.
+            // A later chunk can fail before an earlier one even starts.
+            // Preserve parent cancellation, then the initiating error in
+            // chunk order, ahead of cancellation sent to sibling workers.
+            L.CheckAbort();
+            bool cancelled = false;
             foreach (ChunkWork w in chunks)
             {
+                if (w.Aborted == AbortReason.Cancelled) { cancelled = true; continue; }
                 if (w.Aborted is { } reason) throw new LuaAbortException(reason);
                 if (w.ErrorValue is { } errVal)
                 {
@@ -1860,6 +1865,7 @@ public static class CollectionsLib
                 }
                 if (w.Crash != null) throw new LuaException("parallel.map: " + w.Crash);
             }
+            if (cancelled) throw new LuaAbortException(AbortReason.Cancelled);
 
             var result = new List<Value>(n);
             for (int ci = 0; ci < chunkCount; ci++)

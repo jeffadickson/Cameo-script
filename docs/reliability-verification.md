@@ -192,3 +192,19 @@ Windows Release filter FullyQualifiedName~Future|FullyQualifiedName~CameoAwaitDe
 At 02bf3a5 the first async gate passed 1456 managed tests and 29 numbered examples. The new scope initially failed checking with an unknown member. Reuse the existing TaskScope scheduler and context, with private completion tracking for joinAll. The ordinary and JIT runs of example 30 match its four-line golden. The cookbook preview passed strict checking and printed Report for Timing.
 Windows filter FullyQualifiedName~ReportTests|FullyQualifiedName~JoinedScopeTests|FullyQualifiedName~TaskScope|FullyQualifiedName~FutureErgonomicsTests passed 20/20, 27.06% lines and 19.11% branches across instrumented assemblies. The debugger observed 41/45 bytecode-mapped lines for example 30 in sandboxed mode. Script branches are unmeasured.
 Isolated WSL Release dotnet test tests/Cameo.Tests -c Release --no-restore --filter "FullyQualifiedName~JoinedScopeTests|FullyQualifiedName~FutureErgonomicsTests" passed 15/15 on the control. Each manual mutant produced 14 passes and one failure. Reversing list assembly in FutureLib exposed [3,1] instead of [1,3] after four shrinks, CsCheck replay 15MLr9H-h7c1. Reading only the public handle in ContextLib failed SettlingAnExposedHandleCannotConcealALateFailure. These are two targeted probes, not a Stryker score. Additional checks cover invalid arguments, deadlock, pre-cancellation, nested spawn, typed propagation and cooperative suspension. No guarantee of external work termination.
+
+### Library work · worker and static audit regressions
+
+During CAMEO-RR-028 verification, the worker counter sometimes read one
+after every result was available. Future publication now follows worker
+deregistration. The worker queue test checks that ordering. A concurrency
+test also failed at 1,512 ms for six requests against a 1,500 ms cutoff.
+It now requires all six arrivals before the first success. Timeout yields
+503, so a sequential client cannot pass. The RV32 compact object had 66
+defined symbols despite a negative pipeline result. The object audit now
+checks complete tool output under pipefail to avoid early pipe closure.
+
+The parallel map regression also exposed an earlier chunk's induced cancellation
+masking a later chunk's error. The collector checks parent cancellation first
+and defers sibling cancellation until it has checked concrete causes in chunk
+order. A slow first chunk and failing second chunk exercise that case.

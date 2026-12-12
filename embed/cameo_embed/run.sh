@@ -65,18 +65,21 @@ audit_object() {
     local obj="$1"
     local nm_tool="${2:-$NM}"
     local objdump_tool="${3:-$OBJDUMP}"
-    local syms
+    # Under pipefail, grep -q can close the pipe early and turn a match
+    # into SIGPIPE in the producer. Inspect complete tool outputs instead.
+    local syms sections
     syms=$("$nm_tool" -C "$obj")
-    if ! printf '%s\n' "$syms" | grep -Eq '^[[:space:]]*[0-9a-fA-F]+[[:space:]]+[A-Za-z][[:space:]]+'; then
+    sections=$("$objdump_tool" -h "$obj")
+    if ! grep -Eq '^[[:space:]]*[0-9a-fA-F]+[[:space:]]+[A-Za-z][[:space:]]+' <<< "$syms"; then
         echo "FAIL: $obj has no defined symbols" >&2
         exit 1
     fi
-    if printf '%s\n' "$syms" | grep -Eq "$FORBIDDEN_RE"; then
+    if grep -Eq "$FORBIDDEN_RE" <<< "$syms"; then
         echo "FAIL: static-contract audit failed for $obj:" >&2
         printf '%s\n' "$syms" | grep -E "$FORBIDDEN_RE" >&2
         exit 1
     fi
-    if "$objdump_tool" -h "$obj" | grep -Eq '\.(init_array|preinit_array|fini_array|ctors)'; then
+    if grep -Eq '\.(init_array|preinit_array|fini_array|ctors)' <<< "$sections"; then
         echo "FAIL: runtime C++ constructor/destructor section found in $obj" >&2
         exit 1
     fi

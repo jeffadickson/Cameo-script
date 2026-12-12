@@ -269,6 +269,9 @@ public static class FutureLib
                 ? new Timer(_ => W.RequestAbort(AbortReason.Timeout), null, TimeSpan.FromSeconds(Math.Min(timeoutSeconds, 1e6)), Timeout.InfiniteTimeSpan)
                 : null;
             WorkerOutcome outcome = RunWorker(W, wfn, wargs);
+            // The owner can drain the posted result immediately. Retire this
+            // worker first. PumpWorkers' finally remains the idempotent fallback.
+            L.WorkerFinished(W);
             s.PostExternal(() =>
             {
                 if (!s.EndExternal(epoch)) return;

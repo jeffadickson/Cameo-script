@@ -385,6 +385,25 @@ public sealed class CameoStarlarkCoreTests
     }
 
     [Fact]
+    public void Parallel_map_keeps_the_cause_when_a_slower_earlier_chunk_is_cancelled()
+    {
+        using var engine = CameoEngine.CreateHermetic();
+        engine.State.Limits.MaxParallelWorkers = 2;
+        var values = engine.RunString("""
+            let xs = [1, 2]
+            let ok, msg = pcall(() => xs.parallelMap((x: integer) -> integer => {
+                if x == 2 { error("second failed") }
+                var sum = 0
+                for i = 1, 1000000 { sum += i }
+                return sum
+            }))
+            return ok, tostring(msg)
+            """);
+        Assert.False(values[0].AsBool);
+        Assert.Contains("second failed", values[1].AsString);
+    }
+
+    [Fact]
     public void Parallel_map_propagates_worker_errors_and_step_limits()
     {
         Value[] errRes = Run("""
