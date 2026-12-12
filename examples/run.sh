@@ -2,6 +2,9 @@
 # Exercise the same CLI, formatter, hermetic, embedded, and host entry points a user invokes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Native Windows console output uses CRLF even with LF fixtures.
+diff_flags=(-u)
+if [[ ${OS:-} == Windows_NT ]]; then diff_flags+=(--strip-trailing-cr); fi
 output=$(mktemp)
 trap 'rm -f "$output"' EXIT
 cli=src/Cameo.Cli/bin/Release/net11.0/cameo.dll
@@ -37,37 +40,37 @@ dotnet "$cli" run examples/report-bench.cameo html "$output" | grep -F 'Regressi
 dotnet "$cli" check --strict examples/cookbook.cameo examples/profile-kernel.cameo examples/list-bench.cameo
 for mode in --hermetic --jit; do
   dotnet "$cli" run "$mode" examples/cookbook.cameo > "$output"
-  diff -u examples/cookbook.expected "$output"
-  [[ $(dotnet "$cli" run "$mode" examples/profile-kernel.cameo) == 5000150000 ]]
+  diff "${diff_flags[@]}" examples/cookbook.expected "$output"
+  [[ $(dotnet "$cli" run "$mode" examples/profile-kernel.cameo | tr -d '\r') == 5000150000 ]]
 done
 
 # Scheduling is deliberately outside the hermetic profile. The fixture
 # coordinates with futures, without relying on a timing race.
 dotnet "$cli" check --strict examples/30-async-reports.cameo
 dotnet "$cli" run examples/30-async-reports.cameo > "$output"
-diff -u examples/30-async-reports.expected "$output"
+diff "${diff_flags[@]}" examples/30-async-reports.expected "$output"
 dotnet "$cli" run --jit examples/30-async-reports.cameo > "$output"
-diff -u examples/30-async-reports.expected "$output"
+diff "${diff_flags[@]}" examples/30-async-reports.expected "$output"
 
 for name in 01-file-organizer 02-csv-report 03-json-client 04-async-workflow 06-stock-report 07-recursion-and-captures 08-file-futures 09-explicit-recovery 10-cancellation-deadlines 11-tagged-results 12-recover-deadline 13-using-resource 14-pipelines-and-results 15-interfaces 27-structured-telemetry-pipeline; do
   dotnet "$cli" check --strict "examples/$name.cameo"
   dotnet "$cli" run "examples/$name.cameo" examples/fixtures > "$output"
-  diff -u "examples/$name.expected" "$output"
+  diff "${diff_flags[@]}" "examples/$name.expected" "$output"
 done
 
 for name in 16-hermetic-engineering 18-functional-modeling 19-hermetic-build-graph 20-algebraic-expr-eval 21-state-machine-protocol 22-railway-etl-pipeline 23-scientific-monte-carlo 24-tail-recursive-algorithms 25-board-bringup-config 28-protocol-frame-codec 29-report-generation; do
   dotnet "$cli" check --strict "examples/$name.cameo"
   dotnet "$cli" run --hermetic "examples/$name.cameo" > "$output"
-  diff -u "examples/$name.expected" "$output"
+  diff "${diff_flags[@]}" "examples/$name.expected" "$output"
 done
 
 for name in 07-recursion-and-captures 18-functional-modeling 20-algebraic-expr-eval 21-state-machine-protocol 22-railway-etl-pipeline 23-scientific-monte-carlo 24-tail-recursive-algorithms 28-protocol-frame-codec; do
   dotnet "$cli" run --jit "examples/$name.cameo" > "$output"
-  diff -u "examples/$name.expected" "$output"
+  diff "${diff_flags[@]}" "examples/$name.expected" "$output"
 done
 
 dotnet "$cli" embed --boot-only-closures examples/17-embed-axi-debug.cameo > /dev/null
 dotnet "$cli" embed --boot-only-closures examples/26-rtos-dma-supervisor.cameo > /dev/null
 dotnet examples/host/bin/Release/net11.0/CameoHost.dll examples/05-embedded-events.cameo > "$output"
-diff -u examples/05-embedded-events.expected "$output"
+diff "${diff_flags[@]}" examples/05-embedded-events.expected "$output"
 echo 'Cameo examples: 30 passed (fmt --check, check --strict, CLI, --hermetic, --jit, Cameo.Embed static compiler, and managed host)'

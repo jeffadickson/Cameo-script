@@ -1,18 +1,31 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_NOLOGO: "1"
     steps:
+      # Keep formatter inputs identical across hosts.
+      - name: Preserve repository line endings
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@v4
         with:
           submodules: recursive
@@ -23,6 +36,10 @@ jobs:
           dotnet-version: "11.0.x"
           dotnet-quality: preview
 
+      - name: Check host C++ compiler
+        shell: bash
+        run: g++ --version
+
       - name: Build
         run: dotnet build Cameo.slnx -c Release
 
@@ -30,13 +47,22 @@ jobs:
         run: dotnet test Cameo.slnx -c Release --no-build --verbosity normal
 
       - name: Cameo examples
+        shell: bash
         run: bash examples/run.sh
 
       - name: Cameo.Embed static C++20 VM
-        run: bash embed/cameo_embed/run.sh
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            bash embed/cameo_embed/run.sh
+          else
+            bash embed/cameo_embed/run.sh --host-only
+          fi
 
       - name: Rust cameo-parser & differential conformance
+        if: runner.os == 'Linux'
         run: CAMEO_BIN="$PWD/src/Cameo.Cli/bin/Release/net11.0/cameo" cargo test --manifest-path rust/cameo-parser/Cargo.toml
 
       - name: VS Code extension
+        if: runner.os == 'Linux'
         run: node editors/vscode/test.js src/Cameo.Cli/bin/Release/net11.0/cameo

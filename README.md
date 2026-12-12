@@ -83,6 +83,8 @@ cd Cameo-script
 ./check.sh
 ```
 
+[CI](https://github.com/jeffadickson/Cameo-script/actions/workflows/ci.yml) runs the Release build, managed tests, examples (including JIT and async reports), and native C++20 VM tests on Linux, Windows, and macOS. Linux also checks ELF objects, Rust parser conformance, and the VS Code extension. To run just the three native VM test configurations, use `bash embed/cameo_embed/run.sh --host-only`.
+
 Run hermetic examples or compile an embedded hardware diagnostic image:
 
 ```bash

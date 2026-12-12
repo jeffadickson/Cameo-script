@@ -42,6 +42,12 @@ echo "== Cameo.Embed C++20: compiling float+math unit tests"
     tests/cameo_embed_unit_tests.cpp -lm -o "$OUT_DIR/cameo_embed_unit_tests_float"
 "$OUT_DIR/cameo_embed_unit_tests_float"
 
+# Host tests above are portable. The following audits expect ELF objects.
+if [[ "${1:-}" == --host-only ]]; then
+    echo "Host VM tests passed. Skipping ELF audits on $host."
+    exit 0
+fi
+
 echo "== Cameo.Embed C++20: compiling freestanding static-contract objects"
 "$CXX" "${COMMON_FLAGS[@]}" -ffreestanding -fno-builtin -ffunction-sections -fdata-sections -Os \
     -c tests/static_contract_probe.cpp -o "$OUT_DIR/static_contract_intonly.o"
