@@ -57,3 +57,9 @@ exercise 235/253 module line numbers. Use dotnet test tests/Cameo.Tests
 These counts use distinct positive line numbers in compiled bytecode,
 including generated returns. They are conservative debugger observations,
 not branch coverage. check.sh also executes strict, hermetic and JIT modes.
+
+## 006
+
+ReportTests passed 1/1 on Windows with 272/292 module line numbers observed.
+The library regression script passed strict, hermetic and JIT checks.
+Snapshot equality, mutable input aliases, reuse and 1000 appends exercised.

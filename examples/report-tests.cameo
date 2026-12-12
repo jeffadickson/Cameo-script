@@ -1,5 +1,5 @@
 // Hermetic regressions. An uncaught expectation fails the CLI and the host test.
-import { create, renderJson } from "lib.report"
+import { create, renderJson, builder } from "lib.report"
 
 // Embedded quotes, control characters, an empty cell and Unicode must survive
 // the nested List encoder. Compare decoded fields with the source directly.
@@ -11,3 +11,24 @@ test.expectEq(decoded.blocks[1].rows[1][2], "x\ny", "newline")
 test.expectEq(decoded.blocks[1].rows[2][1], "", "empty")
 test.expectEq(decoded.blocks[1].rows[2][2], "é", "unicode")
 test.expect(renderJson(create("E").table(["A"], [])).contains("\"rows\":[]"), "empty array")
+
+// Construction must snapshot caller-owned rows without freezing them.
+var inputRows = [["a", "b"]]
+var inputHeads = ["A", "B"]
+let batch = builder("Batch")
+batch.meta("subtitle", "source")
+batch.metric("count", "1")
+batch.heading("Data")
+batch.table(inputHeads, inputRows)
+let snapshot = batch.build()
+inputHeads.push("C")
+inputRows[0].push("later")
+batch.paragraph("extra")
+batch.callout("note", "detail")
+batch.code("source")
+let original = create("Batch").meta("subtitle", "source").metric("count", "1").heading("Data").table(["A", "B"], [["a", "b"]])
+test.expectEq(renderJson(snapshot), renderJson(original), "snapshot")
+test.expectEq(batch.build().blocks.len(), 5, "continued construction")
+let bulk = builder("Bulk")
+for i in 0..1000 { bulk.paragraph($"line {i}") }
+test.expectEq(bulk.build().blocks.len(), 1000, "bulk")

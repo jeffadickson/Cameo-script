@@ -49,7 +49,7 @@ export record Report {
     }
 
     fn table(headers: List<string>, rows: List<List<string>>) -> Report {
-        let t = Block.Table(headers, rows)
+        let t = Block.Table(headers.clone(), rows.map((row) => row.clone()))
         return self with { blocks = self.blocks + [t] }
     }
 
@@ -62,7 +62,67 @@ export record Report {
     }
 }
 
-// Empty metadata strings are treated as absent by every renderer.
+// Append in place for large generated documents. Copy the outer lists at
+// publication so freezing a Report leaves the builder usable. Blocks own
+// their nested data from insertion, including each individual table row.
+export mut record ReportBuilder {
+    title: string
+    subtitle: string
+    generatedBy: string
+    metrics: List<Metric>
+    blocks: List<Block>
+
+    fn meta(subtitle: string, generatedBy: string) {
+        self.subtitle = subtitle
+        self.generatedBy = generatedBy
+    }
+
+    fn metric(name: string, value: string, unit: string = "") {
+        self.metrics.push(Metric { name = name, value = value, unit = unit })
+    }
+
+    fn heading(text: string, level: integer = 2) {
+        self.blocks.push(Block.Heading(text, level))
+    }
+
+    fn paragraph(text: string) {
+        self.blocks.push(Block.Paragraph(text))
+    }
+
+    fn table(headers: List<string>, rows: List<List<string>>) {
+        self.blocks.push(Block.Table(headers.clone(), rows.map((row) => row.clone())))
+    }
+
+    fn code(text: string, language: string = "") {
+        self.blocks.push(Block.Code(text, language))
+    }
+
+    fn callout(kind: string, text: string) {
+        self.blocks.push(Block.Callout(kind, text))
+    }
+
+    fn build() -> Report {
+        return Report {
+            title = self.title,
+            subtitle = self.subtitle,
+            generatedBy = self.generatedBy,
+            metrics = self.metrics.clone(),
+            blocks = self.blocks.clone(),
+        }
+    }
+}
+
+export fn builder(title: string) -> ReportBuilder {
+    return ReportBuilder {
+        title = title,
+        subtitle = "",
+        generatedBy = "",
+        metrics = [],
+        blocks = [],
+    }
+}
+
+// Empty metadata is omitted in presentation formats and encoded as "" in JSON.
 export fn create(title: string, subtitle: string = "", generatedBy: string = "") -> Report {
     return Report {
         title = title,

@@ -125,3 +125,16 @@ RELATIONS:
   VALUE: src/Cameo.Runtime/Stdlib/TextToolsLib.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/LimitsAndFuzzTests.cs
+
+[REQUIREMENT]
+UID: CAMEO-RR-006
+STATUS: Draft
+TITLE: Build large reports
+STATEMENT: >>>
+Batch append shall avoid copying prior blocks. Published snapshots shall be independent of subsequent appends and caller edits to input rows.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: examples/lib/report.cameo
+- TYPE: File
+  VALUE: examples/report-tests.cameo
