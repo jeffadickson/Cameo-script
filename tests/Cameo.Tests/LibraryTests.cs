@@ -39,9 +39,27 @@ public sealed class LibraryTests : IDisposable
         Assert.NotNull(CameoCommands.Parse(["lib", "list", ".", "extra"]).Error);
     }
 
+    [Fact]
+    public void ExportInspectionNeverRunsInitializers()
+    {
+        string file = Source("lib/api.cameo", """
+            // export let fake = 2
+            let hidden = 1
+            export type Frequency = number
+            export fn sample() -> number { return hidden }
+            error("must not execute")
+            """);
+        var exports = LibraryApi.Read(file);
+        Assert.Equal(["Frequency", "sample"], exports.Select(x => x.Name));
+        Assert.False(exports[0].HasRuntimeValue);
+        Assert.Equal(4, exports[1].Line);
+        Assert.True(exports[1].HasRuntimeValue);
+        Assert.NotNull(CameoCommands.Parse(["lib", "exports", "../api"]).Error);
+    }
+
     private string Source(string relative, string source)
     {
-        string path = Path.Combine(root, relative);
+        string path = Path.GetFullPath(relative, root);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, source);
         return path;

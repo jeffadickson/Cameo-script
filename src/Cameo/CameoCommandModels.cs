@@ -158,3 +158,6 @@ public sealed record CameoCommandDescriptor(string Id, string Usage, string Inpu
 
 /// <summary>Request for <c>cameo lib list [project]</c>.</summary>
 public sealed record CameoLibListCommand(string Project) : CameoCommand;
+
+/// <summary>Request for <c>cameo lib exports &lt;module&gt; [project]</c>.</summary>
+public sealed record CameoLibExportsCommand(string Module, string Project) : CameoCommand;

@@ -27,3 +27,10 @@ modules in its two library roots. For `use engineering.waveform`, each root
 is searched for `engineering/waveform.cameo` before
 `engineering/waveform/init.cameo`. Put nested namespaces under `lib/` for
 discovery. The index omits hidden and linked entries and stops at 32 levels.
+
+## Public API
+
+Use `export` on public declarations. Helpers stay private. Run
+`cameo lib exports report examples` for machine-readable names, locations
+and runtime-value flags. This reads the parser's export table without
+evaluating any top-level code. Type-only aliases participate in checking.

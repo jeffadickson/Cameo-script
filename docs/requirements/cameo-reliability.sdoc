@@ -502,3 +502,24 @@ RELATIONS:
   VALUE: tests/Cameo.Tests/CameoCommandTests.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/LibraryTests.cs
+
+[REQUIREMENT]
+UID: CAMEO-RR-027
+STATUS: Draft
+TITLE: Explicit library surface
+STATEMENT: >>>
+API inspection shall return only explicit exports including type-only declarations without executing library code.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/LibraryApi.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Parse.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Execute.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommandModels.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoCommandTests.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/LibraryTests.cs
