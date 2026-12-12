@@ -523,3 +523,22 @@ RELATIONS:
   VALUE: tests/Cameo.Tests/CameoCommandTests.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/LibraryTests.cs
+
+[REQUIREMENT]
+UID: CAMEO-RR-028
+STATUS: Draft
+TITLE: Typed dependency resolution and static linking
+STATEMENT: >>>
+Checked imports shall resolve transitive dependencies and reject cycles. Embedded file compilation shall link direct selected function-only dependencies before static profile validation.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Types/TypeChecker.Stmts.cs
+- TYPE: File
+  VALUE: src/Cameo.Embed/EmbedCompiler.cs
+- TYPE: File
+  VALUE: src/Cameo.Embed/StaticLibraries.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/LibraryTests.cs
+- TYPE: File
+  VALUE: examples/lib/scaling.cameo

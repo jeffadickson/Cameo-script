@@ -94,13 +94,14 @@ public static class EmbedCompiler
         public Chunk Parse(string source, string fileName) => Parser.ParseCameo(source, fileName);
     }
 
-    private sealed class CapturingCameoSourceLanguage : ISourceLanguage
+    private sealed class CapturingCameoSourceLanguage(Chunk? linked) : ISourceLanguage
     {
         public Chunk? LastChunk { get; private set; }
         public string Name => "Cameo";
         public string SourceExtension => ".cameo";
         public bool UsesTaggedResults => true;
-        public Chunk Parse(string source, string fileName) => LastChunk = Parser.ParseCameo(source, fileName);
+        public Chunk Parse(string source, string fileName) => LastChunk =
+            linked != null && fileName == linked.FileName ? linked : Parser.ParseCameo(source, fileName);
     }
 
     private sealed class EmbedLoweredCameoSourceLanguage : ISourceLanguage
@@ -150,9 +151,14 @@ public static class EmbedCompiler
 
     /// <summary>Parses, validates the embed profile, type-checks, compiles, and lowers Cameo source to a CEMB v1 image.</summary>
     public static EmbedCompileResult Compile(string source, string fileName = "program.cameo", EmbedCompileOptions? options = null)
+        => CompileCore(source, fileName, options, null);
+
+    // Only CompileFile authorizes build-time lookup beside an entry file.
+    private static EmbedCompileResult CompileCore(string source, string fileName, EmbedCompileOptions? options, string? project)
     {
         ArgumentNullException.ThrowIfNull(source);
         options ??= new EmbedCompileOptions();
+        Chunk? linked = null;
 
         var diagnostics = new List<EmbedDiagnostic>();
         bool hasReadonlyRecords = false;
@@ -162,7 +168,19 @@ public static class EmbedCompiler
         try
         {
             Chunk parsed = Parser.ParseCameo(source, fileName);
+            if (project != null && parsed.Body.Stats.Any(s => s is CameoImportStat))
+            {
+                if (!options.TypeCheck)
+                    return new(null, [new("CAMEOEMB013", "Static imports require type checking", fileName)]);
+                StaticLibraries.Link(parsed, project, CameoSourceLanguage.Instance);
+                linked = parsed;
+            }
             (hasReadonlyRecords, hasUnions) = ValidateAstProfile(parsed, fileName, diagnostics);
+        }
+        catch (CameoSyntaxException ex)
+        {
+            Diagnostic d = ex.Diagnostic;
+            return new(null, [new("CAMEOSYNTAX", d.Message, d.File, d.Line, d.Col)]);
         }
         catch (CameoCompileException ex)
         {
@@ -191,7 +209,7 @@ public static class EmbedCompiler
             FilePolicy = FilePolicy.DenyAll,
         };
 
-        var captureLang = new CapturingCameoSourceLanguage();
+        var captureLang = new CapturingCameoSourceLanguage(linked);
         using var engine = new ScriptEngine(engineOptions, captureLang);
         ConfigureEnginePreludes(engine, options, fileName, diagnostics);
 
@@ -229,6 +247,11 @@ public static class EmbedCompiler
                 proto = engine.Compile(source, fileName);
             }
         }
+        catch (CameoSyntaxException ex)
+        {
+            Diagnostic d = ex.Diagnostic;
+            return new(null, [new("CAMEOSYNTAX", d.Message, d.File, d.Line, d.Col)]);
+        }
         catch (CameoCompileException ex)
         {
             foreach (Diagnostic d in ex.Diagnostics)
@@ -252,7 +275,7 @@ public static class EmbedCompiler
         if (!File.Exists(path))
             return new(null, [new("CAMEOEMB013", $"Source file not found: {path}", path)]);
         string source = File.ReadAllText(path, Encoding.UTF8);
-        return Compile(source, path, options);
+        return CompileCore(source, path, options, Path.GetDirectoryName(Path.GetFullPath(path)));
     }
 
     /// <summary>Validates and lowers an already-compiled <see cref="Proto"/> tree to a CEMB v1 binary image.</summary>

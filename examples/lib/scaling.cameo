@@ -1,0 +1,4 @@
+// A function-only library shared by managed scripts and embedded builds.
+export fn scaleCounts(counts: integer, gain: integer) -> integer {
+    return counts * gain
+}

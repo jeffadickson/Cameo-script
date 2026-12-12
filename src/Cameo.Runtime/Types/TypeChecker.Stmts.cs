@@ -705,6 +705,13 @@ public sealed partial class TypeChecker
 
     private void CheckCameoImport(CameoImportStat s)
     {
+        // Dynamic require retains its legacy recursion policy. A typed import
+        // cannot safely bind to a partially initialized export table.
+        if (_modulesInProgress.Contains(s.Module))
+        {
+            Err(s, $"cyclic import of '{s.Module}' in {_file}");
+            return;
+        }
         CheckResult mod = CheckModule(s.Module);
         if (mod.Errors.Count > 0 && _reportedModules.Add(s.Module))
             Err(s, $"error loading module '{s.Module}': {mod.Errors[0].Message}");

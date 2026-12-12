@@ -34,3 +34,16 @@ Use `export` on public declarations. Helpers stay private. Run
 `cameo lib exports report examples` for machine-readable names, locations
 and runtime-value flags. This reads the parser's export table without
 evaluating any top-level code. Type-only aliases participate in checking.
+
+## Dependencies
+
+Use project-root names inside libraries too. A file in `lib/eng/` can
+`use baseRate` from `lib/baseRate.cameo`. Managed checking resolves nested
+imports and diagnoses circular typed imports. Dynamic `require` is separate.
+
+For `cameo embed`, use a direct, checked, named import such as
+`use scaling { scaleCounts }` beside `examples/lib/scaling.cameo`.
+Place imports first and select every function exactly once without aliases. Static modules can
+only contain exported functions. Their bodies must meet the normal VM
+profile. The compiler links declarations into the entry scope at build
+time. No module tables or dynamic loading are needed on the device.

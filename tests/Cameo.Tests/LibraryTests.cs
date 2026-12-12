@@ -57,6 +57,34 @@ public sealed class LibraryTests : IDisposable
         Assert.NotNull(CameoCommands.Parse(["lib", "exports", "../api"]).Error);
     }
 
+    [Fact]
+    public void DependenciesAreCheckedTransitivelyAndCyclesAreRejected()
+    {
+        Source("lib/baseRate.cameo", "export let hz = 42");
+        Source("lib/eng/rate.cameo", "use baseRate\nexport let hz = baseRate.hz");
+        string entry = Source("main.cameo", "use eng.rate\nreturn rate.hz");
+        using var engine = CameoEngine.CreateHermetic();
+        Assert.Equal(42, engine.RunFile(entry)[0].I);
+        Source("lib/baseRate.cameo", "use eng.rate\nexport let hz = rate.hz");
+        using var cycle = CameoEngine.CreateHermetic();
+        Assert.Contains(cycle.CheckFile(entry), d => d.Message.Contains("cyclic import"));
+    }
+
+    [Fact]
+    public void StaticLinkingProducesAnImageWithoutRuntimeImports()
+    {
+        Source("lib/gain.cameo", "export fn twice(x: integer) -> integer { return x * 2 }");
+        string entry = Source("main.cameo", "use gain { twice }\nexport fn sample(x: integer) -> integer { return twice(x) }");
+        var image = Embed.EmbedCompiler.CompileFile(entry);
+        Assert.True(image.Success, string.Join("\n", image.Diagnostics));
+        Source("lib/gain.cameo", "export let twice = 2");
+        Assert.False(Embed.EmbedCompiler.CompileFile(entry).Success);
+        Source("lib/gain.cameo", "export fn twice(x: integer) -> integer { return helper(x) }");
+        Source("lib/other.cameo", "export fn helper(x: integer) -> integer { return x }");
+        Source("main.cameo", "use other { helper }\nuse gain { twice }\nexport fn sample(x: integer) -> integer { return twice(x) }");
+        Assert.False(Embed.EmbedCompiler.CompileFile(entry).Success);
+    }
+
     private string Source(string relative, string source)
     {
         string path = Path.GetFullPath(relative, root);
