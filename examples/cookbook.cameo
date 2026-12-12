@@ -115,3 +115,14 @@ test.expectEq(replay.seed, run.seed)
 test.expectEq(replay.killed, run.killed)
 test.expectEq(replay.survived, run.survived)
 print($"fixture: {run.requirement} {rate(run.killed, run.killed + run.survived)} killed")
+
+// 11. Import a typed configuration and validate the engineering constraints.
+use acquisition { Acquisition, bench, validAcquisition }
+fn durationMs(config: Acquisition) -> number {
+    return 1000.0 * config.samples / config.sampleRateHz
+}
+test.expect(validAcquisition(bench))
+test.expect(!validAcquisition(bench with { sampleRateHz = 0 }))
+test.expect(!validAcquisition(bench with { samples = -1 }))
+test.expectEq(durationMs(bench), 20.0)
+print($"acquisition: {durationMs(bench):.1f} ms")

@@ -1,0 +1,13 @@
+// A typed, immutable acquisition configuration shared by hosts and scripts.
+export record Acquisition {
+    sampleRateHz: integer
+    samples: integer
+}
+
+// Keep units in the field names at this integer-only boundary.
+export let bench = Acquisition { sampleRateHz = 48000, samples = 960 }
+
+// Require a nonempty capture and a strictly positive clock before division.
+export fn validAcquisition(settings: Acquisition) -> boolean {
+    return settings.sampleRateHz > 0 && settings.samples > 0
+}

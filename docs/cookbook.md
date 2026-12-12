@@ -144,3 +144,26 @@ test.expectEq(raw[0], -2)
 Run `cameo run --hermetic demo/main.cameo`. Installing the waveform
 package first reports a missing dependency. Existing installations and
 archive files are preserved on retries.
+
+## 11. Share a typed acquisition configuration
+
+The [acquisition module](../examples/lib/acquisition.cameo) exports one
+immutable record and a named preset. In [the runnable cookbook](../examples/cookbook.cameo)
+the caller checks positive counts and a positive rate before computing
+the duration. At 48,000 samples per second, 960 samples span 20 ms.
+
+```swift
+use acquisition { Acquisition, bench, validAcquisition }
+test.expect(validAcquisition(bench))
+test.expect(!validAcquisition(bench with { sampleRateHz = 0 }))
+test.expect(!validAcquisition(bench with { samples = -1 }))
+```
+
+Run `cameo run --hermetic examples/cookbook.cameo`. A misspelled field
+or a string in an integer field fails checking. Numeric bounds remain
+application rules. Hermetic code can still compute or loop. For untrusted
+inputs prefer data decoding and enforce host resource limits.
+
+To distribute a reusable function, run `cameo lib check scaling examples`,
+then `cameo lib pack scaling scaling.cameopkg examples`. Install the archive
+into a separate project following the [library guide](libraries.md).

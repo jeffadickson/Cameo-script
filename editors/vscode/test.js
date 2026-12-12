@@ -3,7 +3,19 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { utf16Column } = require('./extension.js');
+const { utf16Column, completionItem } = require('./extension.js');
+
+// Completing "use eng.wa" must not produce "use eng.eng.wave".
+const suggestion = completionItem({
+  CompletionItem: class { constructor(label, kind) { this.label = label; this.kind = kind; } },
+  Range: class { constructor(...coords) { this.coords = coords; } }
+}, {
+  label: 'eng.wave', kind: 9,
+  textEdit: { newText: 'eng.wave', range: { start: { line: 0, character: 4 }, end: { line: 0, character: 10 } } }
+});
+assert.deepStrictEqual(suggestion.range.coords, [0, 4, 0, 10]);
+assert.strictEqual(suggestion.insertText, 'eng.wave');
+assert.strictEqual(suggestion.kind, 8);
 require('./cameo-diagnostics.test.js');
 
 const cameo = process.argv[2];

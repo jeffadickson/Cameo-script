@@ -7,6 +7,56 @@ namespace Cameo.Tests;
 
 public sealed class CameoLspTests
 {
+    [Fact]
+    public void LibraryCompletionsAndDefinitionsUseProjectRoots()
+    {
+        string dir = Directory.CreateTempSubdirectory("cameo-lsp-").FullName;
+        try
+        {
+            string lib = Directory.CreateDirectory(Path.Combine(dir, "lib", "eng")).FullName;
+            string file = Path.Combine(lib, "wave.cameo");
+            File.WriteAllText(file, "// rate\nexport let hz = 42");
+            string uri = new Uri(Path.Combine(dir, "main.cameo")).AbsoluteUri;
+            using var input = new MemoryStream();
+            using var output = new MemoryStream();
+            void Send(string method, JsonObject p, int? id = null)
+            {
+                var msg = new JsonObject { ["jsonrpc"] = "2.0", ["method"] = method, ["params"] = p };
+                if (id.HasValue) msg["id"] = id.Value;
+                input.Write(Frame(msg));
+            }
+            JsonObject Position(int row, int col) => new()
+            {
+                ["textDocument"] = new JsonObject { ["uri"] = uri },
+                ["position"] = new JsonObject { ["line"] = row, ["character"] = col }
+            };
+            Send("initialize", new(), 1);
+            Send("textDocument/didOpen", new()
+            {
+                ["textDocument"] = new JsonObject { ["uri"] = uri, ["text"] = "use eng.wave as wf\nreturn wf.hz" }
+            });
+            Send("textDocument/completion", Position(0, 8), 2);
+            Send("textDocument/definition", Position(1, 11), 3);
+            Send("textDocument/didChange", new()
+            {
+                ["textDocument"] = new JsonObject { ["uri"] = uri, ["version"] = 2 },
+                ["contentChanges"] = new JsonArray { new JsonObject { ["text"] = "use eng.wave as wf\nreturn wf." } }
+            });
+            Send("textDocument/completion", Position(1, 10), 5);
+            Send("shutdown", new(), 4);
+            Send("exit", new());
+            input.Position = 0;
+            Assert.Equal(0, new CameoLspServer(input, output).Run());
+            var frames = ParseFrames(output.ToArray());
+            JsonNode Result(int id) => frames.Single(x => x["id"]?.GetValue<int>() == id)["result"]!;
+            Assert.Contains(Result(2).AsArray(), item => item!["label"]!.GetValue<string>() == "eng.wave");
+            Assert.Contains(Result(5).AsArray(), item => item!["label"]!.GetValue<string>() == "hz");
+            Assert.Equal(new Uri(file).AbsoluteUri, Result(3)["uri"]!.GetValue<string>());
+            Assert.Equal(1, Result(3)["range"]!["start"]!["line"]!.GetValue<int>());
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
     private static byte[] Frame(JsonObject msg)
     {
         byte[] body = Encoding.UTF8.GetBytes(msg.ToJsonString());

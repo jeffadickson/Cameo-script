@@ -147,3 +147,9 @@ cannot interleave output. Individual renderers remain synchronous.
 The [generated report API](report-api.md) lists public declarations and
 source lines. Refresh it with `cameo lib docs report examples > docs/report-api.md`
 after editing the report library. The examples suite checks for drift.
+
+### Library discovery
+
+From the repository root use `cameo lib docs report examples` to generate
+the public API. A file beside `examples/lib/` can write
+`use report { create, renderMarkdown }`.

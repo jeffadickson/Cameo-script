@@ -173,3 +173,10 @@ snapshots, SharpUnits calculations, string formatting, custom writers and
 report composition on the managed host. See [recipe 7](cookbook.md) for
 the distinction between a synthetic status test and compiling the static
 diagnostic. The managed `run --profile` counters do not measure the C++ VM.
+
+### Static source libraries
+
+Checked file compilation supports direct named imports from function-only
+modules. See [static restrictions](libraries.md#dependencies). In-memory
+compilation has no implicit source directory. Runtime module loading remains
+outside the static VM profile.

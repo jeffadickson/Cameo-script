@@ -166,11 +166,7 @@ function registerCameoLsp(context, vscode, spawnFn = require('child_process').sp
       async provideCompletionItems(doc, pos) {
         const res = await request('textDocument/completion', { textDocument: { uri: doc.uri.toString() }, position: { line: pos.line, character: pos.character } });
         if (!Array.isArray(res)) return [];
-        return res.map((it) => {
-          const item = new vscode.CompletionItem(it.label, it.kind);
-          if (it.detail) item.detail = it.detail;
-          return item;
-        });
+        return res.map((it) => completionItem(vscode, it));
       }
     }, '.'),
     vscode.languages.registerDocumentFormattingEditProvider(selector, {
@@ -188,6 +184,19 @@ function registerCameoLsp(context, vscode, spawnFn = require('child_process').sp
   return child;
 }
 
+/** Preserve the full replacement range for dotted namespace completion. */
+function completionItem(vscode, entry) {
+  // LSP completion kinds are one-based, VS Code kinds are zero-based.
+  const item = new vscode.CompletionItem(entry.label, entry.kind ? entry.kind - 1 : undefined);
+  if (entry.detail) item.detail = entry.detail;
+  if (entry.textEdit?.range) {
+    const { start, end } = entry.textEdit.range;
+    item.range = new vscode.Range(start.line, start.character, end.line, end.character);
+    item.insertText = entry.textEdit.newText;
+  }
+  return item;
+}
+
 function activate(context) {
   const vscode = require('vscode');
   registerCameoDiagnostics(context, vscode);
@@ -196,4 +205,4 @@ function activate(context) {
 
 function deactivate() {}
 
-module.exports = { activate, deactivate, registerCameoDiagnostics, registerCameoLsp, utf16Column };
+module.exports = { activate, deactivate, registerCameoDiagnostics, registerCameoLsp, utf16Column, completionItem };

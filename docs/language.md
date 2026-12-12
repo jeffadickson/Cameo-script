@@ -468,3 +468,9 @@ Cameo tests and reference programs, not a claim that the broader design is quali
 A useful future Dafny experiment is the parenthesis-pairing helper: prove cursor bounds,
 progress and matching-index validity, emit C#, and test through the parser. No such
 proof/generated integration is included here; parser tests are finite evidence only.
+
+### Source libraries
+
+`use lib.report` binds `report`. A script beside `lib/` can use `use report`
+directly. Rename modules with `as` or select exports with braces.
+See [library semantics and commands](libraries.md).

@@ -2,9 +2,11 @@
 
 **Cameo** is a statically typed, deterministic, embeddable scripting language and toolchain on .NET 11 — with a companion zero-heap freestanding C++20 embedded target (**`Cameo.Embed`**) designed for hardware bring-up, register/AXI bus debugging, and real-time firmware (such as [NexRT](https://github.com/jeffadickson/rtos)).
 
+[Library guide](docs/libraries.md) · [Cookbook](docs/cookbook.md) · [Report API](docs/report-api.md)
+
 ## Start with a recipe
 
-The [engineering cookbook](docs/cookbook.md) includes ten tasks, from building
+The [engineering cookbook](docs/cookbook.md) includes eleven tasks, from building
 large tables to publishing a regression report. Run its checked companion
 from the repository root with `dotnet run --project src/Cameo.Cli -- run --hermetic examples/cookbook.cameo`.
 
@@ -96,3 +98,12 @@ dotnet run --project src/Cameo.Cli -- embed --boot-only-closures --out-header di
 ```
 
 See [docs/spec-v1.md](docs/spec-v1.md), [docs/language.md](docs/language.md), and [docs/embed.md](docs/embed.md) for full documentation.
+
+### Reusable Cameo libraries
+
+Use `use report`, `use engineering.waveform as wf` or
+`use acquisition { Acquisition, bench }`. The [library guide](docs/libraries.md)
+covers search order, static embedded imports, exact dependency pins and
+offline distribution. Try `cameo lib list examples`,
+`cameo lib check report examples` or `cameo lib docs report examples`.
+The [cookbook](docs/cookbook.md) loads a typed acquisition configuration.

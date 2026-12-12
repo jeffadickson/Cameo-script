@@ -636,3 +636,20 @@ RELATIONS:
   VALUE: tests/Cameo.Tests/CameoCommandTests.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/LibraryTests.cs
+
+[REQUIREMENT]
+UID: CAMEO-RR-033
+STATUS: Draft
+TITLE: Library editor integration and typed configuration
+STATEMENT: >>>
+The language server shall complete project modules, resolve checked module members and navigate to exported declarations. The cookbook shall verify a typed configuration fixture.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/CameoLspServer.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoLspTests.cs
+- TYPE: File
+  VALUE: examples/lib/acquisition.cameo
+- TYPE: File
+  VALUE: examples/cookbook.cameo

@@ -38,7 +38,7 @@ Cameo 1.0 is a statically typed, deterministic, embeddable scripting language co
 Program       := { Statement } ;
 
 Statement     := ExportDecl
-               | ImportDecl
+               | ImportDecl | UseDecl
                | FnDecl
                | RecordDecl
                | UnionDecl
@@ -270,4 +270,4 @@ These managed APIs are unavailable in the hermetic and static profiles.
 | `29` | Report Generation Module | `examples/lib/report.cameo` shipped as a real `export`/`import` module: typed `record` + `union` document AST, fluent immutable `with` builder, four pure `Writer`/`BytesBuffer` renderers (ASCII, Markdown, HTML, JSON), `test.table` probes, JSON decode/re-encode round-trip |
 | `30` | Async reports | Typed futures, ordered batches, first settlement, recovery and collected scope failures |
 
-Shared modules live in `examples/lib/` and resolve relative to the importing script (`import { ... } from "lib.report"` → `examples/lib/report.cameo`); example `29` renders its output through all four encoders with zero I/O inside the module.
+See [library search order and dependency rules](libraries.md). Shared example modules live in `examples/lib/` and resolve relative to the entry script (`import { ... } from "lib.report"` → `examples/lib/report.cameo`); example `29` renders its output through all four encoders with zero I/O inside the module.

@@ -208,3 +208,45 @@ The parallel map regression also exposed an earlier chunk's induced cancellation
 masking a later chunk's error. The collector checks parent cancellation first
 and defers sibling cancellation until it has checked concrete causes in chunk
 order. A slow first chunk and failing second chunk exercise that case.
+
+## CAMEO-RR-024 through CAMEO-RR-033 · source libraries
+
+Requirements remain draft. The source and test Git trees used for focused
+coverage are `345356bd2c920d87ad843a90f13b06f118cee1e8` and
+`9c5befd7bd38e36c7505470611c18beb292fe63e`. Ubuntu WSL used .NET 11.0.100,
+GCC 13.3.0, Cargo 1.99.1, Node 18.19.1 and StrictDoc 0.33.1.
+
+```sh
+NEXRT_DIR=../rtos NEXRT_CXX=g++-14 ./check.sh
+dotnet test tests/Cameo.Tests/Cameo.Tests.csproj -c Release --no-restore -m:2 \
+  --filter "FullyQualifiedName~LibraryTests|FullyQualifiedName~CameoLspTests|FullyQualifiedName~CameoMatchAndModulesTests|FullyQualifiedName~CameoCommandTests" \
+  --collect:"XPlat Code Coverage" --results-directory "$results"
+```
+
+The full check used an explicit path to the adjacent RTOS checkout and
+separate Linux outputs. Set `results` to a dedicated output directory.
+Coverlet 10.1.0 recorded 72 passed, zero failed or skipped. Across instrumented
+assemblies these selected tests exercised 12,233/46,042 lines (26.56%) and
+7,553/41,220 branches (18.32%). Counting Cobertura class line entries for
+`Library*.cs` and `StaticLibraries.cs` gives 206/213 lines and 158/194 branches.
+The narrower scope excludes parser, checker, command dispatch and LSP edits.
+Neither figure measures Rust, C++, shell or the VS Code extension. The LSP
+and extension checks used framed messages and a mocked completion adapter,
+without a graphical editor session.
+
+LibraryTests uses CsCheck 5.0.1 with default replay `0000KOIPe0C6`, one
+thread and 128 iterations for exact pins, truncated JSON and bad identifier
+segments. Other cases exercise cycle detection, missing dependencies,
+embedded import restrictions, duplicate publication and malformed archives.
+
+Windows Stryker.NET 5.2.0 ran in an isolated copy of the catalog at
+`c6d4f78` with step 5 library tests and then the two additional namespace
+tests from step 7. From the test project directory the command was
+`dotnet stryker -p Cameo.csproj -m '**/LibraryCatalog.cs' --test-case-filter 'FullyQualifiedName~LibraryTests' -c 1 --configuration Release -r Json -r ClearText`.
+First run killed 18, missed four and left two uncovered (75%). Second run
+killed 24/24 (100% of scored mutants). Both excluded four compilation
+errors and four ignored mutants in this file. This is a catalog-only score.
+
+The first step 7 hosted Ubuntu run classified a reset as a generic failure
+in Http_failures_are_typed. The unchanged job passed on rerun. The cause
+of that intermittent classification remains unconfirmed.

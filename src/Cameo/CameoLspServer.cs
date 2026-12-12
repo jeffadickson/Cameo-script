@@ -28,7 +28,7 @@ public sealed class CameoLspServer
     [
         "fn", "let", "var", "global", "readonly", "record", "union", "interface", "enum",
         "implements", "extends", "static", "match", "if", "else", "for", "in", "while",
-        "return", "break", "continue", "try", "catch", "using", "import", "export", "from",
+        "return", "break", "continue", "try", "catch", "using", "use", "import", "export", "from",
         "with", "is", "as", "true", "false", "nil", "self"
     ];
 
@@ -192,7 +192,7 @@ public sealed class CameoLspServer
         var opts = new CameoRuntimeOptions { TypeCheck = true };
         string? dir = Path.GetDirectoryName(filePath);
         if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
-            opts.ModulePaths.Add(dir);
+            opts.ModulePaths.AddRange(LibraryPaths.ForDirectory(dir));
 
         using var engine = new CameoEngine(opts);
         _hostProvider?.ConfigureEngine(engine, uri, filePath);
@@ -495,13 +495,57 @@ public sealed class CameoLspServer
         return actions;
     }
 
+    private static JsonObject LibraryRange(int line, int start, int end) => new()
+    {
+        ["start"] = new JsonObject { ["line"] = line, ["character"] = start },
+        ["end"] = new JsonObject { ["line"] = line, ["character"] = end }
+    };
+
+    // Keep local and host resolution as the fallback for incomplete documents.
+    private static JsonObject? LibraryDefinition(DocumentState doc, int line, string text, string ident, int start)
+    {
+        if (doc.Ast == null || Path.GetDirectoryName(doc.FilePath) is not string project) return null;
+        foreach (var import in doc.Ast.Body.Stats.OfType<CameoImportStat>())
+        {
+            if (import.Line > line + 1) continue;
+            bool member = start > 0 && text[start - 1] == '.' &&
+                TryExtractIdentBefore(text, start - 1, out string receiver) && receiver == import.DefaultName?.Name;
+            var binding = import.Named?.FirstOrDefault(n => n.LocalName.Name == ident ||
+                (import.Line == line + 1 && n.ExportName == ident));
+            bool onModule = import.Line == line + 1 && import.Module.Split('.').Contains(ident);
+            if (!member && binding == null && !onModule && import.DefaultName?.Name != ident) continue;
+            if (!onModule && FindSymbol(doc, member ? import.DefaultName!.Name : ident, line + 1) is { } local &&
+                local.Line > import.Line) continue;
+            string? path = LibraryCatalog.Resolve(project, import.Module);
+            if (path == null) continue;
+            try
+            {
+                LibraryExport? export = member || binding != null
+                    ? LibraryApi.Read(path).FirstOrDefault(x => x.Name == (member ? ident : binding!.ExportName))
+                    : null;
+                if (export == null && (member || binding != null)) continue;
+                int row = Math.Max(0, (export?.Line ?? 1) - 1);
+                string declaration = File.ReadLines(path).Skip(row).FirstOrDefault() ?? "";
+                int column = export == null ? 0 : Math.Max(0, declaration.IndexOf(export.Name, StringComparison.Ordinal));
+                return new JsonObject
+                {
+                    ["uri"] = new Uri(path).AbsoluteUri,
+                    ["range"] = LibraryRange(row, column, Math.Min(declaration.Length, column + (export?.Name.Length ?? 0)))
+                };
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CameoSyntaxException) { }
+        }
+        return null;
+    }
+
     private JsonNode? HandleDefinition(JsonObject? p)
     {
         if (!TryGetDocPos(p, out DocumentState? doc, out int line, out int ch)) return null;
         string[] lines = SplitLines(doc!.Text);
         if (line < 0 || line >= lines.Length) return null;
-        if (TryExtractIdent(lines[line], ch, out string ident, out _, out _))
+        if (TryExtractIdent(lines[line], ch, out string ident, out int start, out _))
         {
+            if (LibraryDefinition(doc, line, lines[line], ident, start) is { } target) return target;
             SymbolDecl? sym = FindSymbol(doc, ident, line + 1);
             if (sym != null)
             {
@@ -546,12 +590,62 @@ public sealed class CameoLspServer
         var items = new JsonArray();
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
+        // A partial use path may not parse yet. Resolve it from the current
+        // line so completion still works after a namespace separator.
+        string before = lineText[..cursor].TrimStart();
+        if (before.StartsWith("use ", StringComparison.Ordinal) &&
+            Path.GetDirectoryName(doc.FilePath) is string project && Directory.Exists(project))
+        {
+            string typed = before[4..].TrimStart();
+            if (typed.All(c => IsIdentChar(c) || c == '.'))
+            {
+                try
+                {
+                    foreach (var pair in LibraryCatalog.List(project))
+                        if (pair.Key.StartsWith(typed, StringComparison.Ordinal))
+                            items.Add(new JsonObject
+                            {
+                                ["label"] = pair.Key, ["kind"] = 9, ["detail"] = pair.Value,
+                                ["textEdit"] = new JsonObject
+                                {
+                                    ["range"] = LibraryRange(line, cursor - typed.Length, cursor),
+                                    ["newText"] = pair.Key
+                                }
+                            });
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                return items;
+            }
+        }
+
         // Check if completing after `receiver.` (optionally with partial prefix).
         int scan = cursor;
         while (scan > 0 && IsIdentChar(lineText[scan - 1])) scan--;
         string prefix = lineText[scan..cursor];
         if (scan > 0 && lineText[scan - 1] == '.' && TryExtractIdentBefore(lineText, scan - 1, out string receiver))
         {
+            // A trailing dot leaves the file without a complete AST. Parse
+            // earlier standalone imports only, and never run their initializers.
+            if (doc.Ast == null && Path.GetDirectoryName(doc.FilePath) is string root)
+            {
+                foreach (string candidate in lines.Take(line).Reverse())
+                {
+                    string statement = candidate.TrimStart();
+                    if (!statement.StartsWith("use ", StringComparison.Ordinal) &&
+                        !statement.StartsWith("import ", StringComparison.Ordinal)) continue;
+                    try
+                    {
+                        var binding = Parser.ParseCameo(statement, doc.FilePath).Body.Stats
+                            .OfType<CameoImportStat>().FirstOrDefault(i => i.DefaultName?.Name == receiver);
+                        if (binding == null || LibraryCatalog.Resolve(root, binding.Module) is not string path) continue;
+                        foreach (var export in LibraryApi.Read(path))
+                            if (export.Name.StartsWith(prefix, StringComparison.Ordinal) && seen.Add(export.Name))
+                                items.Add(new JsonObject { ["label"] = export.Name, ["detail"] = binding.Module });
+                        return items;
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CameoSyntaxException) { }
+                }
+            }
             TType? recvType = ResolveIdentifierType(doc, receiver, line + 1);
             if (recvType != null)
             {

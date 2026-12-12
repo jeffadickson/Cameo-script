@@ -1,15 +1,16 @@
 # Cameo libraries
 
-Choose one of these equivalent ways to refer to a module or its exports.
+Choose one import form per binding. Try these with the shipped
+[waveform module](../examples/lib/engineering/waveform.cameo).
 
 ```swift
 use engineering.waveform
 use engineering.waveform as wf
-use engineering.waveform { rms, frequency as hz }
+use engineering.waveform { calibrated as applyGain }
 ```
 
 The first form binds `waveform`. The second binds `wf`. The third binds only
-`rms` and `hz`. Omit the file extension. Existing `import wf from "engineering.waveform"`
+`applyGain`. Omit the file extension. Existing `import wf from "engineering.waveform"`
 works unchanged. Both forms share the same checker and module cache.
 
 ## Search order
@@ -61,6 +62,8 @@ nonnegative integer versions (no ranges, prefixes or leading zeroes).
 
 The runtime never fetches dependencies. Versions are checked by library tools.
 
+### Example with a pinned dependency
+
 Try `cameo lib check engineering.waveform examples`. The shipped
 [waveform library](../examples/lib/engineering/waveform.cameo) uses the same
 integer scaling function as embedded code. Its manifest pins `scaling` to
@@ -106,3 +109,24 @@ to overwrite archives or installed modules. For removal, review dependencies
 and remove only the installed module directory you own. There is no
 automatic undo, network registry, signature verification or dependency
 download. Treat packages as source code and review their origin before use.
+
+## Editor support
+
+Use a language client connected to `cameo lsp`. Begin a line with `use `
+to complete visible modules, including dotted names, or type a module
+alias followed by a dot for checked members. Go to Definition opens
+the library on disk for a module name and the exported declaration for
+a selected binding or qualified member. Save library edits before rechecking
+the calling document. The bundled TextMate grammar also highlights `use`.
+
+## Tooling choices
+
+The parser lowers `use` into the existing import AST. The command registry,
+checker and [language server](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/)
+provide the existing integration points. The CLI uses .NET 11
+[System.Text.Json](https://learn.microsoft.com/en-us/dotnet/api/system.text.json.jsonserializer?view=net-11.0)
+and [ZipArchive](https://learn.microsoft.com/en-us/dotnet/api/system.io.compression.ziparchive?view=net-11.0).
+A source-only package is intentionally smaller in scope than
+[NuGet version resolution](https://learn.microsoft.com/en-us/nuget/concepts/package-versioning).
+The current tools accept a single version per module, with no range solver
+or machine-wide dependency cache. MCP transport remains a separate capability.
