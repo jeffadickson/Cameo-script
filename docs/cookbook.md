@@ -1,0 +1,68 @@
+# Cameo cookbook
+
+Start in the repository root with the Release CLI on your path. The [companion script](../examples/cookbook.cameo) runs without files, network or a clock. Its [expected output](../examples/cookbook.expected) is the same under both modes.
+
+```sh
+cameo check --strict examples/cookbook.cameo
+cameo run --hermetic examples/cookbook.cameo
+cameo run --jit examples/cookbook.cameo
+```
+
+## 1. Assemble a large table
+
+Reserve once with `let rows: List<integer> = List.new(1000)`, then push each value. Capacity creates no elements. Use `let before = snapshot(rows)` to preserve an independent version. The page `[-1, ...before, 1000]` has 1,002 rows. Adding to the original leaves the snapshot alone. Pushing into the snapshot throws.
+
+For many appends, avoid repeatedly copying a growing prefix with `rows = rows + [i]`. Run [list-bench](../examples/list-bench.cameo) with ordinary `run` and `run --jit`. It checks equal JSON before timing each strategy at 10, 250, 1,000 and 10,000 rows. Read the iteration count alongside ns/op. A single iteration is a sample, not a stable estimate.
+
+## 2. Check telemetry before calculating
+
+Decode CSV and JSON into the same Reading schema. Check each Result before extracting values from external input. The companion uses known good fixtures and separately checks that an invalid current reports the amps path. The two powers are 3 V × 2 A and 5 V × 4 A. Their mean is 13 W. Conversion to watts precedes extracting the scalar.
+
+For a batch pipeline, run `cameo run examples/27-structured-telemetry-pipeline.cameo examples/fixtures`. This hosted example also exercises cancellation and cleanup.
+
+## 3. Compose and compare reports
+
+```cameo
+import { report, section, ReportBuilder, renderMarkdown } from "lib.report"
+let doc = report("Regression Results", (d: ReportBuilder) => {
+    d.heading("Overview")
+    d.metric("Passed", "1410")
+    section(d, "Performance", (s: ReportBuilder) => {
+        s.paragraph("Release configuration")
+        s.barChart("Time", ["A", "B"], [1.0, 2.0], "ms")
+    })
+})
+print(renderMarkdown(doc))
+```
+
+Save alongside the other examples so the imports resolve. Use a Measurement for numerical comparisons. A metric absent from the previous document is ADDED. Keep metrics at document scope. The [presentation tests](../examples/presentation-tests.cameo) demonstrate section errors, a rejected writer and voltage formatting. See [reporting](report.md) for baseline files, snapshots, charts and themes.
+
+## 4. Diagnose a slow script
+
+Run `cameo run --profile --jit examples/profile-kernel.cameo` and repeat without `--jit`. Both print 5000150000. Inspect the separate JSON on stderr. A function with zero tiered calls never entered the automatic tier through the observed path. Check attempts and failure before attributing costs to generated code. Separate process startup from in-process timing. [JIT notes](jit.md) describe the scope.
+
+## 5. Traverse a dependency graph
+
+Run `cameo run --hermetic examples/19-hermetic-build-graph.cameo`. The diamond shares the math target. The expected order visits it once and sums 350 ms of modeled work. Track active visits separately from completed visits to distinguish cycles from sharing. The second graph reports a cycle at `//cycle:a`. This is a planner. For bounded execution and sibling failure handling, see the task group in recipe 2.
+
+## 6. Read chunked logs
+
+Retain the suffix after the last newline. The companion splits ERR across chunks, uses anchored regular expressions and counts one error and one malformed line. For production choose a maximum pending line size and a policy for a final unterminated line. This fixture ends at a newline.
+
+## 7. Check register bits before deployment
+
+The companion masks bit 2 in two synthetic words. Only 0x05 is ready. For the static profile, run `cameo embed --boot-only-closures examples/17-embed-axi-debug.cameo`. That generates a module. The [embedded guide](embed.md) describes host differential testing and target constraints. A passing host check cannot establish board wiring or peripheral timing.
+
+## 8. Check a circuit time constant
+
+The reference for an ideal 2 kΩ and 5 nF network is 10 µs. The script checks absolute error below 1e-15 seconds and renders `{tau:.2si}s`. When comparing exported SPICE data, convert the measured time to seconds and document the crossing and tolerances. Keep absent crossings unknown. This example calculates an analytical reference only.
+
+## 9. Present coverage without hiding gaps
+
+The fixture distinguishes 0 of 2 (0.00%) from 0 of 0 (unknown), rejects impossible counts and checks 3 of 4 (75.00%). Carry the tested revision, instrumentation and filter with both line and branch counts. Use separate metrics per scope. See [verification evidence](reliability-verification.md) for actual measurements.
+
+## 10. Trace a mutation result
+
+The final record round-trips a requirement ID, source revision, replay seed and synthetic outcomes through typed JSON. A 75% score for three killed and one surviving mutant says nothing about untested locations. Keep timeouts and invalid mutants separate. Look up [CAMEO-RR-017](requirements/cameo-reliability.sdoc) and its verification entry for the actual formatting campaign.
+
+The repository gate runs the deterministic companion and checks the benchmark scripts. Machine-dependent list timings stay outside the golden output.

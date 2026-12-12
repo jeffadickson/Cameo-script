@@ -7,5 +7,5 @@ fn fill(n: integer) -> integer {
 }
 var sum = 0
 for i in 0..100000 { sum = sum + inc(i) }
-for i in 0..100 { sum = sum + fill(1000) }
+for _ in 0..100 { sum = sum + fill(1000) }
 print(sum)

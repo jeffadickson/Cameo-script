@@ -363,3 +363,20 @@ RELATIONS:
   VALUE: src/Cameo.Runtime/Types/TypeChecker.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/PreludeIsolationTests.cs
+
+[REQUIREMENT]
+UID: CAMEO-RR-020
+STATUS: Draft
+TITLE: Executable language cookbook
+STATEMENT: >>>
+The cookbook shall cover ten engineering tasks with runnable companions, deterministic golden checks for failure and success behavior, and separate timing experiments.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: examples/cookbook.cameo
+- TYPE: File
+  VALUE: examples/list-bench.cameo
+- TYPE: File
+  VALUE: examples/profile-kernel.cameo
+- TYPE: File
+  VALUE: tests/Cameo.Tests/ReportTests.cs

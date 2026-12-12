@@ -1,0 +1,7 @@
+page: 1,002 rows
+power: 13.000 W
+chart: 1 section
+log: 1 error, 1 malformed
+RC: 10.00 µs
+fixture: lines 75.00%, branches unknown
+fixture: CAMEO-RR-017 75.00% killed

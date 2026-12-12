@@ -1,0 +1,30 @@
+// Three ways to construct the same zero-based sequence.
+fn concat(n: integer) -> List<integer> {
+    var items: List<integer> = []
+    for i in 0..n { items = items + [i] }
+    return items
+}
+fn append(n: integer) -> List<integer> {
+    var items: List<integer> = []
+    for i in 0..n { items.push(i) }
+    return items
+}
+fn reserve(n: integer) -> List<integer> {
+    let items: List<integer> = List.new(n)
+    for i in 0..n { items.push(i) }
+    return items
+}
+fn measure(name: string, action: function(integer): List<integer>, count: integer) {
+    let expected = json.encode(append(count))
+    test.expectEq(json.encode(action(count)), expected)
+    let b = test.bench(name, (n: integer) => {
+        for _ in 0..n { test.expectEq(action(count).len(), count) }
+    }, 120)
+    print(name, count, b.nsPerOp, b.iterations)
+}
+// Output columns are strategy, element count, ns/op and iteration count.
+for size in [10, 250, 1000, 10000] {
+    measure("concat", concat, size)
+    measure("append", append, size)
+    measure("reserve", reserve, size)
+}
