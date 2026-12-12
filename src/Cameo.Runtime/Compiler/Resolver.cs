@@ -321,6 +321,13 @@ internal sealed class Resolver
                 Expression(i.Key);
                 break;
             case CallExpr c:
+                if (c.ExtensionCalleeRef != null && c.Callee is IndexExpr extIx)
+                {
+                    Expression(c.ExtensionCalleeRef);
+                    Expression(extIx.Object);
+                    foreach (Expr a in c.Args) Expression(a);
+                    break;
+                }
                 if (!c.IsNewTypeCast) Expression(c.Callee);
                 foreach (Expr a in c.Args) Expression(a);
                 break;
@@ -464,6 +471,11 @@ internal sealed class Resolver
                     Pop();
                 }
                 Pop();
+                break;
+            case CameoRangeCheckExpr rc:
+                Expression(rc.Value);
+                Expression(rc.Low);
+                Expression(rc.High);
                 break;
             case BinaryExpr b:
                 Expression(b.Left);

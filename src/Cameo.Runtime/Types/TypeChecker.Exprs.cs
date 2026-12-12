@@ -176,6 +176,19 @@ public sealed partial class TypeChecker
                     return PrimType.Boolean;
                 }
             case UnaryExpr u: return CheckUnary(u);
+            case CameoRangeCheckExpr rc:
+                {
+                    TType vt = Widen(CheckExpr(rc.Value));
+                    TType lt = Widen(CheckExpr(rc.Low));
+                    TType ht = Widen(CheckExpr(rc.High));
+                    if (!IsNumeric(vt) && !Loose(vt) && vt is not NewType && vt is not EnumType { IsIntEnum: true })
+                        Err(rc.Value, $"range check value must be numeric, got {Disp(vt)}");
+                    if (!IsNumeric(lt) && !Loose(lt) && lt is not NewType && lt is not EnumType { IsIntEnum: true })
+                        Err(rc.Low, $"range start must be numeric, got {Disp(lt)}");
+                    if (!IsNumeric(ht) && !Loose(ht) && ht is not NewType && ht is not EnumType { IsIntEnum: true })
+                        Err(rc.High, $"range end must be numeric, got {Disp(ht)}");
+                    return PrimType.Boolean;
+                }
             case BinaryExpr b: return CheckBinary(b, expected);
         }
         return PrimType.Unknown;
@@ -1590,6 +1603,21 @@ public sealed partial class TypeChecker
         }
         if (op is BinaryOp.In or BinaryOp.NotIn)
         {
+            if (b.Right is BinaryExpr { Op: BinaryOp.Concat } rcat)
+            {
+                TType loT = Widen(CheckExpr(rcat.Left));
+                TType hiT = Widen(CheckExpr(rcat.Right));
+                bool loNum = IsNumeric(loT) || loT is NewType { Underlying: PrimType { Kind: Prim.Integer or Prim.Number } } || loT is EnumType { IsIntEnum: true };
+                bool hiNum = IsNumeric(hiT) || hiT is NewType { Underlying: PrimType { Kind: Prim.Integer or Prim.Number } } || hiT is EnumType { IsIntEnum: true };
+                if (loNum && hiNum)
+                {
+                    TType inVal = Widen(CheckExpr(b.Left));
+                    if (!IsNumeric(inVal) && !Loose(inVal) && inVal is not NewType && inVal is not EnumType { IsIntEnum: true })
+                        Err(b.Left, $"range check value must be numeric, got {Disp(inVal)}");
+                    b.NumericHalfOpenRange = true;
+                    return PrimType.Boolean;
+                }
+            }
             TType inL = Widen(CheckExpr(b.Left));
             TType inR = Widen(CheckExpr(b.Right));
             if (IsPrim(inR, Prim.String))
@@ -2019,6 +2047,39 @@ public sealed partial class TypeChecker
         return "{\"k\":\"any\"}";
     }
 
+    private bool HasVisibleExtension(string methodName)
+    {
+        for (Scope? sc = _scope; sc != null; sc = sc.Parent)
+        {
+            if (sc.Extensions == null) continue;
+            foreach (var ext in sc.Extensions)
+                if (ext.MethodName == methodName) return true;
+        }
+        return false;
+    }
+
+    private bool TryFindExtension(TType receiverType, string methodName, out string localFuncName, out FuncType? sig)
+    {
+        for (Scope? sc = _scope; sc != null; sc = sc.Parent)
+        {
+            if (sc.Extensions == null) continue;
+            for (int i = sc.Extensions.Count - 1; i >= 0; i--)
+            {
+                var ext = sc.Extensions[i];
+                if (ext.MethodName != methodName) continue;
+                if (Assignable(receiverType, ext.Receiver))
+                {
+                    localFuncName = ext.LocalFuncName;
+                    sig = ext.Sig;
+                    return true;
+                }
+            }
+        }
+        localFuncName = "";
+        sig = null;
+        return false;
+    }
+
     private Multi CheckCall(Node at, Expr callee, List<Expr> args, TType? expected)
     {
         // Schema-driven typed decoding: `json.decodeAs<T>(text)` / `csv.decodeAs<T>(text)`.
@@ -2193,6 +2254,22 @@ public sealed partial class TypeChecker
                         }
                         return res;
                     }
+            }
+        }
+        // Kotlin-style compile-time extension function lookup (`recv.extMethod(args)`).
+        if (at is CallExpr { CameoDotCall: true } extCall && callee is IndexExpr { IsDot: true, Key: StringExpr extKey } extDot
+            && HasVisibleExtension(extKey.Value))
+        {
+            TType recvT = CheckExpr(extDot.Object);
+            TType wideRecv = Widen(recvT);
+            bool hasBuiltIn = (IsStringLike(wideRecv) && _stringLib != null && LookupField(_stringLib, extKey.Value) != null)
+                || LookupField(wideRecv, extKey.Value) != null;
+            if (!hasBuiltIn && TryFindExtension(wideRecv, extKey.Value, out string extLocalName, out FuncType? extSig))
+            {
+                extCall.ExtensionCalleeName = extLocalName;
+                extCall.ExtensionCalleeRef = new NameExpr { Name = extLocalName, Line = extCall.Line, Col = extCall.Col };
+                extCall.DotDispatch = CameoDotDispatch.Function;
+                return Apply(at, extSig!, args, recvT, expected);
             }
         }
         TType ct = CheckExpr(callee);

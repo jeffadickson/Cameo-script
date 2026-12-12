@@ -1386,6 +1386,11 @@ public static class EmbedCompiler
                 case FunctionExpr fe:
                     CheckFuncBody(fe.Body);
                     break;
+                case CameoRangeCheckExpr rc:
+                    CheckExpr(rc.Value);
+                    CheckExpr(rc.Low);
+                    CheckExpr(rc.High);
+                    break;
                 case BinaryExpr be:
                     CheckExpr(be.Left);
                     CheckExpr(be.Right);
@@ -1720,6 +1725,11 @@ public static class EmbedCompiler
                     ix.Object = RewriteExpr(ix.Object);
                     ix.Key = RewriteExpr(ix.Key);
                     return ix;
+                case CameoRangeCheckExpr rc:
+                    rc.Value = RewriteExpr(rc.Value);
+                    rc.Low = RewriteExpr(rc.Low);
+                    rc.High = RewriteExpr(rc.High);
+                    return rc;
                 case BinaryExpr be:
                     be.Left = RewriteExpr(be.Left);
                     be.Right = RewriteExpr(be.Right);

@@ -826,6 +826,7 @@ public sealed class BytecodeCompiler
                 return FindUse(we.Source, syms) ?? we.Updates.Select(u => FindUse(u.Value, syms)).FirstOrDefault(x => x != null);
             case CameoMatchExpr m:
                 return FindUse(m.Scrutinee, syms) ?? m.Arms.Select(a => FindUse(a.Guard, syms) ?? FindUse(a.ExprBody, syms)).FirstOrDefault(x => x != null);
+            case CameoRangeCheckExpr rc: return FindUse(rc.Value, syms) ?? FindUse(rc.Low, syms) ?? FindUse(rc.High, syms);
             case BinaryExpr b: return FindUse(b.Left, syms) ?? FindUse(b.Right, syms);
             case UnaryExpr u: return FindUse(u.Operand, syms);
             case ParenExpr p: return FindUse(p.Inner, syms);
@@ -1305,6 +1306,9 @@ public sealed class BytecodeCompiler
                 break;
             case CameoMatchExpr m:
                 CompileCameoMatch(m, dst);
+                break;
+            case CameoRangeCheckExpr rc:
+                CompileRangeCheck(rc.Value, rc.Low, rc.High, rc.Inclusive, rc.Negated, dst, rc);
                 break;
             case BinaryExpr b:
                 Binary(b, dst);
@@ -1972,6 +1976,26 @@ public sealed class BytecodeCompiler
         }
     }
 
+    private void CompileRangeCheck(Expr valExpr, Expr loExpr, Expr hiExpr, bool inclusive, bool negated, int dst, Node at)
+    {
+        int mark = _fs.FreeReg;
+        int valReg = Alloc();
+        ExprTo(valExpr, valReg);
+        int loRk = ExprToRK(loExpr);
+        int hiRk = ExprToRK(hiExpr);
+        SetLine(at);
+        Emit(OpCode.LoadBool, dst, negated ? 1 : 0, 0);
+        // OpCode.Le/Lt with A=0 executes the following Jmp when the comparison is FALSE.
+        Emit(OpCode.Le, 0, loRk, valReg);
+        int j1 = EmitJump();
+        Emit(inclusive ? OpCode.Le : OpCode.Lt, 0, valReg, hiRk);
+        int j2 = EmitJump();
+        Emit(OpCode.LoadBool, dst, negated ? 0 : 1, 0);
+        PatchJump(j1, Pc);
+        PatchJump(j2, Pc);
+        _fs.FreeReg = mark;
+    }
+
     private void Binary(BinaryExpr b, int dst)
     {
         switch (b.Op)
@@ -1979,6 +2003,11 @@ public sealed class BytecodeCompiler
             case BinaryOp.In:
             case BinaryOp.NotIn:
                 {
+                    if (b.NumericHalfOpenRange && b.Right is BinaryExpr { Op: BinaryOp.Concat } rcat)
+                    {
+                        CompileRangeCheck(b.Left, rcat.Left, rcat.Right, inclusive: false, negated: b.Op == BinaryOp.NotIn, dst, b);
+                        return;
+                    }
                     int callBase = Alloc();
                     Alloc(2);
                     Emit(OpCode.GetGlobal, callBase, KString("__cameo_in"));
@@ -2178,34 +2207,42 @@ public sealed class BytecodeCompiler
         else
         {
             var c = (CallExpr)e;
-            if (useSelf)
+            if (c.ExtensionCalleeRef != null && c.Callee is IndexExpr extDot)
             {
-                var dot = (IndexExpr)c.Callee;
-                int self = Alloc();
-                ExprTo(dot.Object, self);
-                if (c.IsOptional || dot.IsOptional)
+                ExprTo(c.ExtensionCalleeRef, @base);
+                args = [extDot.Object, .. c.Args];
+            }
+            else
+            {
+                if (useSelf)
+                {
+                    var dot = (IndexExpr)c.Callee;
+                    int self = Alloc();
+                    ExprTo(dot.Object, self);
+                    if (c.IsOptional || dot.IsOptional)
+                    {
+                        tail = false;
+                        Emit(OpCode.LoadNil, @base, 0);
+                        Emit(OpCode.Eq, 1, self, ~KNil());
+                        optionalSkip = EmitJump();
+                    }
+                    SetLine(c);
+                    Emit(OpCode.Self, @base, self, KString(((StringExpr)dot.Key).Value));
+                    nargs = 1;
+                }
+                else if (c.IsOptional)
                 {
                     tail = false;
-                    Emit(OpCode.LoadNil, @base, 0);
-                    Emit(OpCode.Eq, 1, self, ~KNil());
+                    ExprTo(c.Callee, @base);
+                    Emit(OpCode.Eq, 1, @base, ~KNil());
                     optionalSkip = EmitJump();
                 }
-                SetLine(c);
-                Emit(OpCode.Self, @base, self, KString(((StringExpr)dot.Key).Value));
-                nargs = 1;
+                else ExprTo(c.Callee, @base);
+                if (c.DecodedSchemaJson != null)
+                    args = [.. c.Args, new StringExpr { Value = c.DecodedSchemaJson, Line = c.Line, Col = c.Col }];
+                else
+                    args = c.Args;
             }
-            else if (c.IsOptional)
-            {
-                tail = false;
-                ExprTo(c.Callee, @base);
-                Emit(OpCode.Eq, 1, @base, ~KNil());
-                optionalSkip = EmitJump();
-            }
-            else ExprTo(c.Callee, @base);
-        if (c.DecodedSchemaJson != null)
-            args = [.. c.Args, new StringExpr { Value = c.DecodedSchemaJson, Line = c.Line, Col = c.Col }];
-        else
-            args = c.Args;
         }
         bool open = false;
         for (int i = 0; i < args.Count; i++)

@@ -13,7 +13,8 @@ Cameo 1.0 is a statically typed, deterministic, embeddable scripting language co
 - **F#-inspired functional modeling**: algebraic discriminated `union` types, immutable-by-default `record` types (with structural equality/hashing, auto-freeze, `expr with { field = val }` copy-update, and explicit `mut record` opt-in for mutable records), expression-position `if ... { ... } else { ... }`, exhaustive `match` (unions, enums, `Result<T, E>`, booleans, ranges `a..=b`/`a..b`, record destructuring, OR-patterns, `is Type(binding)`, `if` guards), pipe `|>` with `_` placeholder, forward composition `>>`, complete `Result<T, E>` monadic combinators, complete `List<T>` functional combinators, and O(1)-stack tail-call optimization (TCO) in both Interpreter and IL JIT.
 - **Starlark-grade ergonomics**: default parameter values, compile-time zero-overhead named arguments (including `.NET` `Register`/`Expose` delegates), `#{ k: v }` Dict literals, `#[a, b]` Set literals, multi-clause list/dict/set comprehensions, `in`/`!in` membership, and 0-based half-open slicing `x[start:end]`.
 - **Unified indexing convention:** 0-based indexing across `List<T>`, `FloatArray`, Cameo tuples (`{A, B}`), `enumerate()`, `indexOf()`, array destructuring, and half-open slicing `x[start:end]` (with negative-index support; raw Lua `table.*` / `string.sub` remain 1-based for legacy compatibility).
-- **Embedded profile (`Cameo.Embed`)**: zero-heap, zero-exceptions, zero-RTTI, integer-only-by-default static subset compiling to Castagnoli CRC-32C `CEMB` v1 packages for bare-metal and NexRT targets (supporting immutable/`mut` records and non-recursive scalar-payload `union`s).
+- **Go-, Swift-, and Kotlin-inspired pragmatic ergonomics**: lexical `defer` (LIFO cleanup on block exit, `return`, `try`, `break`, `continue`), Swift-style `guard` (`guard cond else { ... }`, `guard let x = expr else { ... }`, `guard let v, ok = expr; cond else { ... }` with compile-time exit checking & flow narrowing), scoped `if let/var ...; cond { ... }` and optional-binding `if let x = expr { ... }`, range `for i in 0..n` / `0..=n` loops and `x in 0..=100` / `x !in 0..n` bounds checks, labeled loops (`outer: for/while` with `break`/`continue outer`), distinct nominal newtypes (`type TaskId integer`), integer/bitmask `enum`s with `iota`, compile-time extension functions (`fn Type.method(...)` — 100% hermetic, zero metatables), schema-driven `json.decodeAs<T>` / `csv.decodeAs<T>` (`Result<T, DecodeError>`), contextual error wrapping (`Error.wrap`/`is`/`chain`, `Result.withContext`), `Context` & `TaskScope` (`errGroup`, `Context.select`, `Future.race`), orthogonal `Reader`/`Writer`/`Closer` + hermetic `BytesBuffer`, table-driven `test.*` subtests & benchmarks, and `cameo check --strict`.
+- **Embedded profile (`Cameo.Embed`)**: zero-heap, zero-exceptions, zero-RTTI, integer-only-by-default static subset compiling to Castagnoli CRC-32C `CEMB` v1 packages for bare-metal and NexRT targets (supporting immutable/`mut` records with statically devirtualized inline methods, non-recursive scalar-payload `union`s, integer/bitmask `enum`s, distinct newtypes, `defer`, `guard`, range `for`/`in`, static extension functions, fallible/signed `Ptr`, `peek`/`poke`, and bounded `.bss` `MemView` slices).
 
 ---
 
@@ -21,7 +22,7 @@ Cameo 1.0 is a statically typed, deterministic, embeddable scripting language co
 
 - **Comments:** `// ...` (line), `/* ... */` (nestable block), `//#pragma ...` (checker pragma).
 - **Identifiers:** `[A-Za-z_][A-Za-z0-9_]*`.
-- **Keywords:** `and`, `as`, `break`, `catch`, `continue`, `defer`, `do`, `else`, `enum`, `export`, `extends`, `false`, `fn`, `for`, `from`, `function`, `global`, `goto`, `if`, `implements`, `import`, `in`, `interface`, `is`, `let`, `local`, `match`, `mut`, `nil`, `not`, `or`, `readonly`, `record`, `repeat`, `require`, `return`, `self`, `static`, `then`, `true`, `try`, `type`, `union`, `until`, `using`, `var`, `where`, `while`, `with`.
+- **Keywords:** `and`, `as`, `break`, `catch`, `continue`, `defer`, `do`, `else`, `enum`, `export`, `extends`, `false`, `fn`, `for`, `from`, `function`, `global`, `goto`, `guard`, `if`, `implements`, `import`, `in`, `interface`, `iota`, `is`, `let`, `local`, `match`, `mut`, `nil`, `not`, `or`, `readonly`, `record`, `repeat`, `require`, `return`, `self`, `static`, `then`, `true`, `try`, `type`, `union`, `until`, `using`, `var`, `where`, `while`, `with`.
 - **Literals:**
   - Integers: decimal (`42`), hex (`0x2A`).
   - Floats: `3.14`, `1e-6`, `0x1.8p2`. (In Cameo mode, `.` followed immediately by `.` is NOT consumed by number lexing so range patterns `0..=100` and `0..10` tokenize cleanly.)
@@ -47,6 +48,7 @@ Statement     := ExportDecl
                | LetDecl
                | VarDecl
                | IfStat
+               | GuardStat
                | WhileStat
                | ForStat
                | DoBlock
@@ -57,9 +59,13 @@ Statement     := ExportDecl
                | AssignOrCallStat ;
 
 DeferStat     := "defer" ( BraceBlock | Statement ) ;
+GuardStat     := "guard" ( ( LetDecl | VarDecl ) [ ";" Expr ] | Expr ) "else" BraceBlock ;
 LoopLabel     := Ident ":" ( ForStat | WhileStat ) ;
-IfInitStat    := "if" ( LetDecl | VarDecl ) ";" Expr BraceBlock ... ;
+IfInitStat    := "if" ( LetDecl | VarDecl ) ( ";" Expr BraceBlock | BraceBlock ) ... ;
+RangeForStat  := "for" Ident "in" Expr ( ".." | "..=" ) Expr BraceBlock ;
+RangeInExpr   := Expr ( "in" | "!in" ) Expr ( ".." | "..=" ) Expr ;
 DistinctType  := [ "global" ] "type" Ident Type ;
+ExtFnDecl     := "fn" Type "." Ident [ TypeParams ] "(" [ ParamList ] ")" [ "->" TypeList ] BraceBlock ;
 
 ExportDecl    := "export" ( FnDecl | LetDecl | VarDecl | RecordDecl | UnionDecl | InterfaceDecl | EnumDecl | TypeAliasDecl ) ;
 ImportDecl    := "import" ( "{" ImportItem { "," ImportItem } "}" | Ident ) "from" StringLit ;
@@ -150,7 +156,10 @@ Note: Inside a `{ ... }` match arm block, a trailing `if ... { ... } else { ... 
    - `Query<T>.toList()` returns `List<T>` directly (`Query<T>.toDict(...)` returns `Dict<K, V>`, and `Query<T>.toTable()` returns a raw Lua array table when interoperating with `table.*`).
    - `Dict<K, V>` and `Set<T>` remain intentionally lean: transformation is expressed via `#{ k: v for ... }` and `#[ x for ... ]` comprehensions rather than duplicating `List` combinators.
 7. **Physical Units & Safe Numerics:** Built-in `units` (`SharpUnits`) enforces ISO 80000 compile-time dimension and affine point safety (`QuantityPoint + QuantityPoint` rejected at compile time). `safenum` (`SharpSafeNumerics`) provides policy-checked integers, `Fixed64`, and `Decimal64`/`Decimal128`.
-8. **Structured File I/O & Verilog Memory Images:** See `docs/requirements/file-io.md` (`REQ-IO-001`–`REQ-IO-007`). Raw binary files use `fs.read` / `fs.write`; format modules provide railway one-call `json.load`/`json.save`, `csv.load`/`csv.save`, `hex.load`/`hex.save`, and Verilog `$readmemh`/`$readmemb` `hex.readmem`/`hex.writemem` (with pure string codecs `hex.parseMem`/`hex.formatMem` available in all profiles).
+8. **Structured File I/O & Verilog Memory Images:** See `docs/requirements/file-io.md` (`REQ-IO-001`–`REQ-IO-007`). Raw binary files use `fs.read` / `fs.write`; format modules provide railway one-call `json.load`/`json.save`, `csv.load`/`csv.save`, `hex.load`/`hex.save`, and Verilog `$readmemh`/`$readmemb` `hex.readmem`/`hex.writemem` (with pure string codecs `hex.parseMem`/`hex.formatMem` available in all profiles). Schema-driven `json.decodeAs<T>(text)` and `csv.decodeAs<T>(text)` validate records, optional fields, nested lists/dicts, and enums at runtime against the checked static type, returning `Result<T, DecodeError>` with exact field paths (`$.boards[0].baud`, `row 1.hours`).
+9. **Nominal Newtypes, Integer/Bitmask Enums & Static Extension Functions:** `type TaskId integer` defines a zero-overhead nominal type distinct from `integer` (explicitly converted via `TaskId(x)` / `integer(t)`). `enum Flags : integer { A = 1 << iota, B = 1 << iota }` folds members to integer constants at compile time with bitwise ops and exhaustive `match`. `fn Type.method(...) -> Ret { ... }` binds a lexically scoped extension method statically at compile time with zero runtime metatables (safe in `--hermetic` and `Cameo.Embed`); real methods on the receiver type take precedence.
+10. **Control Flow, Cleanup & Range Ergonomics:** `defer` executes LIFO on every exit from its enclosing block (evaluating `return` values first; `return`/`break`/`continue` cannot escape a `defer`). `guard` enforces that its `else` block exits scope and narrows bindings/facts for the rest of the enclosing block. `if let x = expr { ... }` narrows non-nil `x` inside the `then` branch. `for i in a..b` (half-open) / `a..=b` (inclusive) and `x in a..b` / `a..=b` lower directly to integer loops/comparisons.
+11. **Concurrency, I/O Contracts, Error Wrapping & Testing:** `Context` (`background`, `withCancel`, `withTimeout`, `deriveCancel`, `deriveTimeout`, `await`, `select`), `TaskScope` (`run`, `errGroup`), and `Future.race` provide structured cancellation and deadlines. Structural `Reader`/`Writer`/`Closer` interfaces unify `FILE`, hermetic `BytesBuffer`, and user records via `BytesBuffer.copy` / `io.copy`. `Error.wrap`/`unwrap`/`root`/`is`/`chain` and `Result.withContext(msg)` attach context while preserving typed causes. `test.case`/`table`/`expect`/`expectEq`/`expectErr`/`summary`/`bench` provide built-in table-driven subtests and microbenchmarks.
 
 ---
 
@@ -181,10 +190,12 @@ When running in `Hermetic` mode:
 
 | Feature | Host / Hermetic Cameo 1.0 | `Cameo.Embed` (`CEMB` v1 / C++20 `StaticVm`) |
 | --- | --- | --- |
-| `fn`, `let`, `var`, default/named args, `if` expr, `enum`, `record`, `mut record` | Supported | Supported (zero-heap static tables) |
+| `fn`, `let`, `var`, default/named args, `if` expr, `defer`, `guard`, `if let`, range `for`/`in`, labeled loops | Supported | Supported (zero-heap static lowering) |
+| `enum` (string & `iota` integer/bitmask), distinct newtypes (`type T U`), static `fn Type.method(...)` extensions | Supported | Supported (zero-overhead compile-time lowering) |
+| `record`, `mut record` (including inline `fn` & `static fn` methods) | Supported | Supported (statically devirtualized, zero metatables) |
 | Non-recursive scalar-payload `union` + exhaustive `match` | Supported | Supported (lowered to tagged static tables, zero heap) |
 | `match` (literals, ranges, enums, union cases, guards) | Supported | Supported |
-| `Ptr`, `axi.*`, `dbg.*`, `rtos.*`, fixed arrays `{ ... }` | Host simulation (`SimulatedEmbedHost`) | Native zero-heap C++20 opcodes |
+| `Ptr` (incl. `try_read*`, `read*s`), `peek*`/`poke*`, `MemView` (`slice`/`sub`/`fill8`/`copy_from`/`equals`/`crc32`/`hexdump`), `axi.*`, `dbg.*`, `rtos.*`, fixed arrays `{ ... }` | Host simulation (`SimulatedEmbedHost`) | Native zero-heap C++20 opcodes & `.bss` pools |
 | `List`, `Dict`, `Set`, comprehensions, slicing `x[a:b]` | Supported | Rejected (`CAMEOEMB001`) |
 | Recursive/generic/heap-payload `union`, `with { ... }`, `units`, `safenum`, `{K: V}` maps | Supported | Rejected (`CAMEOEMB001` / `CAMEOEMB018`) |
 | Floats / `math.*` | Supported | Disabled by default (`--floats` opts in) |
@@ -198,7 +209,7 @@ When running in `Hermetic` mode:
 - `cameo run [--hermetic|--sandboxed] [--jit] [--max-steps N] [--timeout S] <file.cameo> [args...]` — execute script.
 - `cameo fmt [--check] [--migrate] <file.cameo>...` — canonical 4-space formatter.
 - `cameo test [--json] <file.cameo>...` — isolated test runner.
-- `cameo lsp` — JSON-RPC 2.0 Language Server over stdio (diagnostics, hover, go-to-definition, completion, signature help, formatting).
+- `cameo lsp` — JSON-RPC 2.0 Language Server over stdio (diagnostics, hover, go-to-definition, references, prepareRename/rename, codeAction quick-fixes, completion, signature help, formatting).
 - `cameo embed [...] <file.cameo>` — static `CEMB` v1 compiler, C++20 `.rodata` header/hex/map emitter, SVD regmap generator, FST trace exporter, and UART uploader.
 - `cameo repl [--sandboxed|--hermetic]` / `cameo dump` / `cameo -e|-n|-p`.
 

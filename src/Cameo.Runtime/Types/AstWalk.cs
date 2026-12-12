@@ -93,6 +93,7 @@ internal static class AstWalk
                     if (arm.ExprBody != null) yield return arm.ExprBody;
                 }
                 break;
+            case CameoRangeCheckExpr rc: yield return rc.Value; yield return rc.Low; yield return rc.High; break;
             case BinaryExpr b: yield return b.Left; yield return b.Right; break;
             case UnaryExpr u: yield return u.Operand; break;
             case ParenExpr p: yield return p.Inner; break;

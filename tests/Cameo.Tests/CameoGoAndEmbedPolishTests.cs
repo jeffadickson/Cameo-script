@@ -909,4 +909,194 @@ public sealed class CameoGoAndEmbedPolishTests
         Assert.Contains("\"codeActionProvider\":true", responseText);
         Assert.Contains("\"newText\":\"total\"", responseText);
     }
+
+    // =========================================================================
+    // 15. Swift `guard` & optional-binding `if let x = expr { ... }`
+    // =========================================================================
+
+    [Fact]
+    public void Swift_guard_and_optional_if_let_narrow_and_enforce_scope_exit()
+    {
+        using var engine = CreateEngine(CameoLibraries.Hermetic);
+        Value[] res = engine.RunString("""
+            fn findPort(id: integer) -> integer | nil {
+                if id == 1 { return 8080 }
+                return nil
+            }
+
+            fn probe(id: integer) -> integer, boolean {
+                if id == 2 { return 42, true }
+                return 0, false
+            }
+
+            fn resolvePort(id: integer) -> integer {
+                guard id > 0 else {
+                    return -1
+                }
+                guard let port = findPort(id) else {
+                    if let p, ok = probe(id); ok {
+                        return p
+                    }
+                    return -2
+                }
+                // `port` is narrowed to non-nil integer here!
+                return port + 1
+            }
+
+            fn optIfLet(id: integer) -> integer {
+                if let p = findPort(id) {
+                    return p * 2
+                } else {
+                    return 0
+                }
+            }
+
+            fn guardWithCond(id: integer) -> integer {
+                guard let v, ok = probe(id); ok else {
+                    return -9
+                }
+                return v + 8
+            }
+
+            return resolvePort(0), resolvePort(1), resolvePort(2), resolvePort(3), optIfLet(1), optIfLet(9), guardWithCond(2), guardWithCond(5)
+            """);
+
+        Assert.Equal(-1L, res[0].I);
+        Assert.Equal(8081L, res[1].I);
+        Assert.Equal(42L, res[2].I);
+        Assert.Equal(-2L, res[3].I);
+        Assert.Equal(16160L, res[4].I);
+        Assert.Equal(0L, res[5].I);
+        Assert.Equal(50L, res[6].I);
+        Assert.Equal(-9L, res[7].I);
+
+        // `guard` whose `else` block falls through must fail at compile time
+        var fallthroughErr = engine.Check("""
+            fn bad(x: integer) -> integer {
+                guard x > 0 else {
+                    let _ = x
+                }
+                return x
+            }
+            """);
+        Assert.Contains(fallthroughErr, d => d.Message.Contains("guard 'else' body must transfer control", StringComparison.OrdinalIgnoreCase));
+    }
+
+    // =========================================================================
+    // 16. Range `for i in 0..n` / `0..=n` & `x in 0..=100` / `x !in 0..n`
+    // =========================================================================
+
+    [Fact]
+    public void Range_for_loops_and_range_in_checks_evaluate_cleanly_and_once()
+    {
+        using var engine = CreateEngine(CameoLibraries.Hermetic);
+        Value[] res = engine.RunString("""
+            var halfOpenSum = 0
+            for i in 0..5 {
+                halfOpenSum += i
+            }
+            var inclusiveSum = 0
+            for i in 1..=4 {
+                inclusiveSum += i
+            }
+
+            var calls = 0
+            fn nextVal() -> integer {
+                calls += 1
+                return 10
+            }
+
+            let inIncl = nextVal() in 0..=10
+            let inHalf = 10 in 0..10
+            let inHalfOk = 9 in 0..10
+            let notIn = 25 !in 0..=20
+            return halfOpenSum, inclusiveSum, calls, inIncl, inHalf, inHalfOk, notIn
+            """);
+
+        Assert.Equal(10L, res[0].I);  // 0+1+2+3+4
+        Assert.Equal(10L, res[1].I);  // 1+2+3+4
+        Assert.Equal(1L, res[2].I);   // nextVal() evaluated only once!
+        Assert.True(res[3].AsBool);
+        Assert.False(res[4].AsBool);
+        Assert.True(res[5].AsBool);
+        Assert.True(res[6].AsBool);
+    }
+
+    // =========================================================================
+    // 17. Kotlin-style compile-time extension functions (hermetic + Cameo.Embed)
+    // =========================================================================
+
+    [Fact]
+    public void Compile_time_extension_functions_work_hermetically_and_in_Cameo_Embed()
+    {
+        // Hermetic host Cameo (frozen stdlib untouched!)
+        using var engine = CreateEngine(CameoLibraries.Hermetic);
+        Value[] res = engine.RunString("""
+            fn string.shout() -> string {
+                return self.upper() .. "!"
+            }
+
+            fn List<integer>.sumScaled(k: integer) -> integer {
+                var acc = 0
+                for v in self {
+                    acc += v * k
+                }
+                return acc
+            }
+
+            let xs: List<integer> = [1, 2, 3, 4]
+            return "cameo".shout(), xs.sumScaled(10)
+            """);
+
+        Assert.Equal("CAMEO!", res[0].AsString);
+        Assert.Equal(100L, res[1].I);
+
+        // Zero-metatable, zero-heap Cameo.Embed with `fn MemView.readBe32`, `guard`, and range `for`/`in`!
+        string embedSrc = """
+            fn MemView.readBe32(off: integer) -> integer {
+                let b0 = self.read8(off)
+                let b1 = self.read8(off + 1)
+                let b2 = self.read8(off + 2)
+                let b3 = self.read8(off + 3)
+                return (b0 << 24) | (b1 << 16) | (b2 << 8) | b3
+            }
+
+            export fn test_swift_kotlin_embed() -> integer {
+                let view = ptr(0x20000000).slice(8)
+                for i in 0..4 {
+                    guard view.write8(i, 0x10 + i) else {
+                        return -1
+                    }
+                }
+                let be = view.readBe32(0)
+                guard be in 0x10111213..=0x10111213 else {
+                    return -2
+                }
+                var sum = 0
+                for i in 0..=3 {
+                    guard let b, ok = view.try_read8(i); ok else {
+                        return -3
+                    }
+                    if b in 0x10..0x14 {
+                        sum += b
+                    }
+                }
+                return sum
+            }
+            """;
+
+        EmbedCompileResult compiled = EmbedCompiler.Compile(embedSrc, "swift_kotlin_embed.cameo");
+        Assert.True(compiled.Success, string.Join("\n", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+
+        var sim = new SimulatedEmbedHost();
+        sim.AddWindow(0x20000000, 64, EmbedMemoryPerms.Read | EmbedMemoryPerms.Write | EmbedMemoryPerms.Ram);
+        using var hostEngine = new CameoEngine();
+        sim.Install(hostEngine.Runtime);
+        Value[] modVals = hostEngine.RunString(embedSrc, "swift_kotlin_embed.cameo");
+        var exports = Assert.IsType<Table>(modVals[0].O);
+        Value fn = exports.GetStr("test_swift_kotlin_embed");
+        Value[] hostRes = hostEngine.Runtime.State.Call(fn, ReadOnlySpan<Value>.Empty);
+        // 0x10 + 0x11 + 0x12 + 0x13 = 16 + 17 + 18 + 19 = 70
+        Assert.Equal(70L, hostRes[0].I);
+    }
 }

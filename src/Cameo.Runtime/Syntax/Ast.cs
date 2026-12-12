@@ -269,6 +269,10 @@ public sealed class CallExpr : Expr
     public string? DecodedSchemaJson;
     /// <summary>Resolved record type name for static devirtualization of inline record methods in <c>Cameo.Embed</c>.</summary>
     public string? DevirtRecordName;
+    /// <summary>Resolved local function symbol name for Kotlin-style compile-time extension function calls.</summary>
+    public string? ExtensionCalleeName;
+    /// <summary>Synthetic callee reference resolved by <see cref="Compiler.Resolver"/> for extension function calls.</summary>
+    public NameExpr? ExtensionCalleeRef;
 }
 
 /// <summary><c>obj:name(args)</c></summary>
@@ -446,10 +450,22 @@ public enum BinaryOp
     BAnd, BOr, BXor, Shl, Shr, AShr,
 }
 
+/// <summary>Cameo numeric range membership expression: <c>x in lo..=hi</c> or <c>x !in lo..hi</c>.</summary>
+public sealed class CameoRangeCheckExpr : Expr
+{
+    public Expr Value = null!;
+    public Expr Low = null!;
+    public Expr High = null!;
+    public bool Inclusive;
+    public bool Negated;
+}
+
 public sealed class BinaryExpr : Expr
 {
     public BinaryOp Op;
     public Expr Left = null!, Right = null!;
+    /// <summary>Set by the type checker for numeric <c>x in lo..hi</c> / <c>x !in lo..hi</c> half-open range checks.</summary>
+    public bool NumericHalfOpenRange;
 }
 
 public enum UnaryOp { Neg, Not, Len, BNot }
@@ -629,6 +645,8 @@ public sealed class IfStat : Stat
 {
     public List<(Expr Cond, Block Body)> Clauses = new();
     public Block? Else;
+    /// <summary>True when lowered from Swift-style <c>guard ... else { ... }</c>; the checker verifies the body always exits scope.</summary>
+    public bool IsGuardElse;
 }
 
 public sealed class ForNumStat : Stat
@@ -665,6 +683,10 @@ public sealed class LocalFunctionStat : Stat
 {
     public AttribName Name = null!;
     public FunctionBody Body = null!;
+    /// <summary>Receiver type for Kotlin-style compile-time extension functions (<c>fn Type.method(...)</c>).</summary>
+    public TypeNode? ExtensionReceiverType;
+    /// <summary>Extension method name (<c>method</c> in <c>fn Type.method(...)</c>).</summary>
+    public string? ExtensionMethodName;
 }
 
 public sealed class GlobalFunctionStat : Stat

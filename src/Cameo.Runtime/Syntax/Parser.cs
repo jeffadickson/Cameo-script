@@ -230,6 +230,18 @@ public sealed partial class Parser
                     block.Stats.Add(At(new LabelStat { Name = lbl.Text, IsCameoLoopLabel = true }, lbl));
                     continue;
                 }
+                if (AtCameoGuard())
+                {
+                    EnterLevel();
+                    try
+                    {
+                        var seq = ParseCameoGuardSequence();
+                        if (hoist.Count > 0) block.Stats.AddRange(hoist);
+                        block.Stats.AddRange(seq);
+                    }
+                    finally { _levels--; }
+                    continue;
+                }
                 if (AtCameoLet())
                 {
                     EnterLevel();
@@ -616,7 +628,45 @@ public sealed partial class Parser
             f.Names.Add(At(new AttribName { Name = n.Text }, n));
         }
         ExpectKw("in");
-        f.Exprs = ParseControlExprList("do");
+        if (_allowExpressionFunctions && f.Names.Count == 1)
+        {
+            Expr first = ParseControlExpr("do");
+            if (AcceptOp("..="))
+            {
+                Expr hi = ParseControlExpr("do");
+                var numFor = At(new ForNumStat
+                {
+                    Var = f.Names[0],
+                    Start = first,
+                    Limit = hi,
+                    Body = ParseControlBody("do", "for", t),
+                }, t);
+                return numFor;
+            }
+            if (!IsOp(",") && first is BinaryExpr { Op: BinaryOp.Concat } rangeBin
+                && rangeBin.Left is not StringExpr && rangeBin.Right is not StringExpr)
+            {
+                var numFor = At(new ForNumStat
+                {
+                    Var = f.Names[0],
+                    Start = rangeBin.Left,
+                    Limit = At(new BinaryExpr
+                    {
+                        Left = rangeBin.Right,
+                        Op = BinaryOp.Sub,
+                        Right = At(new NumberExpr { IsInteger = true, IntValue = 1 }, t),
+                    }, t),
+                    Body = ParseControlBody("do", "for", t),
+                }, t);
+                return numFor;
+            }
+            f.Exprs.Add(first);
+            while (AcceptOp(",")) f.Exprs.Add(ParseControlExpr("do"));
+        }
+        else
+        {
+            f.Exprs = ParseControlExprList("do");
+        }
         f.CameoForIn = _allowExpressionFunctions && f.Exprs.Count == 1;
         f.Body = ParseControlBody("do", "for", t);
         return f;
@@ -1265,7 +1315,22 @@ public sealed partial class Parser
             {
                 _p += 2;
                 Expr right = ParseSubExpr(CameoComparePriority);
-                left = At(new BinaryExpr { Op = BinaryOp.NotIn, Left = left, Right = right }, ot);
+                if (AcceptOp("..="))
+                {
+                    Expr hi = ParseSubExpr(CameoComparePriority);
+                    left = At(new CameoRangeCheckExpr
+                    {
+                        Value = left,
+                        Low = right,
+                        High = hi,
+                        Inclusive = true,
+                        Negated = true,
+                    }, ot);
+                }
+                else
+                {
+                    left = At(new BinaryExpr { Op = BinaryOp.NotIn, Left = left, Right = right }, ot);
+                }
                 uop = null;
                 continue;
             }
@@ -1282,6 +1347,20 @@ public sealed partial class Parser
             Expr rhs;
             try { rhs = ParseSubExpr(rp); }
             finally { _allowTryHoist = prevHoist; }
+            if (_allowExpressionFunctions && op is BinaryOp.In or BinaryOp.NotIn && AcceptOp("..="))
+            {
+                Expr hi = ParseSubExpr(rp);
+                left = At(new CameoRangeCheckExpr
+                {
+                    Value = left,
+                    Low = rhs,
+                    High = hi,
+                    Inclusive = true,
+                    Negated = op == BinaryOp.NotIn,
+                }, ot);
+                uop = null;
+                continue;
+            }
             left = At(new BinaryExpr { Op = op, Left = left, Right = rhs }, ot);
             uop = null;
         }

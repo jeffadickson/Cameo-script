@@ -268,11 +268,15 @@ public sealed partial class TypeChecker
             case LocalFunctionStat s:
                 {
                     Scope scope = _scope;
-                    CheckFunction(s.Body, null, null, sig =>
+                    TType? extRecv = s.ExtensionReceiverType != null ? ResolveType(s.ExtensionReceiverType, scope) : null;
+                    CheckFunction(s.Body, null, extRecv, sig =>
                     {
                         var fv = new VarInfo { Name = s.Name.Name, Type = sig };
-                        Track(scope, fv, s.Name, "function", s);
+                        if (s.ExtensionMethodName == null)
+                            Track(scope, fv, s.Name, "function", s);
                         scope.Declare(fv);
+                        if (extRecv != null && s.ExtensionMethodName != null)
+                            (scope.Extensions ??= new()).Add((extRecv, s.ExtensionMethodName, s.Name.Name, sig));
                     }, null, true);
                     break;
                 }
@@ -644,8 +648,10 @@ public sealed partial class TypeChecker
             MergeBranches(s, branchScopes, branchBlocks, chain, saved);
         }
         finally { _scope = saved; }
-        // when every branch returns, the code after the `if` runs only if all conditions were false
-        if (s.Else == null && s.Clauses.All(c => BlockReturns(c.Body)))
+        if (s.IsGuardElse && s.Clauses.Count > 0 && !BlockExits(s.Clauses[0].Body))
+            Err(s, "guard 'else' body must transfer control out of the current scope (return, break, continue, or error)");
+        // when every branch exits, the code after the `if` runs only if all conditions were false
+        if (s.Else == null && s.Clauses.All(c => BlockExits(c.Body)))
         {
             var seen = new HashSet<string>();
             for (Scope? sc = chain; sc != null && sc != saved; sc = sc.Parent)
@@ -654,15 +660,18 @@ public sealed partial class TypeChecker
         }
     }
 
-    private static bool BlockReturns(Block b)
+    private static bool BlockExits(Block b)
     {
         if (b.Stats.Count == 0) return false;
         Stat last = b.Stats[^1];
-        if (last is ReturnStat) return true;
-        if (last is IfStat i) return i.Clauses.All(c => BlockReturns(c.Body)) && (i.Else == null || BlockReturns(i.Else));
-        if (last is DoStat d) return BlockReturns(d.Body);
+        if (last is ReturnStat or BreakStat or ContinueStat or GotoStat) return true;
+        if (last is CallStat { Call: CallExpr { Callee: NameExpr { Name: "error" } } }) return true;
+        if (last is IfStat i) return i.Clauses.All(c => BlockExits(c.Body)) && (i.Else != null && BlockExits(i.Else));
+        if (last is DoStat d) return BlockExits(d.Body);
         return false;
     }
+
+    private static bool BlockReturns(Block b) => BlockExits(b);
 
     /// <summary>A scope in which all flow-narrowed variables are back to their declared types
     /// (used for loop and function bodies, where narrowing from before may not hold).</summary>

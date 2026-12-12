@@ -40,6 +40,8 @@ internal sealed class Scope
     public HashSet<string>? Labels;
     public HashSet<string>? UsedLabels;
     public bool FuncBoundary;
+    /// <summary>Kotlin-style compile-time extension functions declared in this lexical scope.</summary>
+    public List<(TType Receiver, string MethodName, string LocalFuncName, FuncType Sig)>? Extensions;
     public Scope(Scope? parent) { Parent = parent; }
     public VarInfo? Lookup(string name)
     {

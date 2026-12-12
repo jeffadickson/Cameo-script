@@ -511,6 +511,77 @@ public sealed partial class Parser
         return diags;
     }
 
+    private bool AtCameoGuard()
+    {
+        if (!_allowExpressionFunctions || !IsName("guard")) return false;
+        Token next = PeekTok();
+        if (next.Line != Cur.Line) return false;
+        if (TokIsName(next) && next.Text is "let" or "var") return true;
+        if (next.Kind == TokenKind.Op && next.Text is "=" or "," or "." or ":" or "[" or "+=" or "-=" or "*=" or "/=" or "~/=" or "%=" or "^=" or "**=" or "..=" or "&=" or "|=" or "<<=" or ">>=" or ">>>=")
+            return false;
+        // Scan forward on the same/following lines to see if `else {` follows before a statement terminator
+        int depth = 0;
+        for (int i = _p + 1; i < _toks.Count; i++)
+        {
+            Token tk = _toks[i];
+            if (tk.Kind == TokenKind.Eof) return false;
+            if (tk.Kind == TokenKind.Op)
+            {
+                if (tk.Text is "(" or "[" or "{") depth++;
+                else if (tk.Text is ")" or "]" or "}") { if (depth == 0) return false; depth--; }
+            }
+            else if (depth == 0 && tk.Kind == TokenKind.Keyword && tk.Text == "else" && i + 1 < _toks.Count && TokIsOp(_toks[i + 1], "{"))
+            {
+                return true;
+            }
+            if (depth == 0 && tk.Line > Cur.Line && tk.Kind != TokenKind.Keyword)
+                return false;
+        }
+        return false;
+    }
+
+    private List<Stat> ParseCameoGuardSequence()
+    {
+        Token start = _toks[_p++]; // guard
+        if (AtCameoLet() || AtCameoVar())
+        {
+            List<Stat> initStats = AtCameoLet() ? ParseCameoLetSequence(allowTry: true) : ParseCameoVarSequence(allowTry: true);
+            Expr failCond;
+            if (AcceptOp(";"))
+            {
+                Expr cond = ParseExpr();
+                failCond = At(new UnaryExpr { Op = UnaryOp.Not, Operand = At(new ParenExpr { Inner = cond }, start) }, start);
+            }
+            else
+            {
+                if (initStats[^1] is not LocalStat { Names.Count: 1 } ls)
+                    throw Error("guard optional binding without '; condition' requires a single binding name", start);
+                string boundName = ls.Names[0].Name;
+                failCond = At(new BinaryExpr
+                {
+                    Left = At(new NameExpr { Name = boundName }, start),
+                    Op = BinaryOp.Eq,
+                    Right = At(new NilExpr(), start),
+                }, start);
+            }
+            ExpectKw("else");
+            Block elseBody = ParseBraceBlock();
+            var guardIf = At(new IfStat { IsGuardElse = true }, start);
+            guardIf.Clauses.Add((failCond, elseBody));
+            initStats.Add(guardIf);
+            return initStats;
+        }
+        else
+        {
+            Expr cond = ParseExpr();
+            ExpectKw("else");
+            Block elseBody = ParseBraceBlock();
+            var guardIf = At(new IfStat { IsGuardElse = true }, start);
+            guardIf.Clauses.Add((At(new UnaryExpr { Op = UnaryOp.Not, Operand = At(new ParenExpr { Inner = cond }, start) }, start), elseBody));
+            return [guardIf];
+        }
+    }
+
     private bool AtCameoDefer() => _allowExpressionFunctions && IsName("defer")
         && (TokIsOp(PeekTok(), "{")
             || (PeekTok().Line == Cur.Line && TokIsName(PeekTok())));
@@ -676,9 +747,66 @@ public sealed partial class Parser
         return [declaration];
     }
 
+    private bool TryParseExtensionReceiver(out TypeNode recvType, out Token methodName)
+    {
+        recvType = null!;
+        methodName = default!;
+        // Quick reject: ordinary `fn name(` or `fn name<T>(`
+        if (Cur.Kind != TokenKind.Name) return false;
+        if (TokIsOp(PeekTok(), "(")) return false;
+        int save = _p;
+        var savedToks = new List<Token>(_toks);
+        bool savedBorrowed = _borrowedTokens;
+        try
+        {
+            TypeNode rt = ParseType();
+            if (AcceptOp(".") && Cur.Kind == TokenKind.Name && (TokIsOp(PeekTok(), "(") || TokIsOp(PeekTok(), "<")))
+            {
+                recvType = rt;
+                methodName = _toks[_p++];
+                return true;
+            }
+            // ParseType() greedily consumes dotted names like `string.shout` or `MemView.readBe32`
+            if (rt is NameTypeNode nt && nt.Names.Count >= 2 && nt.TypeArgs == null && (IsOp("(") || IsOp("<")))
+            {
+                Token lastTok = _toks[_p - 1];
+                var recvNames = nt.Names.GetRange(0, nt.Names.Count - 1);
+                recvType = new NameTypeNode { Names = recvNames, Line = nt.Line, Col = nt.Col };
+                methodName = lastTok;
+                return true;
+            }
+        }
+        catch (CameoSyntaxException) { }
+        _p = save;
+        _toks = savedToks;
+        _borrowedTokens = savedBorrowed;
+        return false;
+    }
+
     private Stat ParseCameoFunction()
     {
         Token start = _toks[_p++];
+        if (TryParseExtensionReceiver(out TypeNode recvType, out Token methodName))
+        {
+            string synthName = $"\0ext-{start.Pos}-{methodName.Text}";
+            FunctionBody body = ParseFunctionBody(start, methodName.Text, false, cameo: true);
+            if (body.Params.Count == 0 || body.Params[0].Name != "self")
+            {
+                body.Params.Insert(0, At(new Param
+                {
+                    Name = "self",
+                    Type = recvType,
+                    IsImplicitSelf = true,
+                }, start));
+            }
+            return At(new LocalFunctionStat
+            {
+                Name = At(new AttribName { Name = synthName }, methodName),
+                Body = body,
+                ExtensionReceiverType = recvType,
+                ExtensionMethodName = methodName.Text,
+            }, start);
+        }
         Token name = ExpectName();
         var declaration = At(new LocalFunctionStat { Name = At(new AttribName { Name = name.Text }, name) }, start);
         declaration.Body = ParseFunctionBody(start, name.Text, false, cameo: true);
@@ -1259,14 +1387,37 @@ public sealed partial class Parser
         return statement;
     }
 
-    // Parses Go-style `if let/var ...; cond { ... } else ...`, wrapping the initializer and `if`
-    // in a lexical block so the bound variables are visible across condition, then, and else branches.
+    // Parses Go-style `if let/var ...; cond { ... }` and Swift-style optional-binding `if let x = expr { ... }`,
+    // wrapping the initializer and `if` in a lexical block so bound variables cover condition, then, and else branches.
     private Stat ParseCameoScopedIf(Token ifTok)
     {
-        List<Stat> initStats = AtCameoLet() ? ParseCameoLetSequence(allowTry: true) : ParseCameoVarSequence(allowTry: true);
-        ExpectOp(";");
+        int prevHeader = _headerExpressionDepth;
+        _headerExpressionDepth = _expressionDepth + 1;
+        List<Stat> initStats;
+        try { initStats = AtCameoLet() ? ParseCameoLetSequence(allowTry: true) : ParseCameoVarSequence(allowTry: true); }
+        finally { _headerExpressionDepth = prevHeader; }
+        Expr cond;
+        if (AcceptOp(";"))
+        {
+            cond = ParseControlExpr("then");
+        }
+        else if (IsOp("{"))
+        {
+            // Swift-style optional-binding shorthand: `if let x = maybeExpr { ... }`
+            if (initStats[^1] is not LocalStat { Names.Count: 1 } ls)
+                throw Error("optional-binding 'if let/var' without '; condition' requires a single binding name", ifTok);
+            cond = At(new BinaryExpr
+            {
+                Left = At(new NameExpr { Name = ls.Names[0].Name }, ifTok),
+                Op = BinaryOp.Ne,
+                Right = At(new NilExpr(), ifTok),
+            }, ifTok);
+        }
+        else
+        {
+            throw Error("expected ';' or '{' after 'if let/var' binding", Cur);
+        }
         var ifStat = At(new IfStat(), ifTok);
-        Expr cond = ParseControlExpr("then");
         if (IsKw("then")) throw Error("use '{ ... }' instead of 'then ... end' in Cameo", Cur);
         Stat completed = ParseCameoIfRest(ifTok, ifStat, cond);
         var scopeBlock = At(new Block(), ifTok);
