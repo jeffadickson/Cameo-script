@@ -63,3 +63,9 @@ not branch coverage. check.sh also executes strict, hermetic and JIT modes.
 ReportTests passed 1/1 on Windows with 272/292 module line numbers observed.
 The library regression script passed strict, hermetic and JIT checks.
 Snapshot equality, mutable input aliases, reuse and 1000 appends exercised.
+
+## 007
+
+ReportTests passed 1/1 on Windows with 310/334 module line numbers observed.
+The library regression script passed strict, hermetic and JIT checks.
+Cases include a nested triple fence, injected language newline, empty and uneven rows, pipes, carriage returns and levels 0 and 7.

@@ -138,3 +138,16 @@ RELATIONS:
   VALUE: examples/lib/report.cameo
 - TYPE: File
   VALUE: examples/report-tests.cameo
+
+[REQUIREMENT]
+UID: CAMEO-RR-007
+STATUS: Draft
+TITLE: Normalize tables and headings
+STATEMENT: >>>
+Builders shall preserve extra cells, pad short rows, synthesize missing headings and isolate nested Markdown fences. Rendered heading levels shall be 1 through 6.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: examples/lib/report.cameo
+- TYPE: File
+  VALUE: examples/report-tests.cameo

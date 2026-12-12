@@ -22,6 +22,33 @@ export union Block {
     Callout(kind: string, text: string),
 }
 
+fn headingLevel(level: integer) -> integer {
+    if level < 1 { return 1 }
+    if level > 6 { return 6 }
+    return level
+}
+
+// Snapshot and rectangularize once. Extra cells always get a header.
+fn grid(headers: List<string>, rows: List<List<string>>) -> Block {
+    var width = headers.len()
+    if width == 0 { width = 1 }
+    for row in rows {
+        if row.len() > width { width = row.len() }
+    }
+    var names: List<string> = []
+    for i in 0..width {
+        let label = if i < headers.len() { headers[i] } else { "" }
+        names.push(if label.trim() == "" { $"Column {i + 1}" } else { label })
+    }
+    var data: List<List<string>> = []
+    for row in rows {
+        var copy = row.clone()
+        for _ in row.len()..width { copy.push("") }
+        data.push(copy)
+    }
+    return Block.Table(names, data)
+}
+
 export record Report {
     title: string
     subtitle?: string
@@ -49,7 +76,7 @@ export record Report {
     }
 
     fn table(headers: List<string>, rows: List<List<string>>) -> Report {
-        let t = Block.Table(headers.clone(), rows.map((row) => row.clone()))
+        let t = grid(headers, rows)
         return self with { blocks = self.blocks + [t] }
     }
 
@@ -90,7 +117,7 @@ export mut record ReportBuilder {
     }
 
     fn table(headers: List<string>, rows: List<List<string>>) {
-        self.blocks.push(Block.Table(headers.clone(), rows.map((row) => row.clone())))
+        self.blocks.push(grid(headers, rows))
     }
 
     fn code(text: string, language: string = "") {
@@ -149,10 +176,34 @@ fn htmlEsc(s: string) -> string {
     return d
 }
 
+fn singleLine(s: string) -> string {
+    let flat = s.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+    return flat
+}
+
 fn mdCell(s: string) -> string {
-    let p = s.replace("|", "\\|")
-    let n = p.replace("\n", " ")
-    return n
+    let p = s.replace("\\", "\\\\").replace("|", "\\|")
+    return singleLine(p)
+}
+
+fn separator(s: string) -> string {
+    return "-".rep(if s.len() < 3 { 3 } else { s.len() })
+}
+
+// Scan only when needed. string.byte follows the Lua 1-based byte convention.
+fn fenceFor(text: string) -> string {
+    if !text.contains("```") { return "```" }
+    var width = 3
+    var run = 0
+    for i in 1..=text.len() {
+        if string.byte(text, i) == 96 {
+            run += 1
+            if run >= width { width = run + 1 }
+        } else {
+            run = 0
+        }
+    }
+    return "`".rep(width)
 }
 
 fn joinedValue(m: Metric) -> string {
@@ -165,7 +216,7 @@ fn joinedValue(m: Metric) -> string {
 fn writeTextRow(cells: List<string>, widths: List<integer>, w: Writer) {
     var line = "   "
     for i in 0..widths.len() {
-        let cell = if i < cells.len() { cells[i] } else { "" }
+        let cell = if i < cells.len() { singleLine(cells[i]) } else { "" }
         if i + 1 < widths.len() {
             line = line .. cell.padEnd(widths[i], " ") .. "  "
         } else {
@@ -177,7 +228,8 @@ fn writeTextRow(cells: List<string>, widths: List<integer>, w: Writer) {
 
 fn writeTextBlock(b: Block, w: Writer) {
     match b {
-        Block.Heading(text, level) => {
+        Block.Heading(text, requested) => {
+            let level = headingLevel(requested)
             let bar = if level <= 1 { "=".rep(text.len()) } else { "-".rep(text.len()) }
             w.write($"\n {text}\n {bar}\n")
         }
@@ -191,9 +243,12 @@ fn writeTextBlock(b: Block, w: Writer) {
             }
             var widths: List<integer> = []
             for i in 0..n {
-                var wide = if i < headers.len() { headers[i].len() } else { 0 }
+                var wide = if i < headers.len() { singleLine(headers[i]).len() } else { 0 }
                 for row in rows {
-                    if i < row.len() && row[i].len() > wide { wide = row[i].len() }
+                    if i < row.len() {
+                        let size = singleLine(row[i]).len()
+                        if size > wide { wide = size }
+                    }
                 }
                 widths.push(wide)
             }
@@ -244,7 +299,8 @@ fn writeText(r: Report, w: Writer) {
 
 fn writeMarkdownBlock(b: Block, w: Writer) {
     match b {
-        Block.Heading(text, level) => {
+        Block.Heading(text, requested) => {
+            let level = headingLevel(requested)
             w.write($"\n{"#".rep(level)} {text}\n")
         }
         Block.Paragraph(text) => {
@@ -253,17 +309,15 @@ fn writeMarkdownBlock(b: Block, w: Writer) {
         Block.Table(headers, rows) => {
             w.write("\n")
             w.write($"| {headers.map((h) => mdCell(h)).join(" | ")} |\n")
-            w.write($"| {headers.map((h) => "-".rep(h.len())).join(" | ")} |\n")
+            w.write($"| {headers.map((h) => separator(h)).join(" | ")} |\n")
             for row in rows {
                 w.write($"| {row.map((c) => mdCell(c)).join(" | ")} |\n")
             }
         }
         Block.Code(text, language) => {
-            if language == "" {
-                w.write($"\n```\n{text}\n```\n")
-            } else {
-                w.write($"\n```{language}\n{text}\n```\n")
-            }
+            let fence = fenceFor(text)
+            let info = if language.contains("`") || language.contains("\r") || language.contains("\n") { "" } else { language }
+            w.write($"\n{fence}{info}\n{text}\n{fence}\n")
         }
         Block.Callout(kind, text) => {
             w.write($"\n> **{kind}**: {text}\n")
@@ -287,7 +341,7 @@ fn writeMarkdown(r: Report, w: Writer) {
         let heads: List<string> = ["Metric", "Value"]
         w.write("\n")
         w.write($"| {heads.join(" | ")} |\n")
-        w.write($"| {heads.map((h) => "-".rep(h.len())).join(" | ")} |\n")
+        w.write($"| {heads.map((h) => separator(h)).join(" | ")} |\n")
         for m in r.metrics {
             w.write($"| {mdCell(m.name)} | {mdCell(joinedValue(m))} |\n")
         }
@@ -314,10 +368,9 @@ aside { border-left: 0.25rem solid #888; background: rgba(127, 127, 127, 0.1); p
 
 fn writeHtmlBlock(b: Block, w: Writer) {
     match b {
-        Block.Heading(text, level) => {
-            var h = level
-            if h < 1 { h = 1 }
-            if h > 6 { h = 6 }
+        Block.Heading(text, requested) => {
+            let level = headingLevel(requested)
+            let h = level
             w.write($"\n<h{h}>{htmlEsc(text)}</h{h}>\n")
         }
         Block.Paragraph(text) => {
@@ -389,7 +442,8 @@ fn writeHtml(r: Report, w: Writer) {
 
 fn writeJsonBlock(b: Block, w: Writer) {
     match b {
-        Block.Heading(text, level) => {
+        Block.Heading(text, requested) => {
+            let level = headingLevel(requested)
             w.write($"{{\"type\":\"heading\",\"level\":{level},\"text\":{jq(text)}}}")
         }
         Block.Paragraph(text) => {

@@ -1,5 +1,5 @@
 // Hermetic regressions. An uncaught expectation fails the CLI and the host test.
-import { create, renderJson, builder } from "lib.report"
+import { create, renderJson, builder, renderMarkdown, renderText, renderHtml } from "lib.report"
 
 // Embedded quotes, control characters, an empty cell and Unicode must survive
 // the nested List encoder. Compare decoded fields with the source directly.
@@ -32,3 +32,17 @@ test.expectEq(batch.build().blocks.len(), 5, "continued construction")
 let bulk = builder("Bulk")
 for i in 0..1000 { bulk.paragraph($"line {i}") }
 test.expectEq(bulk.build().blocks.len(), 1000, "bulk")
+
+// Boundary cases from the review, including Markdown nested in Markdown.
+let edge = create("Edges").heading("Out", 7).heading("Low", 0).table(["", "B"], [["x", "y", "lost"], ["a|b\rc"]]).code("a\n```\nb", "md")
+let md = renderMarkdown(edge)
+test.expect(md.contains("###### Out\n"), "upper heading")
+test.expect(md.contains("\n# Low\n"), "lower heading")
+test.expect(md.contains("````md\na\n```\nb\n````"), "adaptive fence")
+test.expect(md.contains("| Column 1 | B | Column 3 |"), "blank and missing headers")
+test.expect(md.contains("| a\\|b c |  |  |"), "escaped short row")
+test.expect(renderText(edge).contains("lost"), "text retains extra cells")
+test.expect(renderHtml(edge).contains("<h6>Out</h6>"), "HTML heading")
+test.expect(renderJson(edge).contains("\"level\":6"), "JSON heading")
+test.expect(!renderMarkdown(create("T").code("ok", "a\nb")).contains("a\nb"), "unsafe info")
+test.expect(renderMarkdown(create("E").table([], [])).contains("Column 1"), "empty grid")
