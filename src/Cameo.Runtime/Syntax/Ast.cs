@@ -318,6 +318,8 @@ public sealed class TableExpr : Expr
 /// <summary>Cameo list literal: <c>[e1, e2, ...]</c> (creates a C#-backed <c>List&lt;T&gt;</c>).</summary>
 public sealed class CameoListExpr : Expr
 {
+    /// <summary>Positions copied as ranges into the fresh list, in evaluation order.</summary>
+    public HashSet<int>? Spreads;
     public List<Expr> Items = new();
 }
 

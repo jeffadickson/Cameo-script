@@ -1519,8 +1519,12 @@ public sealed partial class Parser
         Token open = ExpectOp("[");
         if (AcceptOp("]"))
             return At(new CameoListExpr(), open);
+        // Bare ... still denotes varargs. Spread operands are names, lists or grouped expressions.
+        bool Spread() => IsOp("...") && (TokIsName(PeekTok()) || TokIsOp(PeekTok(), "[") ||
+            TokIsOp(PeekTok(), "(")) && AcceptOp("...");
+        bool spread = Spread();
         Expr first = ParseExpr();
-        if (IsKw("for"))
+        if (!spread && IsKw("for"))
         {
             List<CompClause> clauses = ParseCompClauses();
             ExpectClose("]", "[", open);
@@ -1531,10 +1535,12 @@ public sealed partial class Parser
             }, open);
         }
         var list = At(new CameoListExpr(), open);
+        if (spread) list.Spreads = [0];
         list.Items.Add(first);
         while (AcceptOp(","))
         {
             if (IsOp("]")) break;
+            if (Spread()) (list.Spreads ??= new()).Add(list.Items.Count);
             list.Items.Add(ParseExpr());
         }
         ExpectClose("]", "[", open);

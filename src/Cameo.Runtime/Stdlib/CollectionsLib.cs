@@ -1058,6 +1058,7 @@ public static class CollectionsLib
             l.CheckMutable();
             if (c[1].O is LuaList other)
             {
+                c.L.CheckArrayLength((long)l.Items.Count + other.Items.Count);
                 if (ReferenceEquals(l, other)) l.Items.AddRange(other.Items.ToArray());
                 else l.Items.AddRange(other.Items);
             }

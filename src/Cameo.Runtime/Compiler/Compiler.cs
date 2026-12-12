@@ -1412,7 +1412,7 @@ public sealed class BytecodeCompiler
             if (fnReg != dst) Emit(OpCode.Move, dst, fnReg);
             return;
         }
-        if (l.Items.Count <= 50)
+        if (l.Spreads == null && l.Items.Count <= 50)
         {
             int fnReg = Alloc();
             Emit(OpCode.GetGlobal, fnReg, KString("List"));
@@ -1438,17 +1438,20 @@ public sealed class BytecodeCompiler
             if (fnReg != dst) Emit(OpCode.Move, dst, fnReg);
             return;
         }
-        // Large list literal: construct List.new() and push each item to keep register pressure O(1).
+        // Reserve the known scalar length. Copy each range before evaluating the next
+        // expression, even when that expression changes a previously spread list.
         int resReg = Alloc();
         Emit(OpCode.GetGlobal, resReg, KString("List"));
         Emit(OpCode.GetField, resReg, resReg, KString("new"));
-        Emit(OpCode.Call, resReg, 1, 2);
-        foreach (Expr item in l.Items)
+        Emit(OpCode.LoadInt, Alloc(), l.Items.Count - (l.Spreads?.Count ?? 0));
+        Emit(OpCode.Call, resReg, 2, 2);
+        _fs.FreeReg = resReg + 1;
+        for (int i = 0; i < l.Items.Count; i++)
         {
             int callBase = _fs.FreeReg;
             Alloc(3);
-            Emit(OpCode.Self, callBase, resReg, KString("push"));
-            ExprTo(item, callBase + 2);
+            Emit(OpCode.Self, callBase, resReg, KString(l.Spreads?.Contains(i) == true ? "extend" : "push"));
+            ExprTo(l.Items[i], callBase + 2);
             Emit(OpCode.Call, callBase, 3, 1);
             _fs.FreeReg = callBase;
         }

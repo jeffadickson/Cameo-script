@@ -8,6 +8,34 @@ namespace Cameo.Tests;
 /// <summary>New syntax is confined to Cameo, preserves captures and checks source arity.</summary>
 public class CameoSyntaxTests
 {
+    [Fact]
+    public void SpreadPreservesAliasesAndCopiesBeforeLaterEffects()
+    {
+        using var engine = new CameoEngine();
+        var result = engine.RunString("""
+            let xs = [1, 2]
+            let alias = xs
+            fn change() -> integer { xs.push(3) return 4 }
+            let ys: List<integer> = [0, ...xs, change(), ...alias, ...[5]]
+            freeze(xs)
+            let zs = [...xs, ...ys]
+            zs.push(6)
+            return json.encode(zs), json.encode(xs)
+            """);
+        Assert.Equal("[1,2,3,0,1,2,4,1,2,3,5,6]", result[0].ToText());
+        Assert.Equal("[1,2,3]", result[1].ToText());
+    }
+
+    [Theory]
+    [InlineData("let xs = 4 return [...xs]")]
+    [InlineData("let xs: List<integer> = [...[\"x\"]]")]
+    [InlineData("let xs = [...[1] for x in [2]]")]
+    public void RejectInvalidSpread(string source)
+    {
+        using var engine = new CameoEngine();
+        Assert.IsType<CompileFailed>(engine.TryRunString(source).Value);
+    }
+
     [Theory]
     [InlineData("let f = () => 42 return f()", 42)]
     [InlineData("let f = (x: integer, y: integer) => x + y return f(19, 23)", 42)]

@@ -257,9 +257,17 @@ public sealed partial class TypeChecker
                 ? new InstType(_listDefinition, [elemExpected ?? PrimType.Unknown])
                 : PrimType.Unknown;
         TType? inferred = null;
-        foreach (Expr item in list.Items)
+        for (int i = 0; i < list.Items.Count; i++)
         {
-            TType t = Widen(CheckExpr(item, elemExpected));
+            Expr item = list.Items[i];
+            bool spread = list.Spreads?.Contains(i) == true;
+            TType t = Widen(CheckExpr(item, spread ? expected : elemExpected));
+            if (spread)
+            {
+                var element = ExpectedListElement(t);
+                if (element == null) Err(item, $"list spread requires a List, got {Disp(t)}");
+                t = element ?? PrimType.Unknown;
+            }
             if (elemExpected != null)
             {
                 AssignCheck(item, t, elemExpected, "in list literal");

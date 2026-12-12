@@ -251,3 +251,26 @@ RELATIONS:
   VALUE: src/Cameo.Cli/Program.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/CameoCommandTests.cs
+
+[REQUIREMENT]
+UID: CAMEO-RR-014
+STATUS: Draft
+TITLE: Ordered list spread
+STATEMENT: >>>
+List literals with ...source shall shallow-copy each list once in evaluation order into a fresh list, support frozen inputs, check element types and reject dynamic spread in the static profile.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Syntax/Ast.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Syntax/Parser.Cameo.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Types/TypeChecker.Exprs.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Compiler/Compiler.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/CollectionsLib.cs
+- TYPE: File
+  VALUE: src/Cameo.Embed/EmbedCompiler.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoSyntaxTests.cs

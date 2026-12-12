@@ -1309,6 +1309,8 @@ public static class EmbedCompiler
             switch (e)
             {
                 case CameoListExpr le:
+                    if (le.Spreads != null)
+                        diags.Add(new("CAMEOEMB001", "List spread requires a dynamic list", fileName, le.Line, le.Col));
                     // Fixed 0-based array literals `[a, b, c]` lower to static zero-heap 0-based tables in Cameo.Embed.
                     foreach (Expr item in le.Items) CheckExpr(item);
                     break;
