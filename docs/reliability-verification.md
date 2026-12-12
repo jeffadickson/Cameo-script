@@ -148,3 +148,7 @@ Windows Release run --profile examples/profile-kernel.cameo, alternating --jit/d
 ## 016
 
 SnapshotTests and FunctionalCoreTests passed 15/15, 26.06% lines and 18.17% branches. Includes shared children, list cycle, rejected write and executable field, and nested record method access. Record type metadata remains shared. Worker transfer can copy executable state and map globals, so is unsuitable for frozen data. A Windows Release 150 ms test.bench sample on a frozen list of integers 0..999 measured 2720 ns/op for another freeze and 24461 ns/op for snapshot. No cache added because an immutable wrapper can contain mutable children.
+
+## 017
+
+PresentationTests and Interpolat filters passed 9/9, 17.64% lines and 9.99% branches, including 60 grouping/malformed pairs with CsCheck seed 0000KOIPe0C6. Checked fr-FR, integer precision, rounding rollover, doubled braces, raw backslashes, mixed tabs, whitespace and dynamic formatting. Rust differential corpus covers simple holes and spread, nested constructs may still be opaque. VS Code recognizes the suffix. Includes a nullable annotation correction for the JIT unwind loop.

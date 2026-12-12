@@ -49,7 +49,10 @@
           "beginCaptures": { "0": { "name": "punctuation.section.embedded.begin.cameo" } },
           "endCaptures": { "0": { "name": "punctuation.section.embedded.end.cameo" } },
           "contentName": "meta.embedded.cameo",
-          "patterns": [{ "include": "$self" }]
+          "patterns": [
+            { "name": "constant.numeric.format.cameo", "match": ":(?:,|[0-9]{0,2}(?:\\.[0-9]{1,2})?(?:f|e|%|eng|si))(?=\\})" },
+            { "include": "$self" }
+          ]
         }
       ]
     },

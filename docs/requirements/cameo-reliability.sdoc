@@ -308,3 +308,26 @@ RELATIONS:
   VALUE: tests/Cameo.Tests/SnapshotTests.cs
 - TYPE: File
   VALUE: src/Cameo.Runtime/Stdlib/DataSnapshot.cs
+
+[REQUIREMENT]
+UID: CAMEO-RR-017
+STATUS: Draft
+TITLE: Engineering interpolation and explicit indentation handling
+STATEMENT: >>>
+Cameo shall support invariant fixed, scientific, grouped integer, proportional percentage, engineering and SI formats with bounded width and precision. Triple strings shall retain raw whitespace unless dedent is explicitly requested.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Syntax/Parser.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/StringLib.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/NumberPresentation.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Types/prelude/stdlib.d.tl
+- TYPE: File
+  VALUE: tests/Cameo.Tests/PresentationTests.cs
+- TYPE: File
+  VALUE: rust/cameo-parser/src/parser.rs
+- TYPE: File
+  VALUE: rust/cameo-parser/tests/differential.rs

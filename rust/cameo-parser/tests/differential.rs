@@ -248,6 +248,17 @@ fn sync_check(path: string) -> boolean {
 "#,
         ),
         (
+            "engineering_interpolation.cameo",
+            r#"
+let n = 1000
+let lines = $"""
+    {{data}} {n:.3f} {n:.4e} {n:,} {n:.2%} {n:.1eng} {n:.2si}
+    """
+let xs = [n]
+let ys = [...xs, 0]
+"#,
+        ),
+        (
             "tolerance_and_string_methods.cameo",
             r#"
 fn parse_spec(raw: string) -> boolean {

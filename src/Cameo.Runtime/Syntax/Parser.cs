@@ -1005,10 +1005,22 @@ public sealed partial class Parser
             }
             try
             {
-                List<Token> toks = Lexer.Tokenize(text, _file, _allowExpressionFunctions);
+                // Only consume a complete numeric suffix. Colons inside literals,
+                // typed lambdas and method calls remain part of the expression.
+                int colon = _allowExpressionFunctions ? text.LastIndexOf(':') : -1;
+                string? spec = colon >= 0 && Stdlib.NumberPresentation.Valid(text[(colon + 1)..])
+                    ? text[(colon + 1)..] : null;
+                List<Token> toks = Lexer.Tokenize(spec == null ? text : text[..colon], _file, _allowExpressionFunctions);
                 foreach (Token st in toks) { st.Line = t.Line; st.Col = t.Col; }
                 var sub = new Parser(toks, this);
-                args.Add(sub.ParseExpr());
+                Expr value = sub.ParseExpr();
+                if (spec != null)
+                {
+                    var number = At(new MethodCallExpr { Object = At(new StringExpr { Value = spec }, t), Name = "formatNumber" }, t);
+                    number.Args.Add(value);
+                    value = number;
+                }
+                args.Add(value);
                 if (sub.Cur.Kind != TokenKind.Eof) throw sub.Error($"unexpected '{sub.Cur}'");
             }
             catch (CameoSyntaxException e)

@@ -311,6 +311,8 @@ global record string
    dump: function(function(any...): (any), ? boolean): string
    find: function(string, string, ? integer, ? boolean): integer, integer, string... --[[special_function]]
    format: function(string, any...): string --[[special_function]]
+   formatNumber: function(string, number): string
+   dedent: function(string): string
    gmatch: function(string, string, ? integer): (function(): string...) --[[special_function]]
 
    gsub: function(string, string, string, ? integer): string, integer --[[special_function]]

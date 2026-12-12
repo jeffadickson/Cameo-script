@@ -165,7 +165,7 @@ internal sealed class CompiledProgram(CompiledStep step, CompiledStep? generic, 
             catch (Exception closeErr) { active = closeErr; errVal = closeErr is LuaException cle ? cle.Value : Value.FromText(closeErr.Message); }
             for (int fi = (frames?.Count ?? 0) - 1; fi >= 0; fi--)
             {
-                try { JitOps.CloseFrom(state, frames[fi], 0, errVal); }
+                try { JitOps.CloseFrom(state, frames![fi], 0, errVal); }
                 catch (Exception closeErr) { active = closeErr; errVal = closeErr is LuaException cle ? cle.Value : Value.FromText(closeErr.Message); }
             }
             if (!ReferenceEquals(active, err)) throw active;

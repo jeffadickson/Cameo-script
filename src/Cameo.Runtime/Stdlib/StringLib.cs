@@ -30,6 +30,8 @@ public static class StringLib
         L.RegisterInstance<string>(s, "byte", Byte);
         L.Register(s, "char", Char);
         L.RegisterInstance<string>(s, "format", Format);
+        L.RegisterInstance<string>(s, "formatNumber", NumberPresentation.Format);
+        L.RegisterInstance<string>(s, "dedent", Dedent);
         L.RegisterInstance<string>(s, "find", Find);
         L.RegisterInstance<string>(s, "match", Match);
         L.RegisterInstance<string>(s, "gmatch", GMatch);
@@ -317,6 +319,30 @@ public static class StringLib
     }
 
     // ------------------------------------------------------------------ format
+
+    // Remove the exact shared space/tab prefix after interpolation. Do not
+    // expand tabs or reinterpret escape sequences in the raw byte string.
+    private static int Dedent(ref CallContext c)
+    {
+        string[] lines = c.CheckString(0).Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        string? prefix = null;
+        foreach (string line in lines)
+        {
+            int n = 0;
+            while (n < line.Length && line[n] is ' ' or '\t') n++;
+            if (n == line.Length) continue;
+            if (prefix == null) prefix = line[..n];
+            else
+            {
+                int shared = 0;
+                while (shared < n && shared < prefix.Length && prefix[shared] == line[shared]) shared++;
+                prefix = prefix[..shared];
+            }
+        }
+        for (int i = 0; i < lines.Length; i++)
+            lines[i] = lines[i].AsSpan().Trim(" \t").IsEmpty ? "" : lines[i][(prefix?.Length ?? 0)..];
+        return c.Return(string.Join('\n', lines));
+    }
 
     private static int Format(ref CallContext c)
     {

@@ -1060,6 +1060,61 @@ impl Parser {
         Ok(self.parse_call_args()?.into_iter().map(|a| a.expr).collect())
     }
 
+    // Match the reference AST for simple holes. Keep the original opaque
+    // representation for nested constructs outside this parser's subset.
+    fn interpolated(text: &str, span: Span) -> Result<Expr, (Span, String)> {
+        let node = |kind| Expr { kind, span, inferred_type: None };
+        let opaque = || node(ExprKind::Other("InterpStringExpr".into()));
+        let method = |s: String, name: &str, args| node(ExprKind::MethodCall {
+            object: Box::new(node(ExprKind::String(s))),
+            method: name.into(), args,
+        });
+        let mut fmt = String::new();
+        let mut args = Vec::new();
+        let mut chars = text.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '{' | '}' if chars.peek() == Some(&c) => { chars.next(); fmt.push(c); }
+                '}' => return Err((span, "unexpected closing brace".into())),
+                '%' => fmt.push_str("%%"),
+                '{' => {
+                    let mut hole = String::new();
+                    loop {
+                        match chars.next() {
+                            None => return Err((span, "unfinished interpolation".into())),
+                            Some('}') => break,
+                            Some('{') => return Ok(opaque()),
+                            Some(ch) => hole.push(ch),
+                        }
+                    }
+                    let (source, spec) = match hole.rsplit_once(':') {
+                        Some((expr, s)) if s == "," || ["eng", "si", "f", "e", "%"].iter().any(|suffix| {
+                            s.strip_suffix(suffix).is_some_and(|body| {
+                                let (width, prec) = body.split_once('.').unwrap_or((body, "0"));
+                                width.len() <= 2 && (1..=2).contains(&prec.len())
+                                    && width.bytes().chain(prec.bytes()).all(|b| b.is_ascii_digit())
+                            })
+                        }) => (expr, Some(s)),
+                        _ => (hole.as_str(), None),
+                    };
+                    let Ok(mut tokens) = Lexer::new(source).tokenize_all() else { return Ok(opaque()) };
+                    for token in &mut tokens { token.span = span; }
+                    let mut sub = Parser { tokens, pos: 0, exports: Vec::new() };
+                    let Ok(value) = sub.parse_expr(0) else { return Ok(opaque()) };
+                    if sub.peek().kind != TokenKind::Eof { return Ok(opaque()); }
+                    args.push(match spec {
+                        Some(s) => method(s.into(), "formatNumber", vec![value]),
+                        None => value,
+                    });
+                    fmt.push_str("%s");
+                }
+                _ => fmt.push(c),
+            }
+        }
+        if args.is_empty() { return Ok(node(ExprKind::String(fmt.replace("%%", "%")))); }
+        Ok(method(fmt, "format", args))
+    }
+
     fn parse_primary(&mut self) -> Result<Expr, (Span, String)> {
         let tok = self.peek().clone();
         match tok.kind {
@@ -1087,9 +1142,9 @@ impl Parser {
                 self.bump();
                 Ok(Expr { kind: ExprKind::String(s), span: tok.span, inferred_type: None })
             }
-            TokenKind::InterpStr(_) => {
+            TokenKind::InterpStr(text) => {
                 self.bump();
-                Ok(Expr { kind: ExprKind::Other("InterpStringExpr".into()), span: tok.span, inferred_type: None })
+                Self::interpolated(&text, tok.span)
             }
             TokenKind::UnitLit(text) => {
                 self.bump();
