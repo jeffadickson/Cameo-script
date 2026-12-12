@@ -17,6 +17,7 @@ public static partial class CameoCommands
         new("cameo.embed", "embed [--out-bin <file.cemb>] [--out-header <file.hpp>] [--out-hex <file.hex>] [--symbol <name>] [--namespace <ns>] [--host-fn <name>]... [--floats|--no-floats] [--no-records] [--no-math] [--read-only] [--boot-only-closures] [--no-check] [--json] <file.cameo>", nameof(CameoEmbedCommand), CameoUndoPolicy.ScriptOwned),
         new("cameo.lib.list", "lib list [project]", nameof(CameoLibListCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.lib.exports", "lib exports <module> [project]", nameof(CameoLibExportsCommand), CameoUndoPolicy.NotApplicable),
+        new("cameo.lib.manifest", "lib manifest <module> [project]", nameof(CameoLibManifestCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.lsp", "lsp", nameof(CameoLspCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.test", "test [--json] [--timeout <seconds>] <file.cameo>...", nameof(CameoTestCommand), CameoUndoPolicy.ScriptOwned),
         new("cameo.help", "--help", nameof(CameoHelpCommand), CameoUndoPolicy.NotApplicable),
@@ -35,6 +36,8 @@ public static partial class CameoCommands
             return args.Count is 2 or 3 ? new(new CameoLibListCommand(args.Count == 3 ? args[2] : "."),null) : Invalid("Expected lib list [project]");
         if(args[0]=="lib" && args.Count >= 2 && args[1]=="exports")
             return args.Count is 3 or 4 && LibraryCatalog.IsName(args[2]) ? new(new CameoLibExportsCommand(args[2], args.Count == 4 ? args[3] : "."),null) : Invalid("Expected lib exports <module> [project]");
+        if(args[0]=="lib" && args.Count >= 2 && args[1]=="manifest")
+            return args.Count is 3 or 4 && LibraryCatalog.IsName(args[2]) ? new(new CameoLibManifestCommand(args[2], args.Count == 4 ? args[3] : "."),null) : Invalid("Expected lib manifest <module> [project]");
         if(args[0]=="lib") return Invalid("Expected a library subcommand. See cameo --help.");
         if(args[0]=="lsp") return args.Count==1 ? new(new CameoLspCommand(),null) : Invalid("lsp takes no arguments");
         if(args[0]=="test") return ParseTest(args);

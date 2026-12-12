@@ -47,3 +47,16 @@ Place imports first and select every function exactly once without aliases. Stat
 only contain exported functions. Their bodies must meet the normal VM
 profile. The compiler links declarations into the entry scope at build
 time. No module tables or dynamic loading are needed on the device.
+
+## Manifests
+
+`cameo lib manifest scaling examples` reads `examples/lib/scaling.cameo.json`.
+Plain source imports need no manifest. For distribution, put JSON next to
+each source file, using the full dotted module name and exact three-part
+nonnegative integer versions (no ranges, prefixes or leading zeroes).
+
+```json
+{"name":"eng.gain","version":"1.0.0","description":"Calibrated gain","dependencies":{"scaling":"1.0.0"}}
+```
+
+The runtime never fetches dependencies. Versions are checked by library tools.

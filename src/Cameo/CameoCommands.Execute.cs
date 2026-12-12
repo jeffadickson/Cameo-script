@@ -50,6 +50,8 @@ public static partial class CameoCommands
                     return new(0, [], string.Concat(LibraryCatalog.List(request.Project).Select(pair => $"{pair.Key}\t{pair.Value}\n")));
                 case CameoLibExportsCommand request:
                     return new(0, [], JsonSerializer.Serialize(LibraryApi.Read(LibraryApi.Find(request.Project, request.Module)), JsonOptions) + "\n");
+                case CameoLibManifestCommand request:
+                    return new(0, [], LibraryManifest.Read(LibraryApi.Find(request.Project, request.Module), request.Module).ToJson() + "\n");
                 case CameoLspCommand:
                 {
                     using Stream stdin = Console.OpenStandardInput();
@@ -121,6 +123,10 @@ public static partial class CameoCommands
                     return ExecuteEval(eval, output, error, outputBytes, errorBytes, input);
                 default:return Fail("CAMEOCLI002","A supported typed command is required");
             }
+        }
+        catch (InvalidDataException invalid)
+        {
+            return Fail("CAMEOLIB001", invalid.Message);
         }
         catch (CameoSyntaxException syntax)
         {

@@ -542,3 +542,26 @@ RELATIONS:
   VALUE: tests/Cameo.Tests/LibraryTests.cs
 - TYPE: File
   VALUE: examples/lib/scaling.cameo
+
+[REQUIREMENT]
+UID: CAMEO-RR-029
+STATUS: Draft
+TITLE: Offline library metadata
+STATEMENT: >>>
+Library manifests shall associate a dotted identity and description with exact three-component versions and reject malformed or mismatched metadata.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/LibraryManifest.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Parse.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Execute.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommandModels.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoCommandTests.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/LibraryTests.cs
+- TYPE: File
+  VALUE: examples/lib/scaling.cameo.json

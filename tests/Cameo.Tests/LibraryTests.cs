@@ -1,4 +1,5 @@
 using Cameo.Runtime;
+using CsCheck;
 using Xunit;
 
 namespace Cameo.Tests;
@@ -83,6 +84,35 @@ public sealed class LibraryTests : IDisposable
         Source("lib/other.cameo", "export fn helper(x: integer) -> integer { return x }");
         Source("main.cameo", "use other { helper }\nuse gain { twice }\nexport fn sample(x: integer) -> integer { return twice(x) }");
         Assert.False(Embed.EmbedCompiler.CompileFile(entry).Success);
+    }
+
+    [Fact]
+    public void GeneratedVersionPinsRoundTripAndTruncatedMetadataFails()
+    {
+        Gen.Int[0, 65535].Sample(n =>
+        {
+            string version = $"1.{n}.0";
+            string text = Manifest.Replace("1.2.0", version);
+            Assert.Equal(version, LibraryManifest.Parse(LibraryManifest.Parse(text).ToJson()).Version);
+            Assert.Throws<InvalidDataException>(() => LibraryManifest.Parse(text[..(n % text.Length)]));
+            Assert.False(LibraryCatalog.IsName($"eng.{n}.gain"));
+        }, iter: 128, threads: 1, seed: Properties.Prop.Seeds.CsCheckSeed);
+    }
+
+    private const string Manifest = """
+        {"name":"gain","version":"1.2.0","description":"Apply gain","dependencies":{}}
+        """;
+
+    [Fact]
+    public void ManifestRequiresExactPinsAndMatchingIdentity()
+    {
+        var data = LibraryManifest.Parse(Manifest, "gain");
+        Assert.Equal("1.2.0", LibraryManifest.Parse(data.ToJson()).Version);
+        Assert.Throws<InvalidDataException>(() => LibraryManifest.Parse(Manifest, "other"));
+        foreach (string json in new[] { "null", "{}", "{", Manifest.Replace("1.2.0", "1.*"),
+            Manifest.Replace("{}", "{\"gain\":\"1.0.0\"}"), Manifest.Replace("{}", "{\"foo\":null}"),
+            Manifest.Replace("gain\"", "../gain\""), Manifest.Replace("\"version\"", "\"unknown\"") })
+            Assert.Throws<InvalidDataException>(() => LibraryManifest.Parse(json));
     }
 
     private string Source(string relative, string source)

@@ -1,0 +1,6 @@
+{
+  "name": "scaling",
+  "version": "1.0.0",
+  "description": "Integer count scaling for host and embedded scripts.",
+  "dependencies": {}
+}
