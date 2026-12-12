@@ -613,3 +613,26 @@ RELATIONS:
   VALUE: tests/Cameo.Tests/CameoCommandTests.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/LibraryTests.cs
+
+[REQUIREMENT]
+UID: CAMEO-RR-032
+STATUS: Draft
+TITLE: Offline distribution and atomic installation
+STATEMENT: >>>
+Packing and installing shall validate source and exact pins and publish a local archive or new module directory only on success without overwriting existing content.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/LibraryPackage.cs
+- TYPE: File
+  VALUE: src/Cameo/LibraryCheck.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Parse.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Execute.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommandModels.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoCommandTests.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/LibraryTests.cs

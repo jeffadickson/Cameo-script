@@ -56,6 +56,10 @@ public static partial class CameoCommands
                     return CheckLibrary(request);
                 case CameoLibDocsCommand request:
                     return new(0, [], LibraryDocs.Markdown(request.Project, request.Module));
+                case CameoLibPackCommand request:
+                    return new(0, [], LibraryPackage.Pack(request.Project, request.Module, request.Output) + "\n");
+                case CameoLibInstallCommand request:
+                    return new(0, [], LibraryPackage.Install(request.Project, request.Archive) + "\n");
                 case CameoLspCommand:
                 {
                     using Stream stdin = Console.OpenStandardInput();

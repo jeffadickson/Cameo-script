@@ -10,7 +10,12 @@ public static class LibraryCheck
     /// Set requireManifest for distributable libraries. Unpackaged source remains supported.</summary>
     public static IReadOnlyList<Diagnostic> Validate(string project, string name, bool requireManifest = false)
     {
-        string path = LibraryApi.Find(project, name);
+        return ValidateSource(project, name, LibraryApi.Find(project, name), requireManifest);
+    }
+
+    // Installation checks a staged file against the actual project's dependencies.
+    internal static IReadOnlyList<Diagnostic> ValidateSource(string project, string name, string path, bool requireManifest)
+    {
         if (File.Exists(path + ".json") || requireManifest)
             CheckPins(name, path, null, new(StringComparer.Ordinal), new(StringComparer.Ordinal));
         if (LibraryApi.Read(path).Length == 0)

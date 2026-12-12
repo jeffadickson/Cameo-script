@@ -171,6 +171,65 @@ public sealed class LibraryTests : IDisposable
         Assert.Equal(md, LibraryDocs.Markdown(root, "api"));
     }
 
+    [Fact]
+    public void OfflineCliRequiresDependenciesBeforePublishing()
+    {
+        Source("lib/gain.cameo", "export let hz = 42");
+        Source("lib/gain.cameo.json", Manifest);
+        Source("lib/wave.cameo", "use gain\nexport let hz = gain.hz");
+        Source("lib/wave.cameo.json", Manifest.Replace("gain", "wave").Replace("{}", "{\"gain\":\"1.2.0\"}"));
+        string dest = Directory.CreateDirectory(Path.Combine(root, "consumer")).FullName;
+        string wave = Path.Combine(root, "wave.cameopkg");
+        string gain = Path.Combine(root, "gain.cameopkg");
+        static int Run(params string[] args)
+        {
+            var parsed = CameoCommands.Parse(args);
+            Assert.Null(parsed.Error);
+            return CameoCommands.Execute(parsed.Command, TextWriter.Null, TextWriter.Null).ExitCode;
+        }
+        Assert.Equal(0, Run("lib", "pack", "wave", wave, root));
+        Assert.NotEqual(0, Run("lib", "install", wave, dest));
+        Assert.Null(LibraryCatalog.Resolve(dest, "wave"));
+        Assert.Equal(0, Run("lib", "pack", "gain", gain, root));
+        Assert.Equal(0, Run("lib", "install", gain, dest));
+        Assert.Equal(0, Run("lib", "install", wave, dest));
+        Assert.Equal(0, Run("lib", "check", "wave", dest));
+        Assert.NotNull(CameoCommands.Parse(["lib", "pack", "wave"]).Error);
+        Assert.NotNull(CameoCommands.Parse(["lib", "install"]).Error);
+    }
+
+    [Fact]
+    public void PackageInstallsOfflineAndNeverReplacesAnExistingModule()
+    {
+        Source("lib/eng/gain.cameo", "export let hz = 42");
+        Source("lib/eng/gain.cameo.json", Manifest.Replace("gain", "eng.gain"));
+        string first = LibraryPackage.Pack(root, "eng.gain", Path.Combine(root, "gain.cameopkg"));
+        string second = LibraryPackage.Pack(root, "eng.gain", Path.Combine(root, "copy.cameopkg"));
+        Assert.Equal(File.ReadAllBytes(first), File.ReadAllBytes(second));
+        Assert.Throws<IOException>(() => LibraryPackage.Pack(root, "eng.gain", first));
+        string entry = Source("user/main.cameo", "use eng.gain\nreturn gain.hz");
+        string project = Path.GetDirectoryName(entry)!;
+        string destination = LibraryPackage.Install(project, first);
+        Assert.Throws<IOException>(() => LibraryPackage.Install(project, first));
+        Assert.Equal(Path.Combine(destination, "init.cameo"), LibraryCatalog.Resolve(project, "eng.gain"));
+        using var engine = CameoEngine.CreateHermetic();
+        Assert.Equal(42, engine.RunFile(entry)[0].I);
+    }
+
+    [Fact]
+    public void InvalidPackageLeavesNoPublishedModule()
+    {
+        string package = Path.Combine(root, "bad.cameopkg");
+        using (var zip = System.IO.Compression.ZipFile.Open(package, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            using (var writer = new StreamWriter(zip.CreateEntry("library.json").Open())) writer.Write(Manifest);
+            using (var writer = new StreamWriter(zip.CreateEntry("source.cameo").Open())) writer.Write("export let x: integer = \"wrong\"");
+        }
+        Assert.Throws<InvalidDataException>(() => LibraryPackage.Install(root, package));
+        Assert.Null(LibraryCatalog.Resolve(root, "gain"));
+        Assert.Throws<InvalidDataException>(() => LibraryPackage.Install(root, Source("broken.cameopkg", "broken")));
+    }
+
     private string Source(string relative, string source)
     {
         string path = Path.GetFullPath(relative, root);

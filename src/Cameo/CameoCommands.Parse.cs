@@ -20,6 +20,8 @@ public static partial class CameoCommands
         new("cameo.lib.manifest", "lib manifest <module> [project]", nameof(CameoLibManifestCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.lib.check", "lib check <module> [project]", nameof(CameoLibCheckCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.lib.docs", "lib docs <module> [project]", nameof(CameoLibDocsCommand), CameoUndoPolicy.NotApplicable),
+        new("cameo.lib.pack", "lib pack <module> <output> [project]", nameof(CameoLibPackCommand), CameoUndoPolicy.ScriptOwned),
+        new("cameo.lib.install", "lib install <archive> [project]", nameof(CameoLibInstallCommand), CameoUndoPolicy.ScriptOwned),
         new("cameo.lsp", "lsp", nameof(CameoLspCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.test", "test [--json] [--timeout <seconds>] <file.cameo>...", nameof(CameoTestCommand), CameoUndoPolicy.ScriptOwned),
         new("cameo.help", "--help", nameof(CameoHelpCommand), CameoUndoPolicy.NotApplicable),
@@ -44,6 +46,10 @@ public static partial class CameoCommands
             return args.Count is 3 or 4 && LibraryCatalog.IsName(args[2]) ? new(new CameoLibCheckCommand(args[2], args.Count == 4 ? args[3] : "."),null) : Invalid("Expected lib check <module> [project]");
         if(args[0]=="lib" && args.Count >= 2 && args[1]=="docs")
             return args.Count is 3 or 4 && LibraryCatalog.IsName(args[2]) ? new(new CameoLibDocsCommand(args[2], args.Count == 4 ? args[3] : "."),null) : Invalid("Expected lib docs <module> [project]");
+        if(args[0]=="lib" && args.Count >= 2 && args[1]=="pack")
+            return args.Count is 4 or 5 && LibraryCatalog.IsName(args[2]) ? new(new CameoLibPackCommand(args[2], args[3], args.Count == 5 ? args[4] : "."),null) : Invalid("Expected lib pack <module> <output> [project]");
+        if(args[0]=="lib" && args.Count >= 2 && args[1]=="install")
+            return args.Count is 3 or 4 ? new(new CameoLibInstallCommand(args[2], args.Count == 4 ? args[3] : "."),null) : Invalid("Expected lib install <archive> [project]");
         if(args[0]=="lib") return Invalid("Expected a library subcommand. See cameo --help.");
         if(args[0]=="lsp") return args.Count==1 ? new(new CameoLspCommand(),null) : Invalid("lsp takes no arguments");
         if(args[0]=="test") return ParseTest(args);

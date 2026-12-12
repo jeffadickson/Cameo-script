@@ -87,3 +87,22 @@ and safe numerics need no package. Dynamic loads are outside this graph.
 declarations and preceding `//` comments. Include parameter types, units,
 assumptions and failure conditions in the source comments. Generated output
 includes the module version and description when present. It omits bodies.
+
+## Package and install
+
+From the repository root, with an existing consumer project named `demo`:
+
+```sh
+cameo lib pack scaling scaling.cameopkg examples
+cameo lib install scaling.cameopkg demo
+cameo lib check scaling demo
+```
+
+A package is a ZIP containing `library.json` (up to 64 KiB) and UTF-8
+`source.cameo` (up to 8 MiB). Install exact dependencies first. Installation
+checks the staged source against the target project and publishes it as
+`.cameo/lib/scaling/init.cameo` with adjacent metadata. The CLI refuses
+to overwrite archives or installed modules. For removal, review dependencies
+and remove only the installed module directory you own. There is no
+automatic undo, network registry, signature verification or dependency
+download. Treat packages as source code and review their origin before use.

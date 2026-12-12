@@ -117,3 +117,30 @@ Place `wave.cameo` in `lib/` next to the calling script and write
 `use wave`. Run `cameo run --hermetic examples/cookbook.cameo` to see
 the same convention with `use report { ... }`. Resolution starts at the
 entry file even when the shell starts in another directory.
+
+## Distribute a waveform library
+
+Use an existing, separate project directory called `demo`. From the
+repository root, package the source modules and install the dependency first.
+
+```sh
+cameo lib pack scaling scaling.cameopkg examples
+cameo lib pack engineering.waveform waveform.cameopkg examples
+cameo lib install scaling.cameopkg demo
+cameo lib install waveform.cameopkg demo
+cameo lib check engineering.waveform demo
+```
+
+In `demo/main.cameo`, calibrate samples without changing the input list.
+
+```swift
+use engineering.waveform as wf
+let raw = [-2, 0, 3]
+let calibrated = wf.calibrated(raw, 4)
+test.expectEq(calibrated[0], -8)
+test.expectEq(raw[0], -2)
+```
+
+Run `cameo run --hermetic demo/main.cameo`. Installing the waveform
+package first reports a missing dependency. Existing installations and
+archive files are preserved on retries.
