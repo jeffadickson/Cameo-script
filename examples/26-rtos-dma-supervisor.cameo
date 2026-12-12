@@ -1,0 +1,87 @@
+// Showcase 26: Zero-heap NexRT bare-metal DMA & peripheral supervisor (`Cameo.Embed`).
+// Demonstrates devirtualized inline record methods (zero metatables), lexical `defer`,
+// bitmask `enum` with `iota`, distinct `RegOffset` newtypes, fallible `peek`/`poke`
+// and `Ptr.try_read32()`, bounded `MemView` (`slice`, `sub`, `fill8`, `copy_from`,
+// `equals`, `crc32`, `hexdump`), scoped `if let`, and labeled `outer: for`.
+
+type RegOffset integer
+
+enum DmaFlag : integer {
+    Ready = 1 << iota,
+    TransferOk = 1 << iota,
+    CrcVerified = 1 << iota,
+    ProbeSafe = 1 << iota,
+}
+
+let SRAM_BASE: integer = 0x20000000
+let UNCLOCKED_PERIPH: integer = 0xDEAD0000
+
+record DmaChannel {
+    src: MemView
+    dst: MemView
+
+    static fn open(src_addr: integer, dst_addr: integer, len: integer) -> DmaChannel {
+        return {
+            src = ptr(src_addr).slice(len),
+            dst = ptr(dst_addr).slice(len),
+        }
+    }
+
+    fn seed(pattern: integer) -> boolean {
+        return self.src.fill8(pattern)
+    }
+
+    fn transfer() -> integer, boolean {
+        return self.dst.copy_from(self.src)
+    }
+
+    fn verify() -> boolean, boolean {
+        return self.dst.equals(self.src)
+    }
+}
+
+export fn supervise_dma(pattern: integer) -> integer {
+    let status_off = RegOffset(28)
+    let status_addr = SRAM_BASE + integer(status_off)
+
+    // Guaranteed cleanup/completion marker on every exit path (zero heap)
+    defer poke32(status_addr, 0xD04E0001)
+
+    var flags = DmaFlag.Ready
+
+    // 1. Safely probe an unclocked peripheral without crashing the StaticVm
+    if let _, probe_ok = ptr(UNCLOCKED_PERIPH).try_read32(); !probe_ok {
+        flags = flags | DmaFlag.ProbeSafe
+    }
+
+    // 2. Bounded DMA transfer via devirtualized inline methods on DmaChannel
+    let ch = DmaChannel.open(SRAM_BASE, SRAM_BASE + 16, 8)
+    dbg.assert(ch.seed(pattern), 1)
+    let copied, cok = ch.transfer()
+    dbg.assert(cok && copied == 8, 2)
+    let eq, eq_ok = ch.verify()
+    dbg.assert(eq_ok && eq, 3)
+    flags = flags | DmaFlag.TransferOk
+
+    // 3. Hardware-grade Castagnoli CRC-32C integrity check over bounded MemViews
+    let crc_src, c1_ok = ch.src.crc32()
+    let crc_dst, c2_ok = ch.dst.crc32()
+    dbg.assert(c1_ok && c2_ok && crc_src == crc_dst && crc_src != 0, 4)
+    flags = flags | DmaFlag.CrcVerified
+
+    // 4. Scoped `if let` + labeled loop inspecting first 2 bytes of destination sub-view
+    let head: MemView = ch.dst.sub(0, 4)
+    var sum = 0
+    scan: for i = 0, 3 {
+        if let b, bok = head.try_read8(i); bok {
+            sum += b
+            if i == 1 {
+                break scan
+            }
+        }
+    }
+    let dumped = head.hexdump()
+    dbg.expect_eq(dumped, 4, 5)
+
+    return integer(flags) * 1000 + sum
+}

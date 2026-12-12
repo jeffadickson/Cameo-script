@@ -1,0 +1,7 @@
+Board: NexRT-RevC (2 rails)
+  rail#0 VCC_CORE [CORE] @0x40: 1000mV (~1.00mA) flags=0x5
+  rail#1 VCC_IO [IO] @0x41: 3300mV (~3.30mA) flags=0x5
+report bytes copied: 142
+reset RC tau: 470us
+bad manifest caught: is_missing=true path=$.rails[0].mv
+self-test: ok=true (2/2)

@@ -1,0 +1,100 @@
+// Showcase 25: Hermetic hardware bring-up validator combining Go-inspired
+// ergonomics (`json.decodeAs<T>`, distinct newtypes, bitmask `enum` with `iota`,
+// `Result.withContext` / `Error.is`, structural `Writer`/`BytesBuffer`, `test.table`)
+// with ISO 80000 compile-time physical unit checking (`3.3V`, `4.7kOhm`, `100nF`).
+
+type RailId integer
+type I2cAddr integer
+
+enum RailKind {
+    "core"
+    "io"
+    "aux"
+}
+
+enum RailFlag : integer {
+    Enabled = 1 << iota,
+    LowNoise = 1 << iota,
+    PgoodRequired = 1 << iota,
+}
+
+record RailSpec {
+    id: integer
+    name: string
+    kind: RailKind
+    mv: integer
+    i2cAddr: integer
+    note?: string
+}
+
+record BoardManifest {
+    board: string
+    rails: List<RailSpec>
+}
+
+fn kindLabel(k: RailKind) -> string {
+    return match k {
+        "core" => "CORE",
+        "io" => "IO",
+        "aux" => "AUX",
+    }
+}
+
+fn loadManifest(raw: string) -> Result<BoardManifest, WrappedError> {
+    let parsed = json.decodeAs<BoardManifest>(raw).withContext("parse board manifest")
+    let manifest = try parsed
+    return ok(manifest)
+}
+
+fn formatReport(m: BoardManifest, out: Writer) {
+    let _ = out.write($"Board: {m.board} ({m.rails.len()} rails)\n")
+    for r in m.rails {
+        let rid = RailId(r.id)
+        let addr = I2cAddr(r.i2cAddr)
+        let v = units.qty(r.mv / 1000.0, "V")
+        let load = 1.0kOhm
+        let i_ma = (v / load).in_unit("mA").value
+        let flags = RailFlag.Enabled | RailFlag.PgoodRequired
+        let _ = out.write($"  rail#{integer(rid)} {r.name} [{kindLabel(r.kind)}] @0x{string.format('%02X', integer(addr))}: {r.mv}mV (~{string.format('%.2f', i_ma)}mA) flags=0x{string.format('%X', integer(flags))}\n")
+    }
+}
+
+let validJson = """
+{
+    "board": "NexRT-RevC",
+    "rails": [
+        { "id": 0, "name": "VCC_CORE", "kind": "core", "mv": 1000, "i2cAddr": 64 },
+        { "id": 1, "name": "VCC_IO",   "kind": "io",   "mv": 3300, "i2cAddr": 65, "note": "LVCMOS33" }
+    ]
+}
+"""
+
+let manifest = loadManifest(validJson).value()
+let rawBuf = BytesBuffer.new()
+formatReport(manifest, rawBuf)
+let copyBuf = BytesBuffer.new()
+let copied = BytesBuffer.copy(copyBuf, rawBuf, 32)
+print(copyBuf.toString().rtrim())
+print($"report bytes copied: {copied}")
+
+// Compile-time dimension-checked RC filter check
+let tau = (4.7kOhm * 100nF).in_unit("us")
+print($"reset RC tau: {string.format('%.0f', tau.value)}us")
+
+// Typed field-path error reporting + Error.is cause matching
+let badJson = """{"board":"RevC","rails":[{"id":0,"name":"VCC_IO","kind":"io","i2cAddr":65}]}"""
+let badRes = loadManifest(badJson)
+let issue = badRes.issue()
+print($"bad manifest caught: is_missing={Error.is(issue, 'missing_field')} path={Error.root(issue).path}")
+
+// Table-driven self-verification
+record FlagCase { name: string, mask: RailFlag, want: integer }
+let cases: List<FlagCase> = [
+    { name = "enabled", mask = RailFlag.Enabled, want = 1 },
+    { name = "all", mask = RailFlag.Enabled | RailFlag.LowNoise | RailFlag.PgoodRequired, want = 7 },
+]
+let okAll, _ = test.table("rail_flags", cases, (c: FlagCase) => {
+    test.expectEq(integer(c.mask), c.want)
+})
+let summary = test.summary()
+print($"self-test: ok={okAll} ({summary.passed}/{summary.total})")

@@ -1,0 +1,5 @@
+ack: ACK(seq=42) (popcnt=4)
+cold: SENSOR(temp=-15) (popcnt=12)
+hot_urgent: SENSOR_URGENT(temp=85) (popcnt=7)
+fault: FAULT(code=0x0E7) (popcnt=8)
+vectors: ok=true (4/4)

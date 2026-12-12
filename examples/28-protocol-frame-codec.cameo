@@ -1,0 +1,73 @@
+// Showcase 28: Hardware protocol frame codec combining compile-time width-checked
+// bitvectors (`Bv<32>`, `SInt<12>`), signed arithmetic right shift (`>>>`),
+// bitmask `enum` with `iota`, algebraic `union` + exhaustive `match`, and `test.table`.
+
+enum FrameFlag : integer {
+    Valid = 1 << iota,
+    Urgent = 1 << iota,
+    ParityOk = 1 << iota,
+}
+
+union Frame {
+    Ack(seq: integer),
+    Sensor(temp12: integer, flags: FrameFlag),
+    Fault(code: integer),
+}
+
+// Frame layout (32-bit word):
+//   [31:28] opcode (1 = Ack, 2 = Sensor, 3 = Fault)
+//   [27:24] flags  (FrameFlag bitmask)
+//   [23:12] signed 12-bit payload (sign-extended via >>>)
+//   [11:0]  sequence / fault code
+fn decodeFrame(raw: Bv<32>) -> Frame {
+    let op = bit.bits(raw, 31, 28).toInt()
+    let rawFlags = bit.bits(raw, 27, 24).toInt()
+    let payload12 = bit.bits(raw, 23, 12).toInt()
+    // Sign-extend 12-bit two's-complement value using Cameo's signed `>>>`
+    let signed12 = (payload12 << 52) >>> 52
+    let lo12 = bit.bits(raw, 11, 0).toInt()
+
+    return match op {
+        1 => Frame.Ack(lo12),
+        2 => Frame.Sensor(signed12, FrameFlag(rawFlags)),
+        _ => Frame.Fault(lo12),
+    }
+}
+
+fn describe(f: Frame) -> string {
+    return match f {
+        Frame.Ack(seq) => $"ACK(seq={seq})",
+        Frame.Sensor(t, fl) if (fl & FrameFlag.Urgent) == FrameFlag.Urgent => $"SENSOR_URGENT(temp={t})",
+        Frame.Sensor(t, _) => $"SENSOR(temp={t})",
+        Frame.Fault(code) => $"FAULT(code=0x{string.format('%03X', code)})",
+    }
+}
+
+fn packSensor(temp12: integer, flags: FrameFlag) -> Bv<32> {
+    let op = bit.bv(4, 2)
+    let fl = bit.bv(4, integer(flags))
+    let t = bit.bv(12, temp12 & 0xFFF)
+    let seq = bit.bv(12, 0)
+    return bit.concat(op, fl, t, seq)
+}
+
+record Vector {
+    name: string
+    word: Bv<32>
+    want: string
+}
+
+let vectors: List<Vector> = [
+    { name = "ack", word = bit.bv(32, 0x1000002A), want = "ACK(seq=42)" },
+    { name = "cold", word = packSensor(-15, FrameFlag.Valid | FrameFlag.ParityOk), want = "SENSOR(temp=-15)" },
+    { name = "hot_urgent", word = packSensor(85, FrameFlag.Valid | FrameFlag.Urgent), want = "SENSOR_URGENT(temp=85)" },
+    { name = "fault", word = bit.bv(32, 0x300000E7), want = "FAULT(code=0x0E7)" },
+]
+
+let allOk, _ = test.table("frame_codec", vectors, (v: Vector) => {
+    let got = describe(decodeFrame(v.word))
+    test.expectEq(got, v.want)
+    print($"{v.name}: {got} (popcnt={bit.popcnt(v.word)})")
+})
+let summary = test.summary()
+print($"vectors: ok={allOk} ({summary.passed}/{summary.total})")

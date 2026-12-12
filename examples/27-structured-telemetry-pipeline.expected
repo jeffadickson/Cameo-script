@@ -1,0 +1,5 @@
+race winner: ok=true code=101
+context select: idx=-1 kind=cancelled
+errGroup failure captured: isErr=true kind=failed
+healthy sensors=4 median=46.5C max=51.5C
+defer trace: scope_exit -> close_batch_parser

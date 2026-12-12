@@ -1,0 +1,60 @@
+// Showcase 27: Structured telemetry pipeline combining Go-style `Context`,
+// `TaskScope.errGroup`, `Future.race`, `Context.select`, LIFO `defer`,
+// schema-driven `csv.decodeAs<T>`, `Result.withContext`, and `FloatArray` stats.
+
+record TelemetryRow {
+    sensor: string
+    tempC: number
+    healthy: boolean
+}
+
+let cleanupLog: List<string> = []
+
+fn collectBatch(csvText: string) -> Result<List<TelemetryRow>, WrappedError> {
+    defer cleanupLog.push("close_batch_parser")
+    let decoded = csv.decodeAs<TelemetryRow>(csvText).withContext("decode telemetry CSV")
+    let rows = try decoded
+    return ok(rows)
+}
+
+// 1. Structured concurrency with TaskScope.run + Context.withTimeout
+let scopeRes = TaskScope.run((scope: TaskScope) -> integer => {
+    defer cleanupLog.push("scope_exit")
+    let fast = scope.spawn(() -> integer => 101)
+    let backup = scope.spawn(() -> integer => 202)
+    let winIdx, winVal, _ = Future.race([fast, backup])
+    return winIdx * 1000 + winVal
+})
+print($"race winner: ok={scopeRes.isOk()} code={scopeRes.value()}")
+
+// 2. Context.select respects cancellation immediately
+let ctx, cancel = Context.withCancel()
+cancel()
+let pending: Future<integer> = Future.new()
+let selIdx, _, selErr = Context.select(ctx, [pending])
+print($"context select: idx={selIdx} kind={selErr.kind}")
+
+// 3. errGroup cancels siblings on first worker failure
+let errRes = TaskScope.errGroup((scope: TaskScope) -> integer => {
+    let _ = scope.spawn(() -> integer => {
+        error("sensor_bus_down")
+        return 0
+    })
+    return 1
+})
+print($"errGroup failure captured: isErr={errRes.isErr()} kind={errRes.issue().kind}")
+
+// 4. Schema-validated CSV batch -> pipeline -> FloatArray quantiles
+let csvBatch = """sensor,tempC,healthy
+cpu0,42.5,true
+cpu1,45.0,true
+fpga,51.5,true
+vrm,68.0,false
+psu,48.0,true
+"""
+
+let rows = collectBatch(csvBatch).value()
+let healthyTemps = [r.tempC for r in rows if r.healthy]
+let arr = FloatArray.from(healthyTemps)
+print($"healthy sensors={healthyTemps.len()} median={string.format('%.1f', arr.median())}C max={string.format('%.1f', arr.max())}C")
+print($"defer trace: {table.concat(cleanupLog.toTable(), ' -> ')}")

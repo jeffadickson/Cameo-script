@@ -290,6 +290,17 @@ public static class ContextLib
                 {
                     scope.CancelAll(childCtx.Error, forceFailChildren: true);
                 }
+                if (failFast && scope.FirstError == null)
+                {
+                    foreach (LuaFuture child in scope.Children)
+                    {
+                        if (child.Error is { } ce)
+                        {
+                            scope.FirstError = ce;
+                            break;
+                        }
+                    }
+                }
             }
 
             // Ensure context is closed when the scope exits.

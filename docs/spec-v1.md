@@ -202,7 +202,7 @@ When running in `Hermetic` mode:
 - `cameo embed [...] <file.cameo>` — static `CEMB` v1 compiler, C++20 `.rodata` header/hex/map emitter, SVD regmap generator, FST trace exporter, and UART uploader.
 - `cameo repl [--sandboxed|--hermetic]` / `cameo dump` / `cameo -e|-n|-p`.
 
-### Reference Example Gallery (`examples/run.sh` — 24 programs, all `fmt --check` verified)
+### Reference Example Gallery (`examples/run.sh` — 28 programs, all `fmt --check` and `check --strict` verified)
 
 | Range | Area | Highlights |
 | --- | --- | --- |
@@ -217,3 +217,7 @@ When running in `Hermetic` mode:
 | `22` | Railway ETL & Analytics Pipeline | `flatMap`, `Result.partition`, `distinct`, `groupBy`, `windowed`, `chunk`, `>>`, `\|>` with `_` |
 | `23` | Scientific Monte Carlo Simulation | Explicit-seed `math.rng`, `FloatArray` SIMD ops/quantiles/`interp`, `SharpUnits`, `parallel.map` transferring `readonly record`s |
 | `24` | Tail-Recursive Functional Algorithms | 50,000-frame O(1)-stack TCO, GCD, Collatz, binary search, `List.range`, slicing `xs[a:b]`, `>>` |
+| `25` | Hermetic Board Bring-Up Validator | `json.decodeAs<T>`, `Result.withContext`/`Error.is`, `SharpUnits`, distinct newtypes, `iota` bitmask `enum`, `BytesBuffer`/`Writer`, `test.table` |
+| `26` | `Cameo.Embed` RTOS DMA Supervisor | Devirtualized inline methods (`DmaChannel`), `defer`, `iota` `enum`, `RegOffset` newtype, fallible `peek`/`poke`/`try_read32`, `MemView` (`sub`/`fill8`/`copy_from`/`equals`/`crc32`/`hexdump`) |
+| `27` | Structured Telemetry Pipeline | `Context`, `TaskScope.run`/`errGroup`, `Future.race`, `Context.select`, LIFO `defer`, `csv.decodeAs<T>`, `FloatArray` median/max |
+| `28` | Hardware Protocol Frame Codec | Width-checked `Bv<32>` + `bit.bits`/`concat`/`popcnt` + signed `>>>`, `iota` bitmask `enum`, `union Frame` + guarded exhaustive `match`, `test.table` |
