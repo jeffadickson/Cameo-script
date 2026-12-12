@@ -224,7 +224,9 @@ public class LimitsTests
             "local function f() depth = depth + 1 local ok, e = pcall(string.gsub, 'a', 'a', f) if not ok then error(e, 0) end return e end return f()",
         })
         {
-            var r = Ok(Engine().TryRunString(Probe(body)));
+            var engine = Engine();
+            var r = Ok(engine.TryRunString(Probe(body)));
+            Assert.Equal("ok:ok", Show(engine.TryRunString("return 'ok'")));
             Assert.False(r.Values[0].IsTruthy, body);
             Assert.Contains("stack overflow", r.Values[1].AsString);
             Assert.InRange(r.Values[2].I, 30, 200_000);

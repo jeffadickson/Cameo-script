@@ -681,7 +681,8 @@ public sealed partial class LuaState
             }
             if (f.O is NativeFunction nf)
             {
-                if (++_nativeDepth > MaxNativeDepth) { _nativeDepth--; throw new LuaException("stack overflow (native call depth)"); }
+                // Native callbacks may exhaust a small host stack before reaching the logical limit.
+                if (++_nativeDepth > MaxNativeDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack()) { _nativeDepth--; throw new LuaException("stack overflow (native call depth)"); }
                 int n;
                 bool savedDirect = DirectNativeCall;
                 DirectNativeCall = false;

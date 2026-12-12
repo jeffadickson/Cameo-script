@@ -13,7 +13,8 @@ public sealed partial class LuaState
     /// </summary>
     internal ExecStatus Execute(LuaThread th, int baseDepth)
     {
-        if (++_nativeDepth > MaxNativeDepth)
+        // Native callbacks may exhaust a small host stack before reaching the logical limit.
+        if (++_nativeDepth > MaxNativeDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
         {
             _nativeDepth--;
             PopFrames(th, baseDepth);

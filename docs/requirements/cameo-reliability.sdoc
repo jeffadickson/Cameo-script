@@ -1,0 +1,59 @@
+[DOCUMENT]
+TITLE: Cameo reliability and reporting
+UID: CAMEO-RR-SPEC
+PREFIX: CAMEO-RR-
+
+[GRAMMAR]
+ELEMENTS:
+- TAG: SECTION
+  PROPERTIES:
+    IS_COMPOSITE: True
+  FIELDS:
+  - TITLE: TITLE
+    TYPE: String
+    REQUIRED: True
+- TAG: TEXT
+  FIELDS:
+  - TITLE: STATEMENT
+    TYPE: String
+    REQUIRED: True
+- TAG: REQUIREMENT
+  FIELDS:
+  - TITLE: UID
+    TYPE: String
+    REQUIRED: True
+  - TITLE: STATUS
+    TYPE: String
+    REQUIRED: False
+  - TITLE: TITLE
+    TYPE: String
+    REQUIRED: True
+  - TITLE: STATEMENT
+    TYPE: String
+    REQUIRED: True
+  - TITLE: RATIONALE
+    TYPE: String
+    REQUIRED: False
+  - TITLE: COMMENT
+    TYPE: String
+    REQUIRED: False
+  RELATIONS:
+  - TYPE: Parent
+  - TYPE: File
+
+[REQUIREMENT]
+UID: CAMEO-RR-001
+STATUS: Draft
+TITLE: Bound managed re-entry
+STATEMENT: >>>
+The VM shall reject nested calls before exhausting the host stack and remain usable after recovery.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Runtime/Interpreter.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Runtime/LuaState.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Runtime/Limits.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/LimitsTests.cs

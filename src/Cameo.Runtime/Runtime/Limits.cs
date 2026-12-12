@@ -35,7 +35,9 @@ public sealed class VmLimits
     /// <summary>Nested native↔Teal transitions (a native function calling back into Teal,
     /// metamethods written as native code, coroutines resuming coroutines). Each level uses
     /// native stack, so this is kept small, as in PUC Lua (LUAI_MAXCCALLS).</summary>
-    public int MaxNativeDepth = 200;
+    // Reserve room for exception dispatch and per-activation cleanup on Windows
+    // worker stacks. The CLR stack probe alone allows too little room for rethrows.
+    public int MaxNativeDepth = 64;
 
     /// <summary>Longest string, in bytes, that concatenation, string.rep and table.concat may build.</summary>
     public int MaxStringLength = 0x3FFFFFFF;
