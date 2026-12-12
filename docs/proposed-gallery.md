@@ -2,17 +2,16 @@
 
 This gallery separates the brace-style implementation slice from remaining design
 proposals. `fn`, brace-delimited blocks/records, and initialized `var` bindings
-belong to that slice. General instance dot calls remain proposed: only future
-instance methods currently receive implicit receivers. See [the language guide](language.md)
-and [complete working examples](../examples/) for the executable contract.
+belong to that slice. The historical examples below retain some colon calls.
+Current Cameo supports direct instance dot calls. For new code see the
+[cookbook](cookbook.md), [language guide](language.md) and [working examples](../examples/).
 
 The snippets explain intended usage; the executable files and their tests supply
 qualification evidence. Section 6 remains a design fixture because Query still
 uses colon calls. Documentation alone closes no requirement.
 
-The [independent simulated design review](../reviews/2026-11-17-cameo-language-surface.md)
-records decisions to settle before implementation. Proposed brace-style examples
-use four spaces; existing keyword-style examples retain three.
+The [language guide](language.md#direction-and-deliberate-gaps) summarizes
+the simulated design review. Brace-style examples use four spaces.
 
 ## 1. A small script
 
@@ -90,8 +89,7 @@ print(table.concat(selected, ", "))
 ```
 
 Expected output: `30, 40`. One stage per line makes the operation readable.
-Query supplies callback types. General Query dot calls are proposed; current
-Query instance calls use colons. This gallery keeps parenthesized arrows rather
+Query supplies callback types. Query instance calls also accept dot syntax. This gallery keeps parenthesized arrows rather
 than introducing another shorthand before its parsing rules are settled.
 
 ## 7. A future you can wait on
@@ -156,7 +154,7 @@ shows those checks explicitly.
 | JSON settings | [03-json-client](../examples/03-json-client.cameo): transport and domain validation | Valid, missing, null, and wrong-type fields |
 | HTTP client | 03 has the optional permission-controlled route; local-server success coverage remains future work | Local server; no public-network dependency |
 | Process runner | Arguments, output, exit status, cancellation | Local child fixture; no shell interpolation |
-| Concurrent report | [04-async-workflow](../examples/04-async-workflow.cameo) covers composition/worker/cancellation; owned scopes remain proposed | Deterministic fixtures; cancellation and cleanup |
+| Concurrent report | [04-async-workflow](../examples/04-async-workflow.cameo) covers composition/worker/cancellation; see example 27 for TaskScope | Deterministic fixtures; cancellation and cleanup |
 | SHA-256 manifest | [08-file-futures](../examples/08-file-futures.cameo) checks hashing; a full manifest is a future example | Published known-answer vectors and missing file |
 | Managed host | [05-embedded-events](../examples/05-embedded-events.cameo): local fn plus explicit global host exports | Buildable C# host and observed completion |
 | Sandbox | Capability restrictions and finite budgets | Allowed operation plus denied-operation checks |

@@ -55,7 +55,7 @@ The companion masks bit 2 in two synthetic words. Only 0x05 is ready. For the st
 
 ## 8. Check a circuit time constant
 
-The reference for an ideal 2 kΩ and 5 nF network is 10 µs. The script checks absolute error below 1e-15 seconds and renders `{tau:.2si}s`. When comparing exported SPICE data, convert the measured time to seconds and document the crossing and tolerances. Keep absent crossings unknown. This example calculates an analytical reference only.
+The reference for an ideal 2 kΩ and 5 nF network is 10 µs. The script checks absolute error below 1e-15 seconds and calls `tau.format("eng:F2")` on the SharpUnits quantity. That call chooses the prefix, rounds to two places and includes the unit. Both `tostring(tau)` and `$"{tau}"` use the default quantity format. For a plain, untyped number, `$"{0.00001:.2si}s"` supplies only the numeric formatting and prefix. The caller owns the unit suffix in that form. When comparing exported SPICE data, convert the measured time to seconds and document the crossing and tolerances. Keep absent crossings unknown. This example calculates an analytical reference only.
 
 ## 9. Present coverage without hiding gaps
 

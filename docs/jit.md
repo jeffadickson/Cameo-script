@@ -56,7 +56,7 @@ either way.
 
 ## How it works
 
-`tlvm dump` shows the bytecode a function compiles to. The IL compiler
+`cameo dump` shows the bytecode a function compiles to. The IL compiler
 (`src/Cameo.Jit/IlCompiler.cs`) walks that bytecode once:
 
 * checker-resolved numeric parameter hints pass into the bytecode prototype. Exact-kind
@@ -78,7 +78,9 @@ either way.
   compiled loops too;
 * calls suspend the generated body. A dispatcher calls the actual current function value,
   keeps compiled continuations on the managed heap, and resumes the caller with all results.
-  Register and loop locals are saved at calls, so primitive locals may be boxed there;
+  Each frame reuses its own spill boxes after the first suspension. Only a nested
+  non-tail compiled call needs a parent stack. Native callback argument and result
+  arrays can still allocate.
 * the body sits in one `try`: an error gets the `file:line:` of the statement that was
   running.
 
@@ -141,5 +143,33 @@ Still not done or not tried:
   whole program to an assembly on disk.
 * The benchmark numbers above were taken on a busy machine and not repeated on a quiet one.
 
-Stage 2 verification and measurements are recorded in
-[`evidence/2026-11-16-jit-stage2.md`](evidence/2026-11-16-jit-stage2.md).
+See [the current verification record](reliability-verification.md#015) for
+the allocation experiment and its timing limitations.
+
+## Profile a run
+
+```sh
+cameo run --profile examples/profile-kernel.cameo
+cameo run --jit --profile examples/profile-kernel.cameo
+```
+
+Both print `5000150000` to stdout. The CLI adds a JSON record to stderr,
+which can also carry script output or diagnostics. Use the structured
+`CameoCommandResult.Profile` in a host that needs unambiguous separation.
+Scripts have no access to this clock or allocation counter through the flag.
+
+| JSON field | Scope |
+|---|---|
+| `elapsedMs` | TryRunFile including loading, checking and execution, excluding engine setup and serialization |
+| `ownerAllocatedBytes` | cumulative managed allocation on the owner thread including profiler work |
+| `listGrowths`, `moduleLoads` | push resizes and module loader entries |
+| `functions` | one entry per observed prototype with file, name and line |
+| `calls`, `tieredCalls` | observed interpreter frame entries plus automatic tier entries, and the tiered subset |
+| `attempts`, `compileMs`, `failure` | automatic compilation attempts, time including eligibility and emission, and optional reason |
+
+Counts exclude worker VMs, native functions, explicit `jit.compile` entries and
+frame reuse. Compile time excludes subsequent CLR native compilation.
+Use unprofiled runs for final timings. The [verification record](reliability-verification.md)
+reports fewer allocations on the kernel with private spill reuse. Its elapsed
+times did not demonstrate a speedup. Older benchmark tables describe their
+original test environments.

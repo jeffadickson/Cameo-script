@@ -2,6 +2,22 @@
 
 **Cameo** is a statically typed, deterministic, embeddable scripting language and toolchain on .NET 11 — with a companion zero-heap freestanding C++20 embedded target (**`Cameo.Embed`**) designed for hardware bring-up, register/AXI bus debugging, and real-time firmware (such as [NexRT](https://github.com/jeffadickson/rtos)).
 
+## Start with a recipe
+
+The [engineering cookbook](docs/cookbook.md) includes ten tasks, from building
+large tables to publishing a regression report. Run its checked companion
+from the repository root with `dotnet run --project src/Cameo.Cli -- run --hermetic examples/cookbook.cameo`.
+
+```cameo
+let readings = snapshot([3.0, 3.25])
+let samples = [...readings, 3.5]
+print($"{samples[1]:.3f} V")
+```
+
+See [formatting and ownership](docs/language.md#formatting-engineering-values),
+[report composition](docs/report.md), [profiling](docs/jit.md#profile-a-run)
+and [verification evidence](docs/reliability-verification.md).
+
 ## Highlights
 
 - **Cameo 1.0 typed & functional surface**: `fn` (with default parameters and compile-time named arguments), `let`/`var`, braced blocks, immutable-by-default `record` (with structural equality/hashing, auto-freeze, `expr with { ... }` copy-update, and explicit `mut record` opt-in), algebraic discriminated `union` types, structural & nominal `interface`, `enum`, expression-position `if`, exhaustive `match` (unions, enums, `Result<T, E>`, booleans, `a..=b`/`a..b` ranges, record destructuring, OR-patterns, `is Type(binding)`, `if` guards), pipelines `|>` with `_` placeholder, forward composition `>>`, complete `Result<T, E>` and `List<T>` functional combinators, `try`/`catch`, `using`, `??`, `?.`, `/regex/flags`, `export`/`import`, 0-based `List<T>` / `FloatArray` / tuples / half-open slicing `x[a:b]`, `Dict<K, V>` (`#{...}`), `Set<T>` (`#[...]`), multi-clause comprehensions, `in`/`!in`, `cameo fmt [--check]`, and built-in `cameo lsp`.

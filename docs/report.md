@@ -111,3 +111,28 @@ Use the same machine, SDK, CLI options and workload when comparing. These
 are in-process wall times including a length check. A single change in a
 timing is not evidence of a regression. The benchmark requires an ordinary
 run because the hermetic profile deliberately excludes wall-clock timing.
+
+## Typed presentation and document callbacks
+
+The [cookbook](cookbook.md) builds a document with `report(title, compose)`.
+Its callback gets a ReportBuilder. Use `section(parent, title, compose, level)`
+for child blocks. Level defaults to two. Section metadata or metrics cause
+an error before attachment. A callback can still change objects it captures.
+Use `d.metric` for display strings and `d.measure` for typed comparisons.
+For SharpUnits, keep the original quantity through conversion and choose
+`q.format("eng:F2")` for a display label. Use consistent units and raw
+values for comparisons.
+
+Import `Display`, `JsonSerializable`, `display`, `serialized` and
+`publishJson` from `"lib.presentation"`. The required methods are
+`fn display() -> string` and `fn writeJson(w: Writer)`. Both explicit
+implementation and structural satisfaction work. See
+[presentation-tests.cameo](../examples/presentation-tests.cameo).
+
+The adapters are opt-in. Plain interpolation still uses the normal display
+conversion, and `json.encode` keeps its ordinary schema. `serialized`
+buffers and checks one JSON value, examining the decoder error independently
+of the payload so `false` and `null` are valid. `publishJson` sends the validated
+bytes in one write and raises on false. An external writer may already have
+consumed bytes when it fails. For large report streams use the existing
+`writeJson(report, writer)` renderer directly.

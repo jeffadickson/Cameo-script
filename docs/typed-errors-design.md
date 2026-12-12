@@ -82,3 +82,11 @@ boundaries.
 8. Module contracts and reproducible dependency locking.
 9. Consistent instance calls and explicit bound methods.
 10. A script test runner with isolated fixtures and controllable clocks.
+
+## Presentation boundary
+
+The [structural JSON adapter](report.md#typed-presentation-and-document-callbacks)
+checks the error returned by `json.decode` independently from its value.
+The adapter raises for invalid output or a rejected synchronous write.
+For schema decoding, `json.decodeAs<T>` and `csv.decodeAs<T>` return tagged
+Results. See the [cookbook](cookbook.md) for the failing-field check.

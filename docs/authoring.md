@@ -1,11 +1,11 @@
 # Writing clear Cameo
 
-Cameo extends typed Lua/Teal with initialized `let` bindings, short expression functions
-and direct future-object dot calls. The brace-style slice adds named `fn` functions,
-initialized mutable `var` bindings, and brace-delimited records and control blocks. This guide
-defines its preferred authoring style; it is not an automatic formatter or a claim that
-the larger language proposal is implemented. Shared libraries, including `unwrap`, are
-available to Teal too. Cameo owns its new source syntax; Teal keeps its calling rules.
+Start with the [cookbook](cookbook.md) for runnable examples. Use `cameo fmt`
+for layout and `cameo check --strict` for unused names and spelling rules.
+Prefer typed quantities through calculation and `q.format("eng:F2")` at the
+display boundary. For ordinary numbers use [numeric interpolation](language.md#formatting-engineering-values).
+Build a list with local pushes and publish a snapshot when callers need
+independent data. Spread is shallow.
 
 ## Make the useful work easy to find
 
@@ -43,7 +43,7 @@ and `Query.from(items).where(...).toList()`. Static/module calls (`Future.parall
 their ordinary meaning and compile with zero `PrepareDotCall` overhead in checked code.
 Existing colon calls remain valid. Extracting `let getter = job.get` still leaves an unbound
 function, called as `getter(job)`; similarly `(job.get)(job)` and `job["get"](job)` stay
-explicit. User-defined record/class methods still use `:`. Cameo also supports `!=` as an
+explicit. Record methods support direct dot calls too. Cameo also supports `!=` as an
 alias for `~=` and the `|>` pipeline operator (`raw |> string.trim |> string.upper`).
 
 ```text
@@ -113,11 +113,10 @@ The existing exception remains: a call-opening `(` on a later line does not
 continue the preceding expression. Keep parentheses beside the callee and use
 semicolons where adjacent expressions would otherwise join. Teal keeps its grammar.
 
-The object-method rules remain explicit. Only actual future instance methods get
-an implicit receiver in a direct dot call. For a bound callback use `() => job.get()`;
-extracting `job.get` still produces an unbound function. General dot calls, formatter
-automation, correlated result checking, and new error-propagation syntax are not
-part of this slice.
+For a bound callback use `() => job.get()`. Extracting `job.get` produces
+an unbound function. For a typed document callback, use
+`(d: ReportBuilder) => { d.heading("Overview") }` with the
+[report library](report.md).
 
 ## Choose recovery or deliberate failure
 
@@ -235,9 +234,8 @@ and a repair; they do not promise all inference or parser combinations are suppo
 - Check and run the complete script using the documented CLI. A clean fragment does not
   establish module, cancellation, permission or malformed-input behavior.
 
-Formatter/LSP, correlated result packs, generated decoders, variants/matching, owned task
-scopes and async JIT remain separately tracked proposals. This style guide does not claim
-measured improvements in human comprehension or agent success rates.
+See examples 25–29 for schema decoding, task scopes, pattern matching and
+reporting. Automatic JIT compilation is synchronous.
 
 ## Cancellation and deadlines
 

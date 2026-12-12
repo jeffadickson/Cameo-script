@@ -380,3 +380,20 @@ RELATIONS:
   VALUE: examples/profile-kernel.cameo
 - TYPE: File
   VALUE: tests/Cameo.Tests/ReportTests.cs
+
+[REQUIREMENT]
+UID: CAMEO-RR-021
+STATUS: Draft
+TITLE: Language documentation and validated examples
+STATEMENT: >>>
+The specification, guides, cookbook and editor notes shall describe the supported profiles, formatting, ownership and report contracts. The example for a physical time constant shall use SharpUnits engineering formatting and retain the unit through display.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: examples/cookbook.cameo
+- TYPE: File
+  VALUE: tests/Cameo.Tests/ReportTests.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/PresentationTests.cs
+- TYPE: File
+  VALUE: src/Cameo.Units/UnitsLibrary.cs

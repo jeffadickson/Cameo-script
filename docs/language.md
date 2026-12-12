@@ -9,6 +9,61 @@ and freestanding C++20 `Cameo.Embed` toolchain. Cameo uses `.cameo` files, the `
 See [docs/spec-v1.md](spec-v1.md) for the formal Cameo 1.0 specification (EBNF grammar,
 operator precedence, static type rules, hermeticity contract, and `Cameo.Embed` matrix).
 
+## Formatting engineering values
+
+For a **SharpUnits quantity**, keep its unit attached. `tostring(q)` and
+`$"{q}"` use the default quantity display. Use `q.format("eng:F2")` for
+automatic scaling with two decimal places, or `q.in_unit("ms").format("F3")`
+to choose the display unit. The binding delegates to SharpUnits
+`Quantity.ToString(format, InvariantCulture)`. For instance,
+`(2kOhm * 5nF).in_unit("s").format("eng:F2")` yields `10.00 µs`.
+Formatting does not change the stored quantity.
+
+For **plain numbers**, use a suffix inside an interpolation hole or pass the same specifier without
+the colon to `string.formatNumber(".3f", voltage)`. Both paths use invariant
+decimal punctuation. Width and precision each accept up to two digits. Width
+is a minimum padded with spaces on the left. The sign counts toward width.
+
+| Expression | Output | Convention |
+|---|---|---|
+| `$"{3.125:.3f} V"` | `3.125 V` | decimal places |
+| `$"{1.25e6:.4e} Hz"` | `1.2500e+06 Hz` | digits after the decimal |
+| `$"{0.125:.2%}"` | `12.50%` | input is a fraction |
+| `$"{1234567:,}"` | `1,234,567` | integer grouping |
+| `$"{12500:.1eng}"` | `12.5e+03` | exponent divisible by three |
+| `$"{0.000002:.2si}A"` | `2.00 µA` | base-unit input, prefix supplied by formatter |
+
+Fixed and scientific formats default to six places. Percent, engineering
+and SI default to two. SI prefixes cover 10⁻³⁰ through 10³⁰. Outside that
+range the formatter uses engineering notation. A base-unit value like
+`1.0` has no prefix or trailing space. Add the unit separator yourself
+when no prefix is present. An SI suffix has no dimensional information. Preserve typed values for comparisons and serialization.
+The comma form uses integer conversion. Other forms use binary floating point.
+
+### Multiline strings
+
+```cameo
+let title = "Regression"
+let html = $"""
+    <section>
+        <h2>{title}</h2>
+        <p>{{literal braces}}</p>
+    </section>
+    """.dedent()
+print(html)
+```
+
+An immediate opening newline is skipped. Newlines normalize to LF. Raw
+triple strings keep backslashes, indentation and the spaces before a closing
+delimiter. Within interpolated strings, double either brace for literal text.
+Use an ordinary quoted string for backslash escapes or interpolate a variable
+holding three quotes to include the delimiter itself. The optional `dedent()`
+runs after substitution, removes the longest exact common space/tab prefix
+of nonblank lines, empties whitespace-only lines and preserves the final
+newline. Interpolated newlines participate in that calculation. Interpolation
+does no HTML escaping or SQL parameter binding. Use a renderer or parameters
+when values come from outside the program.
+
 ## Core Surface
 
 The [example gallery](proposed-gallery.md) distinguishes the brace-style slice from
@@ -145,6 +200,7 @@ The executable also accepts `cameo file.cameo [args...]`, Perl-style `-e`/`-n`/`
 `cameo repl [--sandboxed]`. `run` and `eval` accept `--allow-net`, `--allow-run`,
 `--allow-db`, `--sandboxed`, `--timeout <seconds>`, `--max-memory <MiB>`,
 `--max-steps <N>` (deterministic VM step budget), and `--jit` (automatic IL tiering).
+For files, `run --profile` also emits [owner-thread statistics](jit.md#profile-a-run) to stderr.
 Non-sandboxed `CameoEngine` enables the shared `jit` library (`jit.compile`, `jit.auto`,
 `jit.status`). The inherited memory watchdog samples `GC.GetTotalMemory(false)` process-wide
 every 10ms and aborts the script when observed above the threshold. This includes other
@@ -160,6 +216,27 @@ while auto-freezing `require` module exports so runs are strictly deterministic.
 needing OS confinement should still pair VM policies with OS isolation.
 
 ### Collections, comprehensions, freezing, and deterministic parallelism
+
+Choose ownership before choosing a construction strategy.
+
+| Operation | Outer collection | Nested data |
+|---|---|---|
+| `xs.clone()` | fresh mutable list | shared |
+| `[head, ...xs, ...ys]` | fresh mutable list | shared |
+| `freeze(xs)` | same object, frozen | freezes reachable supported children in place |
+| `snapshot(xs)` | independent frozen graph | preserves sharing and cycles within the copy |
+
+Use `List.new(n)` for capacity and `push` for incremental construction.
+Spread copies each list before evaluating the next expression. Each input is
+evaluated once. Use parentheses around computed sources when needed.
+Values already frozen can safely supply a range. Ordinary list addition
+continues to leave both inputs unchanged. A later mutation through another
+alias is visible in shared nested data.
+
+Snapshots support scalar values, ordinary data tables, records, lists, sets,
+dictionaries, union cases and Results with supported payloads. Record methods
+use shared type metadata. Executable fields, custom table metatables and
+unsupported userdata raise an error. Keep resources outside the data graph.
 
 Cameo provides C#-backed `List<T>` (`[1, 2, 3]`, `[]`, `List.new()`, `List.of(...)`,
 `List.from(...)`) and insertion-ordered `Dict<K, V>` (`Dict.new()`, `Dict.from(...)`).
@@ -275,13 +352,13 @@ Console.WriteLine(values[0].ToText()); // [2.0,4.0,6.0]
 `asFuture: true` for `Task`/`Task<T>` and `threadSafe: true` for `parallel.map` workers),
 `Expose` (opt-in `[Expose]` / opt-out `[Hide]` properties and methods), `DefineValue`, and
 `DeclareGlobal`, automatically registering signatures with the static type checker (see
-[embedding.md](../embedding.md)). Use a VM owner thread with an adequate stack (tests/hosts
+[embedding.md](embedding.md)). Use a VM owner thread with an adequate stack (tests/hosts
 use 8 MiB). `Runtime` exposes existing host registration, JIT and Start/TryPump/WaitForWorkAsync
 APIs; awaiting host work never authorizes another thread to touch VM state.
 
 ## Reference programs
 
-`examples` contains 17 executable scripts, expected output and synthetic fixtures:
+`examples` contains 29 numbered programs plus [cookbook](cookbook.md), report, verification and performance scripts.
 
 1. File organizer: asynchronous directory listing and a sorted, reviewable plan;
    it does not move files.
@@ -305,7 +382,11 @@ engineering & financial BOM showcase (`16-hermetic-engineering.cameo`) exercisin
 script (`17-embed-axi-debug.cameo`) targeting `Cameo.Embed` and the zero-heap static C++20 VM
 (see [embed.md](embed.md)).
 
-`bash examples/run.sh` verifies all 17 through real CLI/Embed-compiler/host entries
+Examples 18–29 cover functional modeling, build graphs, expression evaluation,
+protocols, ETL, simulation, tail calls, hardware configuration, RTOS supervision,
+telemetry, binary frames and [reports](report.md).
+
+`bash examples/run.sh` verifies all 29 through CLI, embedded compiler or host entries
 after building. The automated suite also checks malformed fixture and denied-network paths.
 No live internet service or GUI toolkit is required.
 
@@ -319,10 +400,10 @@ unified `.` calls, `Result<T, E>`, `try`/`catch`, `using`, `interface`, `match`,
 `parallel.map`, `units`, `safenum`, `cameo fmt`, and VS Code TextMate highlighting +
 diagnostics on save).
 
-Schema-generated decoders, correlated return packs, owned task scopes, async JIT
-compilation, full LSP completion/rename, MCP transport, and C/Rust Cameo entry points
-remain unimplemented. The JSON/CSV examples use handwritten runtime validation; casts
-alone are not validation.
+Examples 25 and 27 exercise typed decoding and task scopes. Use
+`json.decodeAs<T>` and `csv.decodeAs<T>` for schema validation, then check
+domain constraints. A cast alone does not validate external data.
+Asynchronous JIT compilation and MCP transport remain open.
 
 Reuse decision: keep the established parser/checker/compiler and libraries, with an
 explicit source-language strategy and gated syntax, rather than duplicate the VM or

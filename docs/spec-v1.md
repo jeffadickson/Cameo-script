@@ -105,7 +105,8 @@ MatchPattern  := "_"
 CaseArg       := Literal | Ident | "_" ;
 RecordPatField := Ident [ "=" Literal ] ;
 
-ListExpr      := "[" [ Expr { "," Expr } [ "," ] ] "]"
+ListItem      := Expr | "..." Expr ;
+ListExpr      := "[" [ ListItem { "," ListItem } [ "," ] ] "]"
                | "[" Expr CompClauses "]" ;
 SetExpr       := "#[" [ Expr { "," Expr } [ "," ] ] "]"
                | "#[" Expr CompClauses "]" ;
@@ -145,6 +146,21 @@ Note: Inside a `{ ... }` match arm block, a trailing `if ... { ... } else { ... 
 ---
 
 ## 5. Static Type System & Collection Guarantees
+
+A list spread starts with `...` followed by a name, list literal or grouped
+expression. Bare `...` retains vararg meaning. A spread source has type
+`List<T>` with T assignable to the destination element type. Copy the values
+shallowly at that point in left-to-right evaluation. Spread cannot be the
+body of a comprehension. Static Cameo.Embed rejects dynamic list spread.
+
+In a Cameo interpolation, a final colon can introduce a numeric format.
+The suffix is either a comma or an optional width, optional dot plus precision,
+then one of `f`, `e`, `%`, `eng`, `si`. Each specified digit field has one
+or two ASCII digits. A comma requires an integer-convertible value at runtime.
+The suffix lowers to a typed `formatNumber` call inside the existing string
+formatter. Plain holes retain their original conversion. See the
+[language guide](language.md#formatting-engineering-values) for examples,
+raw string rules and the ownership contract of `snapshot<T>(T)`.
 
 1. **Records:** Braced `record` declarations enforce all non-optional fields on literals (optional fields `field?: T` are nullable `T | nil` and omittable) and are **immutable by default**: field mutation is rejected at compile time, instances are auto-frozen at runtime, structural `==` and order-independent value hashing (usable as `Dict` keys and `Set` elements) are synthesized automatically, `expr with { ... }` copy-update preserves enum literal checking, and instances transfer cleanly across `parallel.map` / `Future.parallel` workers. Use `mut record` to opt in to mutable fields (`readonly record` is accepted as an alias for `record`).
 2. **Algebraic Discriminated Unions:** `union Name[<T>] { Case(f: T), Unit }` generates nominal tagged immutable values with structural `==`, value hashing, deterministic `tostring()`, generic instantiation (including polymorphic unit cases like `Option.None`), parallel worker transfer, and compile-time exhaustive `match` verification.
@@ -206,14 +222,14 @@ When running in `Hermetic` mode:
 ## 9. CLI, Language Server & Reference Examples
 
 - `cameo check [--json] [--strict] <file.cameo>...` — static type check (human or JSON diagnostics; `--strict` rejects legacy Lua/Teal synonyms and promotes unused diagnostics to errors).
-- `cameo run [--hermetic|--sandboxed] [--jit] [--max-steps N] [--timeout S] <file.cameo> [args...]` — execute script.
+- `cameo run [--hermetic|--sandboxed] [--jit] [--profile] [--max-steps N] [--timeout S] <file.cameo> [args...]` — execute script.
 - `cameo fmt [--check] [--migrate] <file.cameo>...` — canonical 4-space formatter.
 - `cameo test [--json] <file.cameo>...` — isolated test runner.
 - `cameo lsp` — JSON-RPC 2.0 Language Server over stdio (diagnostics, hover, go-to-definition, references, prepareRename/rename, codeAction quick-fixes, completion, signature help, formatting).
 - `cameo embed [...] <file.cameo>` — static `CEMB` v1 compiler, C++20 `.rodata` header/hex/map emitter, SVD regmap generator, FST trace exporter, and UART uploader.
 - `cameo repl [--sandboxed|--hermetic]` / `cameo dump` / `cameo -e|-n|-p`.
 
-### Reference Example Gallery (`examples/run.sh` — 29 programs, all `fmt --check` and `check --strict` verified)
+### Reference Example Gallery (`examples/run.sh` — 29 numbered programs with mode-specific checks)
 
 | Range | Area | Highlights |
 | --- | --- | --- |

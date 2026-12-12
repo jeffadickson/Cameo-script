@@ -70,9 +70,12 @@ test.expect(ready(0x05))
 test.expect(!ready(0x01))
 
 // 8. Ideal RC time constant, not a circuit simulation.
-let tau = (2kOhm * 5nF).in_unit("s").value
-test.expect(math.abs(tau - 0.00001) < 1e-15)
-print($"RC: {tau:.2si}s")
+let tau = (2kOhm * 5nF).in_unit("s")
+test.expect(math.abs(tau.value - 0.00001) < 1e-15)
+test.expectEq(tostring(tau), $"{tau}")
+let duration = tau.format("eng:F2")
+test.expectEq(duration, "10.00 µs")
+print($"RC: {duration}")
 
 // 9. A missing instrumented population has no percentage.
 fn rate(hit: integer, total: integer) -> string {

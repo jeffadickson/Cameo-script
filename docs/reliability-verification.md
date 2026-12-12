@@ -166,3 +166,19 @@ Fresh run --hermetic entry.cameo importing mid importing leaf returned 1 then 2,
 
 ReportTests 3/3, 23.97% lines and 17.77% branches. Debugger lines 74/76 cookbook, 520/568 report and 15/18 presentation. Five one-at-a-time script mutations run --hermetic in isolated copies were detected. Replace snapshot with identity, ready mask 4 with 1, division with multiplication, 2kOhm with 3kOhm and tail accumulation with overwrite. The division mutant initially survived the script alone, prompting a direct 3/4 assertion. This was a focused manual check, not a Stryker score.
 Windows list-bench.cameo completed in both modes. At 10000 items, repeated +, push and reserved push measured 197.08/1.37/1.21 ms default and 234.32/4.84/3.23 ms automatic JIT requested. Concatenation had one iteration per mode. These are illustrative samples.
+
+## 021
+
+Documentation spans README, authoring, language, spec-v1, cookbook, proposal gallery, report, JIT, typed errors, embedding, static target, editor and repository verification instructions. The new README, multiline and builder snippets passed check --strict and run --hermetic alongside the example modules. With SharpUnits ffac95c, the RC fixture exercises default interpolation, tostring and quantity.format("eng:F2") with expected 10.00 µs. No SharpUnits change.
+At b9cd494 the full Windows Release suite passed 1446/1446 with no skips using dotnet test Cameo.slnx -c Release --no-build --collect "XPlat Code Coverage" --logger "console;verbosity=detailed" (MSYS2 UCRT64 g++ 16.2). Coverlet reported 31877/45645 lines (69.83%) and 23756/40732 branches (58.32%). This predates the documentation and RC recipe correction. The final Linux gate exercises the revised script. Coverlet does not measure Cameo, C++, Rust or editor branches. No full .NET mutation score, physical target run, Cortex-M3 build or proof is claimed. Requirements remain draft.
+
+| Change | Introducing revision | Linux managed passes |
+|---|---|---:|
+| 013 profile | e32e628 | 1427 |
+| 014 spread | e99b760 | 1431 |
+| 015 JIT | 8e7c947 | 1432 |
+| 016 snapshot | 3c6c565 | 1435 |
+| 017 formatting | e70abf8 | 1442 |
+| 018 presentation | 37e907c | 1443 |
+| 019 prelude | f97dd21 | 1445 |
+| 020 cookbook | b9cd494 | 1446 |

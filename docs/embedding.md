@@ -1,6 +1,6 @@
 # Embedding in .NET, and how the VM works
 
-TealVM is a library (`src/Cameo.Runtime`, no dependencies outside the base class library) with a
+The shared VM is a library (`src/Cameo.Runtime`, no dependencies outside the base class library) with a
 small embedding API in `ScriptEngine`. This page covers the API, the permissions and library
 levels a host controls, and the design of the virtual machine.
 
@@ -106,11 +106,11 @@ the host instead of terminating the process (the CLI turns it into the exit code
 
 `engine.TryCall(function, args...)` calls a function of a loaded program (for example
 `engine.State.GetGlobal("acquire")`) under the same limits and returns the same union; it
-waits for the tasks the call started. `examples/host/csharp` has five worked hosts, and
-[native.md](native.md) covers hosting from C and Rust.
+waits for the tasks the call started. See the [managed host example](../examples/host/) and the
+[static C++20 profile](embed.md).
 
 `ScriptEngine.Close()` / `Dispose()` closes the state and runs the finalizers of objects still
-alive (see [differences.md](differences.md#garbage-collection)).
+alive.
 
 `CameoRuntimeOptions` (passed to the engine) holds: `TypeCheck` (default true), `ModulePaths`
 (extra directories for `require`), `Timeout`, `MaxMemoryBytes`, `Libraries`, `AllowNetwork`,
@@ -138,10 +138,10 @@ error of kind `permission_denied` (they do not raise).
 | Databases | `CameoRuntimeOptions.AllowDatabase` | `--allow-db` | `db.open` |
 
 File access is not restricted (as with `io.open`). A program can run code with fewer rights
-than it has itself with [`sandbox.run`](library.md#child-sandboxes): a sandbox can narrow
+than it has itself with `sandbox.run`: a sandbox can narrow
 rights, never widen them.
 
-`AllowProcesses` is a coarse permission. Managed hosts can additionally configure an immutable [process allowlist](embedding-process-policy.md) for exact executable/argument/PTY requests. Neither
+`AllowProcesses` is a coarse permission. Managed hosts can additionally configure an immutable [process allowlist](../src/Cameo.Runtime/ProcessPolicy.cs) for exact executable/argument/PTY requests. Neither
 `Standard` nor `Extended` confines files: both include `io`. Restricting hostile scripts
 requires controlling every exposed file/loader/host API or an operating-system boundary.
 
@@ -169,15 +169,14 @@ pending). A `LuaState` is single-threaded: never share one across threads.
 
 `db` runs SQL through whatever ADO.NET provider the host plugs in; the VM contains no
 driver. The host sets `state.DatabaseFactory = name => connection` to decide what a name
-means, so scripts never see connection strings. `TealVM.Sqlite` (`src/Cameo.Runtime.Sqlite`, the
-only part with an external dependency) is a ready-made provider:
-`SqliteDatabases.Enable(engine)`. The CLI includes it.
+means, so scripts never see connection strings. Granting database access alone does
+not supply a provider. Configure the factory in the managed host.
 
 ## Stopping a run
 
 `CameoRuntimeOptions.Timeout`, `CameoRuntimeOptions.MaxMemoryBytes` and `engine.Cancel()` stop a running
-program from outside; the engine can run code again afterwards. Details, and what cannot be
-interrupted, are in [limits.md](limits.md#the-watchdog). `VmLimits` holds the adjustable
+program from outside; the engine can run code again afterwards. See [runtime limits](language.md#run-and-embed)
+for memory sampling and exit behavior. `VmLimits` holds the adjustable
 bounds (`MaxStackSlots`, `MaxNativeDepth`, `MaxParallelWorkers`, `MaxArrayLength`,
 `MaxStringLength`). Hosts can call `LuaState.GcSafePoint()` to offer more points at which
 weak tables are swept and finalizers run.
@@ -202,7 +201,7 @@ Teal-only constructs (`record`, `enum`, `interface`, `is`, `as`, type declaratio
 
 * **Register-based bytecode** (`Runtime/Function.cs` lists the instruction set), one
   `Instruction` = opcode + three operands; operands marked RK address either a register or
-  a constant. `tlvm dump` prints it with notes ([cli.md](cli.md#tlvm-dump)).
+  a constant. `cameo dump` prints it with notes.
 * **Values** are a three-word struct (payload, object reference, kind). Integers and floats
   are distinct, with Lua 5.4 semantics: 64-bit wrap-around integers, floor division and
   modulo, exact integer/float comparison, integer `for` loops that cannot overflow.
@@ -224,4 +223,23 @@ Teal-only constructs (`record`, `enum`, `interface`, `is`, `as`, type declaratio
   `__concat`, `__len`, `__unm`, `__eq`, `__lt`, `__le`, `__tostring`, `__name`, `__pairs`,
   `__close`, `__gc`, `__mode`, `__metatable`.
 
-Managed GUI/TUI hosts: [event-loop wake and lifetime contracts](embedding-events.md).
+Managed GUI/TUI hosts: [owner thread and event-loop example](../examples/host/).
+
+## Repeated checked runs
+
+The type checker reuses lexed embedded declarations within a loaded runtime
+assembly. Each checker parses fresh trees, selects its own Result declarations
+and installs its own host types. New assemblies carry their own resources.
+No user script, checked AST, permission grant, loaded module or JIT result
+is cached across engines by this optimization.
+
+A running engine can retain loaded modules by name. Create a new engine to
+observe file edits, including transitive edits, or to change capability policy.
+Keep each active engine on its owner thread. See [profiling](jit.md#profile-a-run)
+for the typed run command. A request can opt in with
+`new CameoRunCommand(path, []) { Profile = true }`. Read the optional
+`Profile` property on the returned result before discarding it.
+
+For units, the Cameo quantity wrapper delegates default display and
+`q.format("eng:F2")` to SharpUnits using invariant culture. See
+[quantity and scalar formatting](language.md#formatting-engineering-values).

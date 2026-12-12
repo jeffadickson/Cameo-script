@@ -164,3 +164,12 @@ Standalone VM probes still require C++20. For the adjacent NexRT probe,
 set NEXRT_CXX to a C++23 compiler supporting explicit object parameters
 (tested with g++-14). The top-level check runs managed tests, examples and
 the other checks concurrently after the Release build and joins all three.
+
+## Porting a managed report
+
+A fixed array literal can lower to a static zero-based table. A spread
+literal requires a dynamic list and receives CAMEOEMB001. Keep dynamic
+snapshots, SharpUnits calculations, string formatting, custom writers and
+report composition on the managed host. See [recipe 7](cookbook.md) for
+the distinction between a synthetic status test and compiling the static
+diagnostic. The managed `run --profile` counters do not measure the C++ VM.
