@@ -331,3 +331,20 @@ RELATIONS:
   VALUE: rust/cameo-parser/src/parser.rs
 - TYPE: File
   VALUE: rust/cameo-parser/tests/differential.rs
+
+[REQUIREMENT]
+UID: CAMEO-RR-018
+STATUS: Draft
+TITLE: Explicit structural presentation and closure-built reports
+STATEMENT: >>>
+The presentation module shall accept Display and JsonSerializable implementations structurally and validate one JSON value before forwarding it. Report and section callbacks shall use existing language closures and reject section metadata that would be lost.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: examples/lib/presentation.cameo
+- TYPE: File
+  VALUE: examples/lib/report.cameo
+- TYPE: File
+  VALUE: examples/presentation-tests.cameo
+- TYPE: File
+  VALUE: tests/Cameo.Tests/ReportTests.cs

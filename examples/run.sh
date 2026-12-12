@@ -13,6 +13,9 @@ dotnet "$cli" fmt --check examples/*.cameo examples/lib/*.cameo
 dotnet "$cli" check --strict examples/report-tests.cameo
 dotnet "$cli" run --hermetic examples/report-tests.cameo
 dotnet "$cli" run --jit examples/report-tests.cameo
+dotnet "$cli" check --strict examples/presentation-tests.cameo
+dotnet "$cli" run --hermetic examples/presentation-tests.cameo
+dotnet "$cli" run --jit examples/presentation-tests.cameo
 
 # Test a real CLI result document plus malformed and unsuccessful evidence.
 dotnet "$cli" check --strict examples/verification.cameo examples/report-bench.cameo

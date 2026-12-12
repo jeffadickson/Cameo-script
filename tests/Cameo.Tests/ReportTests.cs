@@ -10,14 +10,16 @@ namespace Cameo.Tests;
 /// <summary>Measure executable source lines from the VM line tables, independently of Coverlet.</summary>
 public sealed class ReportTests(ITestOutputHelper output)
 {
-    [Fact]
-    public void ReportExamplesExerciseExecutableLines()
+    [Theory]
+    [InlineData("report")]
+    [InlineData("presentation")]
+    public void ReportExamplesExerciseExecutableLines(string name)
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root != null && !File.Exists(Path.Combine(root.FullName, "Cameo.slnx"))) root = root.Parent;
         Assert.NotNull(root);
         var examples = Path.Combine(root.FullName, "examples");
-        var module = Path.Combine(examples, "lib", "report.cameo");
+        var module = Path.Combine(examples, "lib", name + ".cameo");
         var lines = new HashSet<int>();
         var hit = new HashSet<int>();
         void Collect(Proto p)
@@ -27,7 +29,7 @@ public sealed class ReportTests(ITestOutputHelper output)
             foreach (var child in p.Protos) Collect(child);
         }
 
-        foreach (string file in new[] { "29-report-generation.cameo", "report-tests.cameo" })
+        foreach (string file in new[] { "29-report-generation.cameo", "report-tests.cameo", "presentation-tests.cameo" })
         {
             using var engine = new CameoEngine(new CameoRuntimeOptions { Libraries = CameoLibraries.Hermetic });
             engine.State.Stdout = TextWriter.Null;
@@ -43,6 +45,6 @@ public sealed class ReportTests(ITestOutputHelper output)
         }
 
         Assert.NotEmpty(hit);
-        output.WriteLine($"report.cameo executable lines {hit.Count}/{lines.Count}. Misses {string.Join(",", lines.Except(hit).Order())}");
+        output.WriteLine($"{name}.cameo executable lines {hit.Count}/{lines.Count}. Misses {string.Join(",", lines.Except(hit).Order())}");
     }
 }

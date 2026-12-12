@@ -1,0 +1,54 @@
+import { Display, JsonSerializable, display, serialized, publishJson } from "lib.presentation"
+import { report, section, builder, ReportBuilder, renderMarkdown } from "lib.report"
+
+record Voltage implements Display, JsonSerializable {
+    volts: number
+    fn display() -> string { return $"{self.volts:.3f} V" }
+    fn writeJson(w: Writer) {
+        let ok = w.write($"{{\"volts\":{self.volts:.3f},\"error\":null}}")
+        if ok == false { error("write failed") }
+    }
+}
+
+record Raw {
+    text: string
+    fn writeJson(w: Writer) { w.write(self.text) }
+}
+
+let rail = Voltage { volts = 3.125 }
+let output = BytesBuffer.new()
+publishJson(rail, output)
+test.expectEq(output.toString(), "{\"volts\":3.125,\"error\":null}")
+test.expectEq(serialized(Raw { text = "null" }), "null")
+test.expectEq(serialized(Raw { text = "false" }), "false")
+fn broken() { publishJson(Raw { text = "[] [" }, output) }
+let accepted, _ = pcall(broken)
+test.expect(!accepted)
+test.expectEq(output.toString(), serialized(rail))
+
+record Reject {
+    fn write(_: string) -> boolean { return false }
+}
+fn rejected() { publishJson(rail, Reject {}) }
+let sent, _ = pcall(rejected)
+test.expect(!sent)
+test.expectEq(json.encode(rail), "{\"volts\":3.125}")
+
+let doc = report("Regression Results", (d: ReportBuilder) => {
+    d.heading("Overview")
+    d.metric("Passed", "1410")
+    d.metric("Failed", "10")
+    section(d, "Performance", (s: ReportBuilder) => {
+        s.paragraph(display(rail))
+        s.barChart("Time", ["A", "B"], [1.0, 2.0], "ms")
+    })
+})
+test.expect(renderMarkdown(doc).contains("3.125 V"))
+test.expectEq(doc.metrics.len(), 2)
+let draft = builder("unchanged")
+fn badSection() {
+    section(draft, "invalid", (s: ReportBuilder) => { s.metric("lost", "1") })
+}
+let attached, _ = pcall(badSection)
+test.expect(!attached)
+test.expectEq(draft.blocks.len(), 0)

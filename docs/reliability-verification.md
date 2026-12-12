@@ -152,3 +152,7 @@ SnapshotTests and FunctionalCoreTests passed 15/15, 26.06% lines and 18.17% bran
 ## 017
 
 PresentationTests and Interpolat filters passed 9/9, 17.64% lines and 9.99% branches, including 60 grouping/malformed pairs with CsCheck seed 0000KOIPe0C6. Checked fr-FR, integer precision, rounding rollover, doubled braces, raw backslashes, mixed tabs, whitespace and dynamic formatting. Rust differential corpus covers simple holes and spread, nested constructs may still be opaque. VS Code recognizes the suffix. Includes a nullable annotation correction for the JIT unwind loop.
+
+## 018
+
+ReportTests 2/2, 22.49% lines and 16.63% branches. Debugger line tables measured 520/568 report and 15/18 presentation executable lines across 29-report-generation, report-tests and presentation-tests. Strict hermetic and JIT runs cover malformed JSON, null, false, rejected writes, normal encoding, explicit and structural satisfaction and failed section attachment. Validation buffers one complete JSON value. A destination can still fail after receiving bytes. No implicit custom dispatch or special document grammar.

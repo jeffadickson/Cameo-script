@@ -1,0 +1,29 @@
+// Explicit structural protocols leave generic interpolation and json.encode unchanged.
+export interface Display {
+    fn display() -> string
+}
+
+export interface JsonSerializable {
+    fn writeJson(w: Writer)
+}
+
+export fn display(value: Display) -> string {
+    return value.display()
+}
+
+// Validate one complete JSON value before publication. Retain the original
+// bytes so null, large integer digits and intentional whitespace survive.
+export fn serialized(value: JsonSerializable) -> string {
+    let buffer = BytesBuffer.new()
+    value.writeJson(buffer)
+    let text = buffer.toString()
+    let _, issue = json.decode(text)
+    if issue != nil { error($"invalid custom JSON: {issue.message}") }
+    return text
+}
+
+export fn publishJson(value: JsonSerializable, destination: Writer) {
+    let text = serialized(value)
+    let status = destination.write(text)
+    if status == false { error("JSON writer rejected output") }
+}

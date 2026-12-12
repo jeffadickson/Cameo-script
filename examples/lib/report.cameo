@@ -223,6 +223,24 @@ export fn builder(title: string) -> ReportBuilder {
     }
 }
 
+// Ordinary closures keep the report grammar in this library. The document
+// snapshot is created only after its callback finishes successfully.
+export fn report(title: string, compose: function(ReportBuilder)) -> Report {
+    let draft = builder(title)
+    compose(draft)
+    return draft.build()
+}
+
+// Sections store blocks only. Reject document metadata instead of losing it.
+export fn section(parent: ReportBuilder, title: string, compose: function(ReportBuilder), level: integer = 2) {
+    let child = builder(title)
+    compose(child)
+    if child.metrics.len() != 0 || child.subtitle != "" || child.generatedBy != "" || child.title != title {
+        error("section accepts blocks only")
+    }
+    parent.section(title, child.blocks, level)
+}
+
 // Empty metadata is omitted in presentation formats and encoded as "" in JSON.
 export fn create(title: string, subtitle: string = "", generatedBy: string = "") -> Report {
     return Report {
