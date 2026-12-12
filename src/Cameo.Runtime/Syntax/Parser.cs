@@ -31,7 +31,27 @@ public sealed partial class Parser
         var p = new Parser(source, fileName, expressionFunctions);
         try
         {
-            Chunk chunk = p.ParseChunk();
+            Chunk chunk;
+            try { chunk = p.ParseChunk(); }
+            catch (InsufficientExecutionStackException)
+            {
+                // A small embedding thread can run out of stack before the
+                // syntax counter reaches its limit. Retry only the pure parse
+                // on a fresh bounded stack, never user macro expansion.
+                var retry = new Parser(source, fileName, expressionFunctions);
+                Chunk? parsed = null;
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo? failure = null;
+                var worker = new Thread(() =>
+                {
+                    try { parsed = retry.ParseChunk(); }
+                    catch (Exception e) { failure = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e); }
+                }, 2 * 1024 * 1024) { IsBackground = true, Name = "Cameo parser recovery" };
+                worker.Start();
+                worker.Join();
+                failure?.Throw();
+                p = retry;
+                chunk = parsed!;
+            }
             if (expressionFunctions)
                 chunk.StrictDiagnostics = p.CollectStrictDiagnostics();
             if (p._classRanges is { Count: > 0 } classes)

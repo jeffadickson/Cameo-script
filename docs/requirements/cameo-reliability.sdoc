@@ -85,3 +85,24 @@ RELATIONS:
   VALUE: tests/Cameo.Tests/CameoEmbedTests.cs
 - TYPE: File
   VALUE: embed/cameo_embed/run.sh
+
+[REQUIREMENT]
+UID: CAMEO-RR-004
+STATUS: Draft
+TITLE: Preserve bounds on small stacks
+STATEMENT: >>>
+Syntax nesting shall diagnose the configured limit. Long eager arithmetic chains shall retain left-to-right evaluation and bounded temporary register use.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Syntax/Ast.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Compiler/Resolver.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Compiler/Compiler.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Types/TypeChecker.Exprs.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Syntax/Parser.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/LimitsTests.cs

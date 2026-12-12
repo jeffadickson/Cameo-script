@@ -477,6 +477,10 @@ internal sealed class Resolver
                 Expression(rc.Low);
                 Expression(rc.High);
                 break;
+            case BinaryExpr b when b.ArithmeticChain() is { } chain:
+                Expression(chain.Peek().Left);
+                foreach (var node in chain) Expression(node.Right);
+                break;
             case BinaryExpr b:
                 Expression(b.Left);
                 Expression(b.Right);

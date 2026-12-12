@@ -1688,7 +1688,22 @@ public sealed partial class TypeChecker
             return MakeUnion(new[] { lt0, rt0 });
         }
 
-        TType lt = CheckExpr(b.Left);
+        if (b.ArithmeticChain() is { } chain)
+        {
+            TType value = CheckExpr(chain.Peek().Left);
+            foreach (var node in chain)
+            {
+                value = CheckEagerBinary(node, value);
+                node.TypeInfo = value;
+            }
+            return value;
+        }
+        return CheckEagerBinary(b, CheckExpr(b.Left));
+    }
+
+    private TType CheckEagerBinary(BinaryExpr b, TType lt)
+    {
+        BinaryOp op = b.Op;
         TType rt = CheckExpr(b.Right, op is BinaryOp.Eq or BinaryOp.Ne ? Widen(lt) is var wl && wl is EnumType ? wl : null : null);
         TType l = Widen(lt), r = Widen(rt);
         string? mn = MetaName(op);

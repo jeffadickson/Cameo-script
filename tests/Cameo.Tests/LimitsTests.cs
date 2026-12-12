@@ -100,6 +100,9 @@ public class LimitsTests
         // levels; the tree walkers are bounded by the available native stack instead
         string Chain(int n) => "return 0" + Repeat(" + 1", n);
         Assert.Equal("ok:2000", Run(Chain(2000), typeCheck: typeCheck));
+        // Subtraction detects accidental reassociation. The last operand must
+        // still see the original local until the assignment is complete.
+        Assert.Equal("ok:-3000", Run("local x = 7 x = x" + Repeat(" - 1", 3000) + " - x return x", typeCheck: typeCheck));
         string deep = OnSmallStack(() => Run(Chain(300_000), typeCheck: typeCheck), 256 * 1024);
         Assert.True(deep == "ok:300000" || deep.StartsWith("compile:") && deep.Contains("too deeply nested"), deep);
         string calls = OnSmallStack(() => Run("local t = {} t.f = function() return t end\nreturn t" + Repeat(".f()", 100_000) + " == t"), 256 * 1024);

@@ -2070,7 +2070,26 @@ public sealed class BytecodeCompiler
                     return;
                 }
         }
-        int l = ExprToRK(b.Left);
+        if (b.ArithmeticChain() is { } chain)
+        {
+            // A destination may alias a local used by a later operand. Hold
+            // intermediate values separately and recycle right-side temporaries.
+            int acc = Alloc();
+            int mark = _fs.FreeReg;
+            int left = ExprToRK(chain.Peek().Left);
+            foreach (var node in chain)
+            {
+                EmitArithmetic(node, ReferenceEquals(node, b) ? dst : acc, left);
+                _fs.FreeReg = mark;
+                left = acc;
+            }
+            return;
+        }
+        EmitArithmetic(b, dst, ExprToRK(b.Left));
+    }
+
+    private void EmitArithmetic(BinaryExpr b, int dst, int l)
+    {
         int r = ExprToRK(b.Right);
         SetLine(b);
         Emit(b.Op switch

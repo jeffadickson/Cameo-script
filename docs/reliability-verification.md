@@ -36,3 +36,12 @@ on PATH (24.03%, 16.58%). The old Linux ELF remained in the build root.
 After adding a differential subdirectory, all 12 passed again alongside
 LimitsTests and JitTests in the combined Windows check described in 004.
 The WSL integration probe uses NEXRT_CXX=g++-14 from this step onward.
+
+## 004
+
+LimitsTests passed 44/44 on Windows. The combined filter
+FullyQualifiedName~LimitsTests|FullyQualifiedName~CameoEmbedTests|FullyQualifiedName~JitTests
+passed 116/116 with Coverlet (31.53%, 22.27%). The new subtraction case
+checks reassociation and aliasing. Only pure parsing retries once on a 2 MiB
+thread when the host stack probe refuses further recursion. Logical levels
+remain capped at 200. Macro expansion stays on the original thread.

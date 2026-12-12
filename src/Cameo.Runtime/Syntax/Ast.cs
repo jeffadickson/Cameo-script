@@ -466,6 +466,21 @@ public sealed class BinaryExpr : Expr
     public Expr Left = null!, Right = null!;
     /// <summary>Set by the type checker for numeric <c>x in lo..hi</c> / <c>x !in lo..hi</c> half-open range checks.</summary>
     public bool NumericHalfOpenRange;
+
+    // Only eager operators with ordinary left-operand typing can share this
+    // traversal. Short-circuiting and expanded macros retain their own rules.
+    private bool IsArithmetic => Macro == null && Op is BinaryOp.Add or BinaryOp.Sub or BinaryOp.Mul
+        or BinaryOp.Div or BinaryOp.IDiv or BinaryOp.Mod or BinaryOp.Pow or BinaryOp.BAnd
+        or BinaryOp.BOr or BinaryOp.BXor or BinaryOp.Shl or BinaryOp.Shr or BinaryOp.AShr;
+
+    internal Stack<BinaryExpr>? ArithmeticChain()
+    {
+        if (!IsArithmetic || Left is not BinaryExpr { IsArithmetic: true }) return null;
+        var nodes = new Stack<BinaryExpr>();
+        for (Expr e = this; e is BinaryExpr { IsArithmetic: true } b; e = b.Left)
+            nodes.Push(b);
+        return nodes;
+    }
 }
 
 public enum UnaryOp { Neg, Not, Len, BNot }
