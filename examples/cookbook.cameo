@@ -1,5 +1,5 @@
 // Runnable companions to docs/cookbook.md. Each numbered check is deterministic.
-import { report, section, ReportBuilder, renderMarkdown, compare, create, Measurement } from "lib.report"
+use report { report, section, ReportBuilder, renderMarkdown, compare, create, Measurement }
 
 // 1. Reserve once when the size is known. Spread frozen inputs into a new list.
 let rows: List<integer> = List.new(1000)

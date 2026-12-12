@@ -308,7 +308,11 @@ public sealed partial class ScriptEngine
     public Proto Compile(string source, string fileName) => CompileBytes(LuaText.Encode(source), fileName);
 
     /// <summary>Compiles a source file to a function prototype.</summary>
-    public Proto CompileFile(string path) => CompileBytes(LuaText.ReadFile(path), path);
+    public Proto CompileFile(string path)
+    {
+        AddSearchDir(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path)));
+        return CompileBytes(LuaText.ReadFile(path), path);
+    }
 
     private Proto CompileBytes(string source, string fileName)
     {
@@ -441,7 +445,13 @@ public sealed partial class ScriptEngine
     private void AddSearchDir(string? dir)
     {
         if (string.IsNullOrEmpty(dir)) dir = ".";
-        if (!_searchDirs.Contains(dir)) _searchDirs.Insert(0, dir);
+        // Child engines receive the resolved order through ModulePaths.
+        string[] roots = _sourceExtension == ".cameo" ? LibraryPaths.ForDirectory(dir) : [dir];
+        for (int i = roots.Length - 1; i >= 0; --i)
+        {
+            _searchDirs.Remove(roots[i]);
+            _searchDirs.Insert(0, roots[i]);
+        }
     }
 
     /// <summary>Locates and parses a module (cached). Returns null when it cannot be found.</summary>
@@ -463,7 +473,11 @@ public sealed partial class ScriptEngine
     {
         string rel = LuaText.Decode(name).Replace('.', System.IO.Path.DirectorySeparatorChar);
         List<string> dirs = [with(capacity: _searchDirs.Count + 1), .. _searchDirs];
-        if (!dirs.Contains(".")) dirs.Add(".");
+        // Restricted profiles must never accidentally load a library from the caller's cwd.
+        if (Options.Libraries == CameoLibraries.All || _sourceExtension != ".cameo")
+        {
+            if (!dirs.Contains(".")) dirs.Add(".");
+        }
         foreach (string dir in dirs)
         {
             string? tl = FirstExisting(dir, rel + _sourceExtension, System.IO.Path.Combine(rel, "init" + _sourceExtension));

@@ -464,3 +464,20 @@ RELATIONS:
   VALUE: tests/Cameo.Tests/LibraryTests.cs
 - TYPE: File
   VALUE: examples/29-report-generation.cameo
+
+[REQUIREMENT]
+UID: CAMEO-RR-025
+STATUS: Draft
+TITLE: Project library roots
+STATEMENT: >>>
+File checks and execution shall search project roots in deterministic order with no implicit working-directory fallback in restricted Cameo profiles.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo.Runtime/ScriptEngine.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/LibraryPaths.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/LibraryTests.cs
+- TYPE: File
+  VALUE: examples/cookbook.cameo

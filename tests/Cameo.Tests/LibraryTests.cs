@@ -9,6 +9,21 @@ public sealed class LibraryTests : IDisposable
     private readonly string root = Directory.CreateTempSubdirectory("cameo-lib-").FullName;
     public void Dispose() => Directory.Delete(root, recursive: true);
 
+    [Theory]
+    [InlineData("lib/wave.cameo", 2)]
+    [InlineData("wave.cameo", 1)]
+    [InlineData(".cameo/lib/wave.cameo", 3)]
+    public void FileRootsHaveStablePrecedence(string relative, int expected)
+    {
+        Source(".cameo/lib/wave.cameo", "export let hz = 3");
+        if (expected < 3) Source("lib/wave.cameo", "export let hz = 2");
+        Source(relative, $"export let hz = {expected}");
+        string entry = Source("main.cameo", "use wave\nreturn wave.hz");
+        using var engine = CameoEngine.CreateHermetic();
+        Assert.Empty(engine.CheckFile(entry));
+        Assert.Equal(expected, engine.RunFile(entry)[0].I);
+    }
+
     private string Source(string relative, string source)
     {
         string path = Path.Combine(root, relative);

@@ -110,3 +110,10 @@ The last block discards two handles deliberately. The scope returns both
 errors, timing first and power second. Compare the four output lines with
 [the golden file](../examples/30-async-reports.expected). For sibling
 cancellation instead, use the [telemetry task group](../examples/27-structured-telemetry-pipeline.cameo).
+
+## Reuse a library from another directory
+
+Place `wave.cameo` in `lib/` next to the calling script and write
+`use wave`. Run `cameo run --hermetic examples/cookbook.cameo` to see
+the same convention with `use report { ... }`. Resolution starts at the
+entry file even when the shell starts in another directory.
