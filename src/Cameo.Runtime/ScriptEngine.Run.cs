@@ -91,7 +91,8 @@ public sealed partial class ScriptEngine
     public void Cancel() => State.RequestAbort(AbortReason.Cancelled);
 
     // Runs a compiled program under the watchdog, then lets the asynchronous tasks it started finish.
-    private Value[] RunWatched(Proto p, ReadOnlySpan<Value> args)
+    // Also used by the native template compiler with a prechecked prototype.
+    internal Value[] RunWatched(Proto p, ReadOnlySpan<Value> args)
     {
         using var watchdog = new Watchdog(State, Options);
         try

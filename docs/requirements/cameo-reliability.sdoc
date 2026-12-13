@@ -975,3 +975,18 @@ RELATIONS:
   VALUE: src/Cameo/Templates/TemplateTree.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+
+[REQUIREMENT]
+UID: CTPL-003
+STATUS: Draft
+TITLE: Typed bytecode templates
+STATEMENT: >>>
+Schema-backed native templates shall evaluate checked Cameo expressions using a fresh hermetic VM with separate model data and source-mapped diagnostics.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateProgram.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/ScriptEngine.Run.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs

@@ -6,6 +6,25 @@ namespace Cameo.Tests;
 
 public sealed class TemplateEngineTests
 {
+    private static JsonObject Schema => JsonNode.Parse("""
+        {"type":"object","properties":{"title":{"type":"string"},"hz":{"type":"number"},"ok":{"type":"boolean"},
+         "rows":{"type":"array","items":{"type":"object","properties":{"value":{"type":"integer"}}}}}}
+        """)!.AsObject();
+
+    private static CameoConfig Data => CameoConfig.Resolve(Schema, ConfigSource.Parse("""
+        {"title":"café & tea","hz":2000,"ok":true,"rows":[{"value":3},{"value":5}]}
+        """));
+
+    [Fact]
+    public void NativeArithmeticUsesCheckedCameoAndReportsTemplateLines()
+    {
+        var program = TemplateProgram.Compile("Title: {title}\n{1000.0 / hz:.3f} ms", Schema);
+        Assert.Equal("Title: café & tea\n0.500 ms", program.Render(Data));
+        var ex = Assert.Throws<ConfigException>(() => TemplateProgram.Compile("Header\n{missing + 1}", Schema));
+        Assert.Equal(2, ex.Issues.Single().Line);
+        Assert.Throws<ConfigException>(() => TemplateProgram.Compile("{1; print(2)}", Schema));
+    }
+
     [Fact]
     public void BlocksHaveIndependentSourceMaps()
     {
