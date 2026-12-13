@@ -949,3 +949,16 @@ RELATIONS:
   VALUE: src/Cameo.Runtime/Stdlib/NumberPresentation.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/NativeTemplateTests.cs
+
+[REQUIREMENT]
+UID: CTPL-001
+STATUS: Draft
+TITLE: Native template scanner
+STATEMENT: >>>
+The scanner shall distinguish text, escaped braces, expressions and directives with bounded input and source coordinates.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateSyntax.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs

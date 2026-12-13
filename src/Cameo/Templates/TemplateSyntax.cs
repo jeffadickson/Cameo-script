@@ -1,0 +1,81 @@
+using System.Collections.Immutable;
+using System.Text;
+
+namespace Cameo.Templates;
+
+/// <summary>A native template token with one-based source coordinates in UTF-16 units.</summary>
+public sealed record TemplateToken(string Kind, string Text, string File, int Line, int Column)
+{
+    internal ConfigException Error(string message) => new(new ConfigIssue("CTPL001", "", message, File, Line, Column));
+}
+
+/// <summary>Native template front end. Expression syntax belongs to the Cameo parser.</summary>
+public static partial class TemplateSyntax
+{
+    /// <summary>Scan bounded input, keeping quoted and nested braces inside expressions.</summary>
+    public static ImmutableArray<TemplateToken> Scan(string source, string file = "template.cameot")
+    {
+        var result = ImmutableArray.CreateBuilder<TemplateToken>();
+        int at = 0, row = 1, col = 1;
+        if (source.Length > 1_048_576) throw CameoTemplate.Error("Template exceeds 1 Mi characters", file);
+        char Next()
+        {
+            char c = source[at++];
+            if (c == '\n') { row++; col = 1; } else col++;
+            return c;
+        }
+        if (source.StartsWith("#!cameo\n", StringComparison.Ordinal) || source.StartsWith("#!cameo\r\n", StringComparison.Ordinal))
+            while (Next() != '\n') { }
+        while (at < source.Length)
+        {
+            var token = new TemplateToken("text", "", file, row, col);
+            if (result.Count >= 20_001) throw token.Error("Too many template tokens");
+            if (source[at] != '{' || source.AsSpan(at).StartsWith("{{"))
+            {
+                var literal = new StringBuilder();
+                while (at < source.Length)
+                {
+                    char c = source[at];
+                    if (c is '{' or '}')
+                    {
+                        if (at + 1 == source.Length || source[at + 1] != c)
+                        {
+                            if (c == '}') throw new TemplateToken("", "", file, row, col).Error("Use }} for a literal brace");
+                            break;
+                        }
+                        Next();
+                    }
+                    literal.Append(Next());
+                }
+                result.Add(token with { Text = literal.ToString() });
+                continue;
+            }
+
+            Next();
+            int start = at, depth = 0;
+            char quote = '\0';
+            while (at < source.Length)
+            {
+                char c = Next();
+                if (c is '\n' or '\r' || at - start > 2049) throw token.Error("Expected a single-line expression up to 2048 characters");
+                if (quote != '\0')
+                {
+                    if (c == '\\' && at < source.Length && source[at] is not ('\r' or '\n')) Next();
+                    else if (c == quote) quote = '\0';
+                }
+                else if (c is '\'' or '"') quote = c;
+                else if (c == '{') depth++;
+                else if (c == '}' && depth-- == 0) break;
+            }
+            if (depth != -1) throw token.Error("Unclosed template expression");
+            string body = source[start..(at - 1)].Trim();
+            if (body.Length == 0) throw token.Error("Empty expression");
+            int space = body.AsSpan().IndexOfAny(' ', '\t');
+            string keyword = space < 0 ? body : body[..space];
+            if (keyword is "for" or "if" or "else" or "end" or "let" or "include" or "block" or "extends" or "param")
+                result.Add(token with { Kind = keyword, Text = body[keyword.Length..].Trim() });
+            else result.Add(token with { Kind = "print", Text = body });
+        }
+        return result.ToImmutable();
+    }
+}
