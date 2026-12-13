@@ -866,3 +866,16 @@ RELATIONS:
   VALUE: tests/Cameo.Tests/CameoCommandTests.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/ConfigTests.cs
+
+[REQUIREMENT]
+UID: CCFG-012
+STATUS: Draft
+TITLE: RegForge model bridge
+STATEMENT: >>>
+The optional bridge shall lower validated banks to native RegForge models, run native design rules and withhold map generation on error.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo.RegForge/Program.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/StructuralTemplate.cs

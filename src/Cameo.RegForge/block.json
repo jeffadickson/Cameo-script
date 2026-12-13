@@ -1,0 +1,8 @@
+{
+  "name": "sensor_bank",
+  "clockHz": "48 MHz",
+  "registers": [
+    { "name": "control_word", "offset": 0, "access": "rw" },
+    { "name": "sample", "offset": 16, "access": "ro", "count": 2 }
+  ]
+}

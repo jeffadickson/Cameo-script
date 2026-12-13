@@ -1,0 +1,74 @@
+{
+  "type": "object",
+  "required": [
+    "name",
+    "clockHz",
+    "registers"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "clockHz": {
+      "type": "integer",
+      "x-unit": "Hz",
+      "minimum": 1,
+      "maximum": 10000000000
+    },
+    "registers": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1024,
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "offset",
+          "access"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4092,
+            "multipleOf": 4
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "ro",
+              "rw",
+              "w1c"
+            ]
+          },
+          "reset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "default": 0
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1024,
+            "default": 1
+          },
+          "stride": {
+            "type": "integer",
+            "minimum": 4,
+            "maximum": 4096,
+            "multipleOf": 4,
+            "default": 4
+          }
+        }
+      }
+    }
+  }
+}
