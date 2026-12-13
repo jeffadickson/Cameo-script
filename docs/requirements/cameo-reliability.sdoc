@@ -822,3 +822,24 @@ RELATIONS:
   VALUE: src/Cameo/Config/StructuralTemplate.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/ConfigTests.cs
+
+[REQUIREMENT]
+UID: CCFG-010
+STATUS: Draft
+TITLE: Incremental generation
+STATEMENT: >>>
+Manifest generation shall preflight all templates and destinations, stage writes, roll back failed publication and leave unchanged files untouched.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigGeneration.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Parse.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Execute.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommandModels.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoCommandTests.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/ConfigTests.cs

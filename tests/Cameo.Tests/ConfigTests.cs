@@ -127,6 +127,39 @@ public sealed class ConfigTests
         Assert.Throws<ConfigException>(() => template.Expand(options, "1", 0));
     }
 
+    [Fact]
+    public void GenerationChecksWholeBatchAndPreservesUnchangedTimestamps()
+    {
+        string dir = Directory.CreateTempSubdirectory().FullName;
+        string FileAt(string name) => Path.Combine(dir, name);
+        try
+        {
+            File.WriteAllText(FileAt("schema.json"), Schema.ToJsonString());
+            File.WriteAllText(FileAt("data.json"), """{"hz":10,"samples":1}""");
+            File.WriteAllText(FileAt("a"), "{{ hz }}");
+            File.WriteAllText(FileAt("b"), "{{ samples }}");
+            const string manifest = """{"schema":"schema.json","input":"data.json","outputs":[{"template":"a","file":"a.txt"},{"template":"b","file":"b.txt"}]}""";
+            string path = FileAt("manifest.json");
+            File.WriteAllText(path, manifest);
+            Assert.Equal(2, ConfigGeneration.Generate(path, dir).Count);
+            var stamp = File.GetLastWriteTimeUtc(FileAt("b.txt"));
+            Assert.Empty(ConfigGeneration.Generate(path, dir));
+            File.WriteAllText(FileAt("a"), "changed");
+            File.WriteAllText(FileAt("b"), "{{ missing }}");
+            Assert.Throws<ConfigException>(() => ConfigGeneration.Generate(path, dir));
+            Assert.Equal("10", File.ReadAllText(FileAt("a.txt")));
+            File.WriteAllText(FileAt("b"), "{{ samples }}");
+            Assert.Equal("a.txt", ConfigGeneration.Generate(path, dir).Single());
+            Assert.Equal(stamp, File.GetLastWriteTimeUtc(FileAt("b.txt")));
+            foreach (string invalid in new[] { "../escape", "A.txt" })
+            {
+                File.WriteAllText(path, manifest.Replace("b.txt", invalid));
+                Assert.Throws<ConfigException>(() => ConfigGeneration.Generate(path, dir));
+            }
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     // Shared acquisition schema.
     private static JsonObject Schema => JsonNode.Parse("""
         {"type":"object","properties":{"samples":{"type":"integer","minimum":1},"hz":{"type":"integer","minimum":1}},"required":["samples","hz"]}
