@@ -10,16 +10,20 @@ public sealed partial class CameoConfig
     /// <summary>Unify facts, then apply authorized changes. Policies can reject the result but never write values.</summary>
     public static CameoConfig Compose(JsonObject schema, IEnumerable<ConfigLayer> layers,
         IEnumerable<JsonObject>? policies = null)
+        => ComposeCore(ConfigSchema.Closed(schema), layers, policies, null);
+
+    // Only the one-shot path owns a schema it can strip during validation.
+    internal static CameoConfig ComposeCore(JsonObject spec, IEnumerable<ConfigLayer> layers,
+        IEnumerable<JsonObject>? policies, CompiledConfigSchema? plan)
     {
-        var spec = ConfigSchema.Closed(schema);
-        bool hasUnits = ConfigUnits.HasUnits(spec);
+        var units = plan is null ? (ConfigUnits.HasUnits(spec) ? new ConfigUnits() : null) : plan.Units;
         var root = new JsonObject();
         var origins = new Dictionary<string, ConfigOrigin>();
         var trace = new Dictionary<string, List<ConfigOrigin>>();
         var data = new ConfigSource("configuration", root, origins);
         foreach (var layer in layers.OrderBy(x => x.Override))
         {
-            var source = hasUnits ? ConfigUnits.Normalize(layer.Source, spec) : layer.Source;
+            var source = units?.Normalize(layer.Source, spec) ?? layer.Source;
             var missing = source.CheckKeys(spec);
             if (missing.Count != 0) throw new ConfigException(missing.ToArray());
             void Merge(JsonObject target, JsonObject incoming, JsonObject node, string parent)
@@ -55,7 +59,7 @@ public sealed partial class CameoConfig
             }
             Merge(root, source.Root, spec, "");
         }
-        var resolved = ConfigSchema.ValidateCore(data, spec, origins, out var contract, out var instance);
+        var resolved = ConfigSchema.ValidateCore(data, spec, origins, out var contract, out var instance, plan);
         foreach (var policy in policies ?? []) ConfigSchema.Validate(resolved, policy);
         return new(resolved, trace, contract, instance);
     }

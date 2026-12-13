@@ -4,17 +4,21 @@ using SharpUnits.Interop.Lua;
 namespace Cameo;
 
 /// <summary>Normalize explicit quantities before comparing independent facts.</summary>
-internal static class ConfigUnits
+internal sealed class ConfigUnits
 {
+    private readonly LuaUnitsBridge bridge = new();
+    // Resolve lazily to preserve the source path on invalid symbols. Only
+    // declared schema targets are retained, never input quantities.
+    private readonly Dictionary<string, SharpUnits.SymbolicUnit> targets = new(StringComparer.Ordinal);
+
     // Unit-free layers can be read directly. Merge clones each retained value.
     internal static bool HasUnits(JsonObject spec) =>
         spec.ContainsKey("x-unit") ||
         spec["items"] is JsonObject item && HasUnits(item) ||
         spec["properties"] is JsonObject fields && fields.Any(pair => HasUnits(pair.Value!.AsObject()));
 
-    internal static ConfigSource Normalize(ConfigSource input, JsonObject schema)
+    internal ConfigSource Normalize(ConfigSource input, JsonObject schema)
     {
-        var bridge = new LuaUnitsBridge();
         var root = input.Root.DeepClone().AsObject();
         void Walk(JsonNode? data, JsonObject spec, string pointer)
         {
@@ -40,7 +44,8 @@ internal static class ConfigUnits
             string unit = field["x-unit"]!.GetValue<string>();
             try
             {
-                var target = bridge.Unit(unit);
+                if (!targets.TryGetValue(unit, out var target))
+                    targets.Add(unit, target = bridge.Unit(unit));
                 if (value is not JsonValue scalar || !scalar.TryGetValue<string>(out string? text))
                     return value?.DeepClone(); // Bare numbers are in the declared canonical unit.
                 var quantity = bridge.Parse(text);

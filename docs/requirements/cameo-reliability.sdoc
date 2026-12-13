@@ -1609,3 +1609,22 @@ RELATIONS:
   VALUE: tests/Cameo.Tests/CompiledConfigTests.cs
 - TYPE: File
   VALUE: src/Cameo/Config/ConfigSchema.cs
+
+[REQUIREMENT]
+UID: CCFG-PLAN-002
+STATUS: Draft
+TITLE: Reuse the validator and unit conversions
+STATEMENT: >>>
+Reuse a validator and declared target units without retaining input documents. Preserve array error paths, conversion rules and constraint failures.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Config/CompiledConfigSchema.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CompiledConfigTests.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigSchema.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigLayers.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigUnits.cs

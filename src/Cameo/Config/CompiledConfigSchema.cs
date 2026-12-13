@@ -8,6 +8,9 @@ namespace Cameo;
 public sealed class CompiledConfigSchema
 {
     private readonly JsonObject spec;
+    internal string Contract { get; }
+    internal JsonSchema Validator { get; }
+    internal ConfigUnits? Units { get; }
 
     internal CompiledConfigSchema(JsonObject schema)
     {
@@ -15,6 +18,9 @@ public sealed class CompiledConfigSchema
         try
         {
             spec = ConfigSchema.Closed(schema);
+            Contract = ConfigSchema.Standard(spec).ToJsonString();
+            Validator = JsonSchema.FromText(Contract);
+            Units = ConfigUnits.HasUnits(spec) ? new ConfigUnits() : null;
         }
         catch (Exception e) when (e is OverflowException or JsonSchemaException or JsonException or InvalidOperationException or FormatException or ArgumentException)
         {
@@ -23,5 +29,10 @@ public sealed class CompiledConfigSchema
     }
 
     /// <summary>Resolve one document without retaining it or modifying its values or origins.</summary>
-    public CameoConfig Resolve(ConfigSource input) => CameoConfig.Resolve(spec, input);
+    public CameoConfig Resolve(ConfigSource input)
+    {
+        lock (gate) return CameoConfig.ComposeCore(spec, [new(input)], null, this);
+    }
+
+    private readonly Lock gate = new();
 }

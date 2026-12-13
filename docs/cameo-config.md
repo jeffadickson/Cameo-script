@@ -254,3 +254,8 @@ Use `var plan = ConfigSchema.Compile(schema);` once, then call
 a private copy. Editing the original schema affects only future compilations.
 Each resolved snapshot has independent data and origins. One-off callers can
 continue using `CameoConfig.Resolve(schema, input)`.
+
+A plan builds the standard validator once. For schemas with `x-unit`, it
+also reuses the SharpUnits environment and resolves declared target units
+on first use. Invalid quantities retain the input file and JSON pointer.
+Input documents still undergo validation on every call.

@@ -139,7 +139,7 @@ public static class ConfigSchema
     // Composition owns the merged tree, origins and closed schema. Public callers
     // retain their inputs even when defaults are applied before a later failure.
     internal static ConfigSource ValidateCore(ConfigSource source, JsonObject schema,
-        Dictionary<string, ConfigOrigin>? ownedOrigins, out string contract, out JsonElement instance)
+        Dictionary<string, ConfigOrigin>? ownedOrigins, out string contract, out JsonElement instance, CompiledConfigSchema? plan = null)
     {
         try
         {
@@ -190,8 +190,8 @@ public static class ConfigSchema
                     }
             }
             Defaults(data.Root, spec, "");
-            contract = StripExtensions(spec).ToJsonString();
-            var validator = JsonSchema.FromText(contract);
+            contract = plan?.Contract ?? StripExtensions(spec).ToJsonString();
+            var validator = plan?.Validator ?? JsonSchema.FromText(contract);
             instance = JsonSerializer.SerializeToElement(data.Root);
             // Successful configurations need only a verdict. Preserve detailed
             // per-field diagnostics on failure, including any earlier key errors.

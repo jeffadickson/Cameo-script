@@ -28,6 +28,27 @@ public sealed class CompiledConfigTests
     }
 
     [Fact]
+    public void UnitsAndConstraintsSurviveFailuresAndRepeatedUse()
+    {
+        var schema = JsonNode.Parse("""
+            {"type":"object","properties":{"rates":{"type":"array",
+            "items":{"type":"integer","x-unit":"Hz","minimum":1}}}}
+            """)!.AsObject();
+        var plan = ConfigSchema.Compile(schema);
+        foreach (var text in new[] { "1 V", "1.5 Hz", "0 Hz", "unknown" })
+        {
+            var bad = ConfigSource.Parse("{\"rates\":[1,\"" + text + "\"]}", "bad.json");
+            var expected = Assert.Throws<ConfigException>(() => CameoConfig.Resolve(schema, bad));
+            var actual = Assert.Throws<ConfigException>(() => plan.Resolve(bad));
+            Assert.Equal(expected.Issues, actual.Issues);
+            Assert.Contains(actual.Issues, x => x.Path == "/rates/1");
+            var valid = ConfigSource.Parse("""{"rates":["2 kHz",1]}""");
+            Assert.Equal("""{"rates":[2000,1]}""", plan.Resolve(valid).Json);
+            Assert.Equal("2 kHz", (string?)valid.Root["rates"]![0]);
+        }
+    }
+
+    [Fact]
     public void MalformedSchemaFailsAtCompilation()
     {
         var schema = Schema;
