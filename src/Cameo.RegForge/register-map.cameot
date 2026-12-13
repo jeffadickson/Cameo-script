@@ -1,0 +1,9 @@
+#!cameo
+# {name}
+
+Bus clock {clockHz:.2si}Hz
+
+| Register | Byte offset | Width | Kind |
+| --- | ---: | ---: | --- |
+{for reg in registers}| {reg.name} | {reg.offset} | {reg.width} | {reg.kind} |
+{end}

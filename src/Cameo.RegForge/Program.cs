@@ -56,14 +56,36 @@ public static class Adapter
         return block;
     }
 
-    /// <summary>Emit RegForge's register map only after validation succeeds.</summary>
+    // Project the elaborated bank rather than the author's compact declarations.
+    // The template sees exactly the register names and byte offsets accepted by DRC.
+    private static string Report(RegisterBlock block, string path)
+    {
+        string schema = Path.Combine(AppContext.BaseDirectory, "register-map.schema.json");
+        var spec = ConfigSource.Parse(File.ReadAllText(schema), schema);
+        var values = new
+        {
+            name = block.Name, clockHz = block.BusClockHz,
+            registers = block.Registers.Select(reg => new
+            {
+                name = reg.Name, offset = reg.Offset, width = reg.Width, kind = reg.Kind.ToString()
+            })
+        };
+        var data = CameoConfig.Resolve(spec.Root, ConfigSource.Parse(JsonSerializer.Serialize(values)));
+        return Templates.TemplateDocument.Load(path, schema).Render(data);
+    }
+
+    /// <summary>Emit RegForge's register map or a templated report after validation succeeds.</summary>
     public static int Main(string[] args)
     {
-        if (args.Length != 1) { Console.Error.WriteLine("Expected a bank input path"); return 2; }
+        if (args is not ([_] or [_, "--template", _]))
+        {
+            Console.Error.WriteLine("Expected BANK [--template FILE]");
+            return 2;
+        }
         try
         {
             var block = Load(args[0], d => { if (d.Severity != DiagnosticSeverity.Error) Console.Error.WriteLine(d); });
-            Console.Write(RegMapJsonGenerator.Generate(block));
+            Console.Write(args.Length == 1 ? RegMapJsonGenerator.Generate(block) : Report(block, args[2]));
             return 0;
         }
         catch (Exception ex) when (ex is ConfigException or InvalidDataException or IOException or UnauthorizedAccessException or JsonException)

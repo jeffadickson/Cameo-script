@@ -1091,3 +1091,28 @@ RELATIONS:
   VALUE: src/Cameo/Templates/TemplateDocument.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+
+[REQUIREMENT]
+UID: CTPL-011
+STATUS: Draft
+TITLE: Reports and register maps
+STATEMENT: >>>
+CLI validation, rendering and batch generation shall dispatch native templates to the VM and preserve Liquid files. RegForge reports shall consume elaborated, validated register models.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Config/CameoTemplate.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigGeneration.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Execute.cs
+- TYPE: File
+  VALUE: src/Cameo.RegForge/Program.cs
+- TYPE: File
+  VALUE: src/Cameo.RegForge/verify.sh
+- TYPE: File
+  VALUE: src/Cameo.RegForge/register-map.schema.json
+- TYPE: File
+  VALUE: src/Cameo.RegForge/register-map.cameot
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs

@@ -22,4 +22,9 @@ sed 's/"component": "telemetry"/"component": "gpio"/' "$root/components.json" > 
 if dotnet "$adapter" "$tmp/bad.json" > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
 grep -q 'stride overlaps' "$tmp/err"
 test ! -s "$tmp/out"
-echo VERIFIED-RegForge-components
+dotnet "$adapter" "$root/block.json" --template "$root/register-map.cameot" > "$tmp/out"
+grep -Fq '| sample_1 | 20 | 32 | Standard |' "$tmp/out"
+grep -Fq '48.00 MHz' "$tmp/out"
+if dotnet "$adapter" "$tmp/bad.json" --template "$root/register-map.cameot" > "$tmp/out" 2> "$tmp/err"; then exit 1; fi
+test ! -s "$tmp/out"
+echo VERIFIED-RegForge-components-and-native-template

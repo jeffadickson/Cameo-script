@@ -9,6 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="../Cameo/Cameo.csproj" />
     <ProjectReference Include="$(RegForgeRoot)/src/RegForge.Core/RegForge.Core.csproj" />
+    <None Update="register-map.schema.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="block.schema.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

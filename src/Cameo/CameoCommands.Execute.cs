@@ -17,7 +17,7 @@ public static partial class CameoCommands
 
     private static CameoCommandResult CheckTemplate(CameoTemplateCheckCommand request)
     {
-        _ = CameoTemplate.CheckFile(request.Template, request.Schema);
+        _ = Templates.TemplateDocument.Load(request.Template, request.Schema);
         return new(0, [], "Template valid\n");
     }
 

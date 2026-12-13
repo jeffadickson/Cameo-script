@@ -7,6 +7,34 @@ namespace Cameo.Tests;
 public sealed class TemplateEngineTests
 {
     [Fact]
+    public void FileWorkflowSelectsCompilerAndTracksLayoutAndPartialEdits()
+    {
+        string dir = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            string Write(string name, string text)
+            {
+                string path = Path.Combine(dir, name);
+                File.WriteAllText(path, text);
+                return path;
+            }
+            string schema = Write("report.schema.json", Schema.ToJsonString());
+            string data = Write("input.json", Data.Json);
+            string path = Write("report.cameot", "{extends \"base\"}{block body}{include \"rate\" with n = hz / 1000.0}{end}");
+            Write("base.layout.cameot", "A{block body}X{end}");
+            Write("rate.partial.cameot", "{param n: number}{n:.1f}");
+            Assert.Equal("A2.0", CameoTemplate.RenderFile(path, schema, data));
+            Write("rate.partial.cameot", "{param n: number}{n:.2f}");
+            Assert.Equal("A2.00", CameoTemplate.RenderFile(path, schema, data));
+            Write("base.layout.cameot", "B{block body}X{end}");
+            Assert.Equal("B2.00", CameoTemplate.RenderFile(path, schema, data));
+            Write("report.cameot", "{{ title }}");
+            Assert.Equal("café & tea", CameoTemplate.RenderFile(path, schema, data));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void CacheTracksDependenciesAndEvictsLeastRecentPrograms()
     {
         var cache = new TemplateCache(2);

@@ -1,0 +1,42 @@
+{
+  "type": "object",
+  "required": [
+    "name",
+    "clockHz",
+    "registers"
+  ],
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "clockHz": {
+      "type": "integer"
+    },
+    "registers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "offset",
+          "width",
+          "kind"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "width": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

@@ -35,8 +35,7 @@ public static class ConfigGeneration
             if (Directory.Exists(dest) || new FileInfo(dest).LinkTarget != null)
                 throw ConfigSchema.Invalid($"Expected a regular output file for {name}");
             string file = Resolve(entry["template"]);
-            var data = Encoding.UTF8.GetBytes(CameoTemplate.Render(CameoTemplate.CheckFile(file, schema),
-                model, (bool?)entry["html"] ?? false, file));
+            var data = Encoding.UTF8.GetBytes(Templates.TemplateDocument.Load(file, schema).Render(model, (bool?)entry["html"] ?? false));
             if ((total += data.Length) > 32 * 1024 * 1024) throw ConfigSchema.Invalid("Output batch exceeds 32 MiB");
             if (!File.Exists(dest) || new FileInfo(dest).Length != data.Length || !File.ReadAllBytes(dest).SequenceEqual(data))
                 pending.Add((name, dest, data));
