@@ -1,0 +1,5 @@
+#!cameo
+{param label: string}
+{param frequency: number ~}
+{let periodNs = 1000000000.0 / frequency ~}
+<p>{label}: {frequency:.2si}Hz ({periodNs:.1f} ns)</p>

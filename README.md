@@ -7,14 +7,14 @@
 ## Cameo-config
 
 [Check a configuration](docs/cameo-config.md), combine layered settings, convert
-engineering units and render [Cameo templates](examples/config/channels.cameot) with
-expressions like `{channel.hz:.2si}Hz`. The [acquisition example](examples/config/)
+engineering units and render [Cameo Templates](docs/templates.md) with
+expressions like `{1000000000.0 / channel.hz:.1f} ns`. See the [timing report](examples/config/timing.cameot) for typed partials and layout inheritance. The [acquisition example](examples/config/)
 uses the same schema for a Cameo record and a YAML mapping. An optional
 [RegForge bridge](src/Cameo.RegForge/) expands reusable register layouts.
 
 ## Start with a recipe
 
-The [engineering cookbook](docs/cookbook.md) includes fourteen numbered tasks, from building
+The [engineering cookbook](docs/cookbook.md) includes fifteen numbered tasks, from building
 large tables to publishing a regression report. Run its checked companion
 from the repository root with `dotnet run --project src/Cameo.Cli -- run --hermetic examples/cookbook.cameo`.
 

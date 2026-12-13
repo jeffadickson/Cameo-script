@@ -1,0 +1,5 @@
+{
+  "schema": "channels.schema.json",
+  "input": "channels.config.json",
+  "outputs": [{ "template": "timing.cameot", "file": "timing.html", "html": true }]
+}

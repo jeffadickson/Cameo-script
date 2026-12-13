@@ -97,26 +97,18 @@ cameo template render "$cfg/channels.cameot" "$cfg/channels.schema.json" "$cfg/c
 
 Start a file with `#!cameo` on its own line when it contains doubled braces.
 Unmarked files containing `{{` or `{%` select legacy Liquid automatically.
-Use `#!liquid` to force that dialect. Each partial selects its own dialect.
-For Liquid use `{{ name }}`, `{% for row in rows %}` with `endfor`,
-`{% if enabled %}` with `elsif`, `else`, `endif`, or `unless` with
-`endunless`. Supported text filters are upcase, downcase, strip and escape.
+Use `#!liquid` to force that dialect.
+For a native template, use Cameo syntax in every partial and layout.
+See [Cameo Templates](templates.md) for locals, conditionals, expressions,
+typed parameters, whitespace control, layout inheritance, streaming and
+runtime limits. The native compiler checks expression types and emits Cameo
+bytecode. The CLI, editor and generator share the same file selection.
 
-Cameo directives fit on a single line. Whitespace outside braces is preserved.
-Every block must close in its own file. Nest at most 24 levels. Paths use
-ASCII identifiers. There are no method calls or general expressions in these
-files. Compute values in a checked Cameo record or schema first. The templates
-use the ordinary Cameo number formatter on normalized input. SI inputs are in
-base units. Checking validates both branches. Missing optional fields can
-still fail when rendered. Use HTML mode for HTML text and a serializer for
-structured data.
-
-The checker translates the supported syntax into bounded Fluid Liquid. Use
-`CameoTemplate.CheckFile` and `RenderFile` for it. The lower level `Render`
-accepts Fluid syntax directly without the schema path check. Each render has a
-100,000 step budget, a 10,000 item collection limit and a 4 Mi character output
-limit. Expanded source is limited to 1 Mi characters, 64 sibling partials and
-16 active files. The clock is fixed to the Unix epoch in UTC.
+The legacy Liquid path still supports dot paths, string filters, boolean
+conditions, loops and named partials. It uses Fluid's strict variable and
+filter checking with a fixed Unix epoch in UTC. The older .NET Check,
+CheckFile and Render methods retain their compatibility behavior. Use
+TemplateDocument.Load for file-based checking and dialect selection.
 
 A [manifest](../examples/config/batch.json) names its schema, input and
 up to 64 outputs relative to the manifest. Use trusted manifests and template

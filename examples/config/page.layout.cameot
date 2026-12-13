@@ -1,0 +1,5 @@
+#!cameo
+<section>
+<h1>{block heading}{title}{end}</h1>
+{block body}No clocks configured.{end}
+</section>

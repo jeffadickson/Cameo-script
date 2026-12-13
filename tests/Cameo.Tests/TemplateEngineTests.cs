@@ -1,11 +1,54 @@
 using Cameo.Templates;
 using System.Text.Json.Nodes;
 using Xunit;
+using CsCheck;
 
 namespace Cameo.Tests;
 
 public sealed class TemplateEngineTests
 {
+    [Fact]
+    public async Task SharedProgramsKeepParallelRendersIndependent()
+    {
+        var cache = new TemplateCache();
+        var schema = Schema;
+        var jobs = Enumerable.Range(1, 4).Select(n => Task.Run(() =>
+        {
+            var model = CameoConfig.Resolve(schema, ConfigSource.Parse(Data.Json.Replace("tea", "tea" + n)));
+            var program = cache.Get("{title}", schema);
+            Assert.Equal("café & tea" + n, program.Render(model));
+            return program;
+        }));
+        var programs = await Task.WhenAll(jobs);
+        Assert.All(programs, p => Assert.Same(programs[0], p));
+    }
+
+    [Fact]
+    public void SeededMalformedDelimiterAndBranchCases()
+    {
+        Gen.Int[1, 2000].Sample(n =>
+        {
+            int depth = 1 + n % 24;
+            string start = string.Concat(Enumerable.Repeat("{if ok}", depth));
+            string end = string.Concat(Enumerable.Repeat("{end}", depth));
+            var parsed = TemplateSyntax.Parse(start + "{title}" + end);
+            Assert.Equal("if", parsed[0].Token.Kind);
+            Assert.Throws<ConfigException>(() => TemplateSyntax.Parse(start + end[5..]));
+            string literal = new string('x', n);
+            Assert.Throws<ConfigException>(() => TemplateSyntax.Scan(literal + "{broken"));
+            Assert.Equal(literal + "{ok}", TemplateSyntax.Scan(literal + "{{ok}}")[0].Text);
+        }, iter: 128, threads: 1, seed: Properties.Prop.Seeds.CsCheckSeed);
+    }
+
+    [Fact]
+    public void RenderValuesStayDataEvenWithQuotesOrBraces()
+    {
+        var value = Data.Json.Replace("tea", "{end}{if ok}");
+        var model = CameoConfig.Resolve(Schema, ConfigSource.Parse(value));
+        Assert.Equal("café & {end}{if ok}", TemplateProgram.Compile("{title}", Schema).Render(model));
+        Assert.Equal("4", TemplateProgram.Compile("{math.sqrt(16):.0f}", Schema).Render(model));
+    }
+
     [Fact]
     public void FileWorkflowSelectsCompilerAndTracksLayoutAndPartialEdits()
     {
@@ -134,6 +177,14 @@ public sealed class TemplateEngineTests
         var ex = Assert.Throws<ConfigException>(() => TemplateProgram.Compile("Header\n{missing + 1}", Schema));
         Assert.Equal(2, ex.Issues.Single().Line);
         Assert.Throws<ConfigException>(() => TemplateProgram.Compile("{1; print(2)}", Schema));
+        // Exercise each reservation independently, before compiler diagnostics can mask it.
+        foreach (var source in new[] { "{__ctData}", "{1 // comment}" })
+        {
+            var error = Assert.Throws<ConfigException>(() => TemplateProgram.Compile(source, Schema));
+            Assert.Equal("Reserved template expression", error.Issues.Single().Message);
+        }
+        // Colons inside string literals must survive numeric format detection.
+        Assert.Equal("a:b", TemplateProgram.Compile("{\"a:b\"}", Schema).Render(Data));
     }
 
     [Fact]

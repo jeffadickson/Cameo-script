@@ -23,6 +23,9 @@ def create_config() -> ProjectConfig:
         include_source_paths=[
             "embed/cameo_embed/run.sh",
             "examples/lib/**",
+            "examples/config/**",
+            "examples/template-host/Program.cs",
+            "examples/run.sh",
             "examples/*.cameo",
             "src/**",
             "tests/**",

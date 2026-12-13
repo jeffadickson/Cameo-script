@@ -1,0 +1,11 @@
+#!cameo
+{extends "page"}
+{block body ~}
+{for clock in channels ~}
+{if clock.enabled && clock.hz > 0 ~}
+{include "rate" with label = clock.name, frequency = clock.hz ~}
+{else ~}
+<p>{clock.name}: inactive</p>
+{end ~}
+{end ~}
+{end}

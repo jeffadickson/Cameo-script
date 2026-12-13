@@ -1,0 +1,147 @@
+# Cameo Templates
+
+A `.cameot` file combines literal output and checked Cameo expressions. The
+native path compiles once to Cameo bytecode. Each render runs with a fresh
+hermetic engine. Use this for reports, documentation, configuration and code
+generation. For JSON or TOML data exchange, prefer [config convert](cameo-config.md).
+
+## Generate a timing report
+
+From the repository root with the Release CLI on PATH, try the
+[child template](../examples/config/timing.cameot), its
+[layout](../examples/config/page.layout.cameot) and
+[typed partial](../examples/config/rate.partial.cameot).
+
+```sh
+test -d examples/config || exit 1
+cfg=examples/config
+cameo template check "$cfg/timing.cameot" "$cfg/channels.schema.json"
+cameo template render "$cfg/timing.cameot" "$cfg/channels.schema.json" "$cfg/channels.config.json" --html
+out=$(mktemp -d) || exit 1
+test -d "$out" || exit 1
+cameo config generate "$cfg/timing.json" "$out"
+```
+
+```text
+#!cameo
+{extends "page"}
+{block body ~}
+{for clock in channels ~}
+{if clock.enabled && clock.hz > 0 ~}
+{include "rate" with label = clock.name, frequency = clock.hz ~}
+{else ~}
+<p>{clock.name}: inactive</p>
+{end ~}
+{end ~}
+{end}
+```
+
+The schema normalizes the reference to 1,250,000 Hz. The partial computes
+the period in nanoseconds, yielding 800.0 ns. An inactive row never divides
+by zero. The derived quantity uses ordinary numeric arithmetic on Hz.
+
+## Syntax
+
+* Put `#!cameo` on the first line for unambiguous native syntax. The header is
+  removed. Use `{{` or `}}` to print a brace. Without a header any file
+  containing `{{` or `{%` selects the compatibility reader. Use `#!liquid`
+  to explicitly request the existing checked Liquid subset.
+* `{title}`, `{rows[0].value}`, `{1000.0 / hz:.3f}` and
+  `{frequency:.2si}Hz` use Cameo expressions, zero-based indexing and the
+  usual numeric formats. Unformatted values use tostring. Expressions may
+  call functions available in the hermetic standard library. Source must fit
+  on one line. Keep general declarations in Cameo programs.
+* `{let period = 1.0 / hz}` introduces a local. Loop with
+  `{for row in rows}...{end}`. Boolean branches use `{if condition}`,
+  `{else if condition}`, `{else}`, and `{end}`. The compiler checks
+  unselected branches too. Locals disappear when their block ends.
+* Literal whitespace is preserved. `{~ title ~}` removes whitespace on
+  both sides of the directive. A single tilde trims just that side.
+* HTML mode encodes dynamic insertions using HtmlEncoder.Default. The static
+  markup remains literal. It is the author's responsibility to use the
+  correct encoding for JavaScript, URLs, CSS or other contexts.
+* Place `{param label: string}` declarations first in a named partial.
+  Supported parameter types are string, boolean, number and integer.
+  `{include "rate" with label = clock.name, frequency = clock.hz}` evaluates
+  arguments in the caller, checks the names and types, and opens a child
+  scope. A partial can also refer to enclosing loop variables directly.
+  Calls without parameters use `{include "name"}`.
+* Layouts define top-level `{block body}default{end}` slots. Begin a child
+  with `{extends "page"}` and supply only named overrides and whitespace.
+  Omitted blocks keep their defaults. Layouts may extend other layouts.
+  Each source file closes its own directives. Partial and layout names are
+  sibling identifiers with suffixes .partial.cameot and .layout.cameot.
+  Keep a dependency family in one dialect.
+
+Use a schema with explicit properties and Cameo identifiers. The native
+binding model consists of records, arrays and primitive fields. Supply all
+declared fields or defaults before decoding, including those referenced only
+from optional sections. Use closed objects. Avoid null, dynamic keys,
+reserved words and names beginning with __ct. The expression parser reserves
+__ct and // in expressions. A schema is the input contract, so changing it
+may require updating the template. Diagnostics identify the original template
+tag, including a partial or layout filename for compilation errors. Runtime
+failures can also include generated program line numbers.
+
+## .NET hosting
+
+```csharp
+using Cameo;
+using Cameo.Templates;
+
+var cache = new TemplateCache(capacity: 8);
+var program = cache.GetFile("timing.cameot", "channels.schema.json");
+var model = CameoConfig.Load("channels.schema.json", "channels.config.json");
+program.Write(model, Console.Out, html: true, maxCharacters: 65536, maxSteps: 100000);
+```
+
+Resolve paths relative to the directory containing those files. For in-memory
+templates use TemplateProgram.Compile or cache.Get with a JsonObject schema
+and optional partial and layout dictionaries. Use Render for a string.
+TemplateDocument.Load chooses the file dialect automatically. The older
+CameoTemplate.Check, CheckFile and Render APIs retain their Liquid translation
+and rendering behavior for existing host code. Use RenderFile or TemplateDocument
+to select the native backend for file templates.
+
+The LRU stores checked programs by content including the filename, schema and
+named dependencies. It never stores model data or rendered output. File
+lookups reread siblings to detect edits. Compilation of identical requests
+is shared. One program serializes VM execution to protect prototype metadata.
+Use separate compiled programs for concurrent slow output sinks. The default
+file cache holds 16 programs. A failed compilation can be retried.
+
+A caller owns the TextWriter. Output arrives incrementally and a failure may
+leave a prefix. Use config generate for staged file publication. Cancellation
+is cooperative. The default output limit is 4,194,304 UTF-16 units after
+encoding. The default step budget is 100,000 VM calls and loop back edges.
+These budgets do not limit all intermediate allocations or time spent in host
+functions. Use trusted templates and appropriate host isolation.
+
+Other bounds include 1 Mi characters per source, 2,048 characters per tag,
+24 nested source blocks, 16 active partials, 1,000 includes and 8 layout
+ancestors. File discovery accepts 64 dependencies totaling 4 Mi characters.
+Generated code has its own size budget. Ordinary compiler limits also apply.
+
+## RegForge and verification
+
+The optional bridge renders an elaborated bank after design-rule validation.
+
+```sh
+test -d src/Cameo.RegForge && test -d ../RegForge/src/RegForge.Core || exit 1
+bash src/Cameo.RegForge/verify.sh
+dotnet run --project src/Cameo.RegForge -c Release --no-build -- src/Cameo.RegForge/block.json --template src/Cameo.RegForge/register-map.cameot
+```
+
+Each register exposes name, offset in bytes, width in bits and kind. The
+map is expanded, so the second sample register has byte offset 20. Keep the
+existing one-argument invocation to emit RegForge's JSON map.
+
+To compare repeated compilation with cached rendering, run the
+[host example](../examples/template-host/Program.cs) from the repository root.
+
+```sh
+test -d examples/template-host || exit 1
+dotnet run -c Release --project examples/template-host
+```
+
+See the [verification notes](templates-verification.md) for the measured scope.

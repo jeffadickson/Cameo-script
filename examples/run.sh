@@ -96,3 +96,11 @@ echo 'Cameo-config example passed'
 dotnet "$cli" template render "$cfg/channels.cameot" "$cfg/channels.schema.json" "$cfg/channels.config.json" --html > "$output"
 diff "${diff_flags[@]}" "$cfg/channels.expected" "$output"
 echo 'Native Cameo template example passed'
+
+# Verify typed partials, inheritance and per-row arithmetic in the native VM.
+dotnet "$cli" template check "$cfg/timing.cameot" "$cfg/channels.schema.json"
+dotnet "$cli" template render "$cfg/timing.cameot" "$cfg/channels.schema.json" "$cfg/channels.config.json" --html > "$output"
+grep -Fq '<h1>Clock &amp; acquisition</h1>' "$output"
+grep -Fq '<p>Reference: 1.25 MHz (800.0 ns)</p>' "$output"
+grep -Fq '<p>Auxiliary: inactive</p>' "$output"
+echo 'Cameo Templates VM example passed'

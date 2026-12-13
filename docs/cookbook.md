@@ -224,3 +224,37 @@ Expect 1.25 MHz and an inactive auxiliary row. Try misspelling `channel.hz`
 in the disabled branch and run check again. You get a source location before
 any data is rendered. See the [syntax guide](cameo-config.md#templates-and-builds)
 for partials, literal braces, formatting and legacy Liquid files.
+
+## 15. Share a layout and calculate periods in the report
+
+The [timing template](../examples/config/timing.cameot) inherits the title
+from [page](../examples/config/page.layout.cameot) and fills its body.
+Use named arguments to make the units clear at the call site.
+
+```text
+{include "rate" with label = clock.name, frequency = clock.hz}
+```
+
+The [rate partial](../examples/config/rate.partial.cameot) accepts a string
+and a number. The caller has already checked that frequency is positive and
+the schema has normalized it to Hz.
+
+```text
+{param label: string}
+{param frequency: number}
+{let periodNs = 1000000000.0 / frequency ~}
+<p>{label}: {frequency:.2si}Hz ({periodNs:.1f} ns)</p>
+```
+
+```sh
+test -d examples/config || exit 1
+out=$(mktemp -d) || exit 1
+test -d "$out" || exit 1
+cameo config generate examples/config/timing.json "$out"
+cat "$out/timing.html"
+```
+
+The reference clock has an 800.0 ns period. The auxiliary channel is inactive.
+Run the same generation command again to see an empty list of changed files.
+For a .NET host, keep a [TemplateCache](templates.md) and stream each checked
+model to a TextWriter.

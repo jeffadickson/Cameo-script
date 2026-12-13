@@ -33,3 +33,9 @@ the extension still highlights output expressions and control tags.
 In a .cameot file, use the template, for, if, include and si snippet prefixes.
 The template snippet selects Cameo mode explicitly so doubled braces print
 literally. Check the saved file with `cameo template check FILE SCHEMA`.
+
+Native templates also offer let, block and param snippets. Use completion
+after a loop variable and dot for simple schema-backed collections. Go to
+Definition on a local navigates to its binding. The file workflow recognizes
+unsaved expressions and saved sibling partial or layout files. See
+[Cameo Templates](../../docs/templates.md).
