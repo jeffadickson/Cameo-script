@@ -120,3 +120,10 @@ covers search order, static embedded imports, exact dependency pins and
 offline distribution. Try `cameo lib list examples`,
 `cameo lib check report examples` or `cameo lib docs report examples`.
 The [cookbook](docs/cookbook.md) loads a typed acquisition configuration.
+
+## Try a browser report
+
+Open the [offline clock report](examples/config/browser.html) from a local
+checkout. Toggle a channel and save the updated text. The generated
+[JavaScript view](examples/config/browser.generated.js) runs locally.
+See the [browser target guide](docs/templates.md#render-live-data-in-a-browser).

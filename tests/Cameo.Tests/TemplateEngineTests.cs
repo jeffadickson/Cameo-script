@@ -369,6 +369,13 @@ public sealed class TemplateEngineTests
             Assert.Equal(sidecar, File.ReadAllBytes(At(".cameo-dependencies.json")));
             Assert.Equal(2, ConfigGeneration.Generate(plan, dir).Count);
             Assert.All(ConfigGeneration.Plan(plan, dir), item => Assert.True(item.Reused));
+            // Liquid contents must always render, even with an existing native sidecar.
+            File.WriteAllText(At("second"), "{{ title }}");
+            Assert.Equal("b", Assert.Single(ConfigGeneration.Generate(plan, dir)));
+            var mixed = ConfigGeneration.Plan(plan, dir);
+            Assert.True(mixed[0].Reused);
+            Assert.False(mixed[1].Reused);
+            Assert.False(mixed[1].Changed);
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -387,6 +394,22 @@ public sealed class TemplateEngineTests
         Assert.Throws<ConfigException>(() => TemplateProgram.Compile("{title:n1}", Schema));
         Assert.Throws<ConfigException>(() => TemplateCSharp.Emit(text, Schema));
         Assert.NotNull(CameoCommands.Parse(["template","preview","x","s","d","--locale"]).Error);
+    }
+
+    [Fact]
+    public void BrowserTargetRestrictsTheProjectionAndNeverSplicesData()
+    {
+        const string source = "{title}{for i, r in rows}{i}={r.value}{#between}, {else}empty{end}";
+        string code = TemplateJavaScript.Emit(source, Schema);
+        Assert.Contains("Number.isSafeInteger", code);
+        Assert.Contains("read(model, \"title\")", code);
+        Assert.DoesNotContain("café", code);
+        Assert.Equal(code, TemplateJavaScript.Emit(source, Schema));
+        foreach (var bad in new[] { "{hz}", "{rows}", "{title:url}", "{if ok}yes{else}{hz + 2}{end}",
+            "{let x = title}", "#!cameo-html\n{title}", "{{ title }}" })
+            Assert.Throws<ConfigException>(() => TemplateJavaScript.Emit(bad, Schema));
+        Assert.NotNull(CameoCommands.Parse(["template","emit-js","file"]).Error);
+        Assert.IsType<CameoTemplateEmitJsCommand>(CameoCommands.Parse(["template","emit-js","file","schema"]).Command);
     }
 
     private static JsonObject Schema => JsonNode.Parse("""

@@ -97,7 +97,33 @@ checked front end and explicit target capabilities.
   fixture before extending it. Reconsider adoption or upstream contributions
   when a host actually needs another dialect.
 
-## Priorities after the first portable release
+## Delivery against the six priorities
+
+The table above describes the original assessment. The following local
+examples exercise the delivered features. See the [verification record](template-roadmap-verification.md)
+for test scope, platform limits and measured results.
+
+| Priority | Delivered example | Current limit |
+| --- | --- | --- |
+| Context | [Checked markup](../examples/config/contexts.cameot) | Conservative fragment grammar, no general HTML sanitization |
+| Components | [Caller slots and parent content](../examples/config/component.cameot) | One scalar value per named slot |
+| Standalone | [Period calculation](../examples/config/math-view.cameot) | Portable operator subset, general calls require the VM |
+| Generation | [Incremental manifest](../examples/config/incremental.json) | Opt-in reuse for stable deterministic inputs, no crash journal |
+| Editor | [Preview sample](../examples/config/localized.cameot) | Explicit locales and integer one/other rules |
+| Browser | [Interactive clock report](../examples/config/browser.html) | Plain text projections, no template parsing or VM in the browser |
+
+The context checker takes inspiration from [Go's contextual model](https://pkg.go.dev/html/template)
+and deliberately restricts the accepted markup. It uses platform HTML and
+JSON encoders. Files are fingerprinted with [.NET SHA-256](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.sha256.hashdata).
+The preview reuses the [VS Code API](https://code.visualstudio.com/api/references/vscode-api)
+and [CultureInfo](https://learn.microsoft.com/en-us/dotnet/api/system.globalization.cultureinfo).
+Full [MessageFormat](https://github.com/jeffijoe/messageformat.net) remains
+an alternative for languages with more categories. For the browser, generating
+direct field reads lets the same Cameo checker validate source at build time.
+The delivered classic script needs no npm dependencies, client-side parser
+or dynamic compilation. None of this establishes universal dialect parity.
+
+## Original priorities after the first portable release
 
 1. **Context and output correctness.** Treat HTML text, quoted attributes,
    URL components, JavaScript strings, CSS and structured data separately.

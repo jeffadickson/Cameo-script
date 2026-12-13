@@ -38,8 +38,12 @@ public sealed class TemplateDocument
         return doc.program.RenderLocalized(CameoConfig.Load(schema, input), locale);
     }
 
-    internal static string SchemaPath(string file) => file.EndsWith(".csharp.cameot", StringComparison.OrdinalIgnoreCase)
-        ? file[..^".csharp.cameot".Length] + ".schema.json" : Path.ChangeExtension(file, ".schema.json");
+    internal static string SchemaPath(string file)
+    {
+        foreach (var suffix in new[] { ".csharp.cameot", ".browser.cameot" })
+            if (file.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return file[..^suffix.Length] + ".schema.json";
+        return Path.ChangeExtension(file, ".schema.json");
+    }
 
     internal static void CheckTarget(string file, string schema, string text)
     {
@@ -47,6 +51,11 @@ public sealed class TemplateDocument
         {
             var snapshot = TemplateCache.ReadInputs(file, schema, text);
             _ = TemplateCSharp.Emit(text, snapshot.Schema, file, snapshot.Layouts, snapshot.Parts);
+        }
+        else if (file.EndsWith(".browser.cameot", StringComparison.OrdinalIgnoreCase))
+        {
+            var snapshot = TemplateCache.ReadInputs(file, schema, text);
+            _ = TemplateJavaScript.Emit(text, snapshot.Schema, file, snapshot.Layouts);
         }
         else Load(file, schema, text);
     }

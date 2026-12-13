@@ -1353,3 +1353,36 @@ RELATIONS:
   VALUE: examples/config/localized.cameot
 - TYPE: File
   VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+
+[REQUIREMENT]
+UID: CTPL-021
+STATUS: Draft
+TITLE: Render live data in a browser
+STATEMENT: >>>
+The JavaScript emitter shall generate plain-text browser views without a VM dependency for simple typed projections. The clock report shall accept changing data locally. Tests shall compare the output with Cameo and measure source size, compilation, first render and repeated renders.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateJavaScript.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateDocument.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommandModels.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Parse.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Execute.cs
+- TYPE: File
+  VALUE: examples/config/browser.config.json
+- TYPE: File
+  VALUE: examples/config/browser.schema.json
+- TYPE: File
+  VALUE: examples/run.sh
+- TYPE: File
+  VALUE: examples/config/browser.html
+- TYPE: File
+  VALUE: examples/config/browser.test.cjs
+- TYPE: File
+  VALUE: examples/config/browser.cameot
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs

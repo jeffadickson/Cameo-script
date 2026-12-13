@@ -193,3 +193,9 @@ echo 'Cameo component example passed'
 dotnet "$cli" template preview "$cfg/localized.cameot" "$cfg/localized.schema.json" "$cfg/localized.config.json" --locale de-DE > "$output"
 grep -Fq '2 channels at 1.234,50 Hz' "$output"
 echo 'Cameo locale preview passed'
+
+if command -v node >/dev/null 2>&1; then
+    node "$cfg/browser.test.cjs" "$cli"
+else
+    echo 'Browser comparison skipped (Node unavailable)'
+fi

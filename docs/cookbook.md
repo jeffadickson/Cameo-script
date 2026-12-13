@@ -380,3 +380,19 @@ cameo template preview "$p.cameot" "$p.schema.json" "$p.config.json" --locale de
 ```
 
 The rate displays as 1,234.50 and 1.234,50 respectively.
+
+## 23. Render live data in a browser
+
+Open [browser.html](../examples/config/browser.html) in a local checkout.
+Switch off the reference channel. The report changes immediately. Select
+**Reset** to restore the five inputs or **Save .txt** to download the text.
+The page uses [this template](../examples/config/browser.cameot).
+
+```sh
+test -d examples/config || exit 1
+cfg=examples/config
+cameo template emit-js "$cfg/browser.cameot" "$cfg/browser.schema.json"
+```
+
+Load the generated script as a separate script file in your own page. Pass a
+normalized model to `CameoView.render` and assign the result to a text node.

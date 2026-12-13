@@ -28,6 +28,7 @@ public static partial class CameoCommands
         new("cameo.config.diff", "config diff <schema> <first> <second>", nameof(CameoConfigDiffCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.template.preview", "template preview <template> <schema> <sample> [--locale name]", nameof(CameoTemplatePreviewCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.template.render", "template render <template.cameot> <schema> <input> [--html]", nameof(CameoTemplateRenderCommand), CameoUndoPolicy.NotApplicable),
+        new("cameo.template.emit-js", "template emit-js <template.cameot> <schema>", nameof(CameoTemplateEmitJsCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.template.emit-csharp", "template emit-csharp <template.cameot> <schema>", nameof(CameoTemplateEmitCSharpCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.template.check", "template check <template.cameot> <schema>", nameof(CameoTemplateCheckCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.config.plan", "config plan <manifest.json> <output-dir>", nameof(CameoConfigPlanCommand), CameoUndoPolicy.NotApplicable),
@@ -75,6 +76,8 @@ public static partial class CameoCommands
             return args.Count == 5 || (args.Count == 7 && args[5] == "--locale") ? new(new CameoTemplatePreviewCommand(args[2],args[3],args[4],args.Count == 7 ? args[6] : "invariant"), null) : Invalid("Expected template preview <template> <schema> <sample> [--locale name]");
         if(args.Count >= 2 && args[0]=="template" && args[1]=="render")
             return args.Count == 5 || (args.Count == 6 && args[5] == "--html") ? new(new CameoTemplateRenderCommand(args[2], args[3], args[4], args.Count == 6),null) : Invalid("Expected template render <template.cameot> <schema> <input> [--html]");
+        if(args.Count >= 2 && args[0]=="template" && args[1]=="emit-js")
+            return args.Count == 4 ? new(new CameoTemplateEmitJsCommand(args[2], args[3]),null) : Invalid("Expected template emit-js <template.cameot> <schema>");
         if(args.Count >= 2 && args[0]=="template" && args[1]=="emit-csharp")
             return args.Count == 4 ? new(new CameoTemplateEmitCSharpCommand(args[2], args[3]),null) : Invalid("Expected template emit-csharp <template.cameot> <schema>");
         if(args.Count >= 2 && args[0]=="template" && args[1]=="check")

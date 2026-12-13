@@ -1,0 +1,10 @@
+{
+  "title":"Acquisition bench",
+  "channels":[
+    {"name":"Reference","hz":1250000,"enabled":true},
+    {"name":"Acquisition","hz":48000,"enabled":true},
+    {"name":"Auxiliary","hz":96000,"enabled":false},
+    {"name":"Monitor","hz":24000,"enabled":true},
+    {"name":"Calibration","hz":1000,"enabled":false}
+  ]
+}

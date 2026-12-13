@@ -1,0 +1,4 @@
+#!cameo
+{title}
+{for i, c in channels}{i}  {c.name}  /  {c.hz} Hz  /  {if c.enabled}on{else}off{end}{#between}
+{else}No channels{end}

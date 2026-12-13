@@ -47,3 +47,6 @@ Template**. Choose the locale. The CLI uses sibling .schema.json and
 .config.json files and displays plain text beside the template.
 Use name.csharp.cameot with name.schema.json for portable C# diagnostics
 on edits. The preview runs on the VM and does not execute generated code.
+
+Use name.browser.cameot with name.schema.json for JavaScript target
+diagnostics. Use the browser example to inspect the emitted view.

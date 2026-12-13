@@ -236,7 +236,8 @@ result for HTML text. Use plain output to generate a CSV or JSON file.
 CSV quoting preserves commas, quotes and newlines. It does not prevent
 a spreadsheet from interpreting formulas. For a URL, leave the fixed
 scheme and path syntax in the template and encode only each value.
-There is no automatic analysis of HTML, script, CSS or URL contexts.
+The general `--html` flag alone does not analyze script, CSS or URL contexts.
+For explicit checking use [checked HTML](#check-html-contexts).
 Use the config serializer for complete structured documents.
 
 The portable target accepts `,` for integer fields and indexes and
@@ -340,3 +341,28 @@ subset of [CLDR rules](https://unicode.org/cldr/charts/latest/supplemental/langu
 Fractional, ordinal and multi-category rules are outside this subset.
 Localized directives require the VM. A file named name.csharp.cameot
 requests C# target diagnostics against name.schema.json on edits.
+
+## Render live data in a browser
+
+Run `cameo template emit-js file.cameot file.schema.json` to generate
+a classic ES2022 script. The equivalent .NET entry point is
+`TemplateJavaScript.EmitFile`. Use one script per page. The script exposes
+`CameoView.render(model, { maxIterations, maxCharacters })`. It has no
+network or VM dependency. Defaults are 100,000 total loop visits and
+4,194,304 output UTF-16 units. Pass complete normalized JSON. Each
+accessed field is checked, but schema validation and normalization belong
+upstream. Use ordinary JSON records with booleans, strings and signed
+safe integers (excluding negative zero). Numbers outside the exact
+JavaScript range require a different target or upstream formatting.
+
+Use plain text with dotted field paths, simple boolean guards, lists,
+indexes, separators, empty branches and layouts. Expressions, includes,
+localized formatting and checked HTML require another target. Assign the
+result to textContent. Never evaluate template data as code. For editor
+target diagnostics, name a file report.browser.cameot with report.schema.json.
+
+The [clock demo](../examples/config/browser.html) is an offline consumer
+with live channel controls. [The comparison](../examples/config/browser.test.cjs)
+measures CLI invocation, source bytes, script load, first render and
+10,000 repeated renders including output equality checks. Node timings
+are specific to that host. No change to Cameo.Embed is required.
