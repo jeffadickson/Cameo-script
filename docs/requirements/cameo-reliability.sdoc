@@ -1392,7 +1392,7 @@ UID: CTPL-022
 STATUS: Draft
 TITLE: Compare warm public render paths
 STATEMENT: >>>
-The five benchmark drivers shall check each render of the same 512-row fixture against expected text before reporting timings.
+The benchmark drivers for five engines shall check each render of the same 512-row fixture against expected text before reporting timings.
 <<<
 RELATIONS:
 - TYPE: File
@@ -1487,3 +1487,22 @@ RELATIONS:
   VALUE: editors/vscode/extension.js
 - TYPE: File
   VALUE: examples/config/plurals.cameot
+
+[REQUIREMENT]
+UID: CTPL-027
+STATUS: Draft
+TITLE: Replay bounded grammar and integer cardinal checks
+STATEMENT: >>>
+The grammar harness shall isolate native parsing with bounded input. Seeded cases shall verify category ordering and malformed branch rejection. Run mutation checks on locale selection and record surviving changes.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: tests/Cameo.Fuzz/Program.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateLocale.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateTree.cs
+- TYPE: File
+  VALUE: examples/run.sh

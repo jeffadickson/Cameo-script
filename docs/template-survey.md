@@ -153,3 +153,5 @@ conflict with checked and reproducible configuration generation.
 ## Executed comparison
 
 See the [five-engine register benchmark](../benchmarks/templates/README.md) for output checks, measured ranges and limitations.
+
+[Verification results](template-quality.md) include the generated output comparisons, grammar replay, locale mutation study and coverage scope.

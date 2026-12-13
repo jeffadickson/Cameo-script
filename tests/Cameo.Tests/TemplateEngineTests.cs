@@ -438,6 +438,25 @@ public sealed class TemplateEngineTests
     }
 
     [Fact]
+    public void SeededPluralGrammarPreservesAllBranchesAndRejectsDuplicates()
+    {
+        // Exercise arbitrary category order and truncation with a reproducible CsCheck replay.
+        Gen.Int[0, 65535].Sample(bits =>
+        {
+            string[] names = ["zero", "two", "few", "many"];
+            var order = names.Select((name, i) => (name, rank: (bits >> (4 * i)) & 15))
+                .OrderBy(x => x.rank).Select(x => x.name).ToArray();
+            string branches = string.Concat(order.Select(n => "{else " + n + "}" + n));
+            string prefix = "{plural count}one" + branches;
+            string valid = prefix + "{else}other{end}";
+            var node = Assert.Single(TemplateSyntax.Parse(valid));
+            Assert.Equal(order.Append(""), node.Alternatives.Select(a => a.Token.Text));
+            Assert.Throws<ConfigException>(() => TemplateSyntax.Parse(prefix + "{else " + order[bits % 4] + "}{end}"));
+            Assert.Throws<ConfigException>(() => TemplateSyntax.Parse(valid[..(valid.Length - 1 - bits % 4)]));
+        }, iter: 512, threads: 1, seed: Properties.Prop.Seeds.CsCheckSeed);
+    }
+
+    [Fact]
     public void IntegerCardinalsUseExplicitLocaleAndFallback()
     {
         const string all = "{plural r.value}one{else zero}zero{else two}two{else few}few{else many}many{else}other{end}";
@@ -452,6 +471,24 @@ public sealed class TemplateEngineTests
         Assert.All(plan.RenderLocalized(model, "ja-JP").Split(','), word => Assert.Equal("other", word));
         foreach (string locale in new[] { "fr-FR", "es-ES", "it-IT" })
             Assert.EndsWith(",many", plan.RenderLocalized(model, locale));
+        // Include each interval boundary and neighboring residues for mutation checks.
+        long[] edges = [2, 4, 5, 9, 13, 15, 23, 24, 25, -101, -111, -112, 1000001];
+        var edgeModel = CameoConfig.Resolve(Schema, ConfigSource.Parse(System.Text.Json.JsonSerializer.Serialize(
+            new { title = "B", hz = 1, ok = true, rows = edges.Select(value => new { value }) })));
+        Assert.Equal("few,few,many,many,many,many,few,few,many,one,many,many,one", plan.RenderLocalized(edgeModel, "ru-RU"));
+        Assert.Equal("two,few,few,few,many,many,many,many,many,other,many,many,other", plan.RenderLocalized(edgeModel, "ar-EG"));
+        Assert.Equal("one,one,other,other,other,other,other,other,other,other,other,other,many", plan.RenderLocalized(model, "fr-FR"));
+        Assert.StartsWith("other,one,", plan.RenderLocalized(model, "it-IT"));
+        // en-GB is a real host culture, so this checks the explicit allowlist itself.
+        var issue = Assert.Throws<ConfigException>(() => plan.RenderLocalized(model, "en-GB"));
+        Assert.Equal("Unsupported template locale", Assert.Single(issue.Issues).Message);
+        var signed = CameoConfig.Resolve(Schema, ConfigSource.Parse("""
+            {"title":"signed","hz":1,"ok":false,"rows":[{"value":-1},{"value":-4},{"value":-100}]}
+            """));
+        Assert.Equal("one,other,other", plan.Render(signed));
+        Assert.Equal("one,few,other", plan.RenderLocalized(signed, "ar-EG"));
+        Assert.Equal("one,few,many", plan.RenderLocalized(signed, "pl-PL"));
+        Assert.Equal("other,other,other", plan.RenderLocalized(signed, "ja-JP"));
         Assert.Equal("fallback", TemplateProgram.Compile("{plural 2}a{else}fallback{end}", Schema).RenderLocalized(model, "ar-EG"));
         Assert.Throws<ConfigException>(() => TemplateCSharp.Emit(view, Schema));
         Assert.Throws<ConfigException>(() => TemplateJavaScript.Emit(view, Schema));

@@ -21,6 +21,8 @@ def create_config() -> ProjectConfig:
             "**/obj/**",
         ],
         include_source_paths=[
+            "benchmarks/templates/**",
+            "editors/vscode/extension.js",
             "embed/cameo_embed/run.sh",
             "examples/lib/**",
             "examples/config/**",

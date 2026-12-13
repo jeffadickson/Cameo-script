@@ -90,6 +90,10 @@ grep -Eq '"hz":[ ]*96000' "$output"
 dotnet "$cli" template check "$cfg/capture.cameot" "$schema"
 dotnet "$cli" template render "$cfg/capture.cameot" "$schema" "$cfg/bench.yaml" --html > "$output"
 grep -q '960 samples at 48000 Hz take 20' "$output"
+dotnet "$cli" config export "$cfg/port.schema.json" "$cfg/port.config.json" > "$output"
+grep -Fq '"address":0' "$output"
+dotnet "$cli" template preview "$cfg/plurals.cameot" "$cfg/localized.schema.json" "$cfg/localized.config.json" --locale pl-PL > "$output"
+grep -Fq '2 kanały' "$output"
 echo 'Cameo-config example passed'
 
 # Exercise the native template frontend, SI formatting, HTML encoding and both branches.
@@ -168,6 +172,10 @@ CS
         dotnet "$view/bin/Release/net11.0/Standalone.dll" < "$view/data.json" > "$view/actual"
         diff -u "$view/expected" "$view/actual"
     done
+    # Compare the published UTF-8 file with the ordinary CLI path in this isolated directory.
+    dotnet "$cli" template stream "$cfg/browser.cameot" "$cfg/browser.schema.json" "$cfg/browser.config.json" "$view/report.txt"
+    dotnet "$cli" template render "$cfg/browser.cameot" "$cfg/browser.schema.json" "$cfg/browser.config.json" > "$view/expected.txt"
+    diff -u "$view/expected.txt" "$view/report.txt"
     echo 'Cameo Templates standalone C# parity passed'
 )
 

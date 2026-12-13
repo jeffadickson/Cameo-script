@@ -127,3 +127,11 @@ Open the [offline clock report](examples/config/browser.html) from a local
 checkout. Toggle a channel and save the updated text. The generated
 [JavaScript view](examples/config/browser.generated.js) runs locally.
 See the [browser target guide](docs/templates.md#render-live-data-in-a-browser).
+
+### Configuration and template examples
+
+Try the [port selection rules](examples/config/port.schema.json),
+[Polish plural labels](examples/config/plurals.cameot) and
+[streaming cookbook](docs/cookbook.md#write-a-report-without-buffering-its-complete-output).
+The [render benchmark](benchmarks/templates/README.md) compares identical
+register text across five engines.

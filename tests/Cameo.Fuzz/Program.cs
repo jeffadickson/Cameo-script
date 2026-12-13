@@ -9,7 +9,7 @@ namespace Cameo.Fuzz;
 
 /// <summary>
 /// SharpFuzz / libFuzzer / AFL++ harness for Cameo codecs and hermetic script execution.
-/// Select a target via <c>CAMEO_FUZZ_TARGET=mem|codecs|script|all</c> (default: <c>all</c>).
+/// Select a target via <c>CAMEO_FUZZ_TARGET=mem|codecs|script|typecheck|template|all</c> (default: <c>all</c>).
 /// </summary>
 public static class Program
 {
@@ -22,6 +22,14 @@ public static class Program
         {
             switch (target)
             {
+                case "template":
+                    // Exercise the source-preserving grammar only. Leave existing multiplexed corpora stable.
+                    if (input.Length <= 8192)
+                    {
+                        try { _ = Templates.TemplateSyntax.Parse(input); }
+                        catch (ConfigException) { /* Malformed templates produce ordinary diagnostics. */ }
+                    }
+                    break;
                 case "mem":
                     FuzzParseMem(input);
                     break;
