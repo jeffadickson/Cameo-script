@@ -1003,3 +1003,16 @@ RELATIONS:
   VALUE: src/Cameo/Templates/TemplateProgram.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+
+[REQUIREMENT]
+UID: CTPL-005
+STATUS: Draft
+TITLE: Native partial parameters
+STATEMENT: >>>
+Named partials shall validate scalar parameter types, share caller scope, reject missing and unexpected inputs and bound recursive expansion.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateProgram.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs

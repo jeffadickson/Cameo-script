@@ -35,11 +35,12 @@ public sealed partial class TemplateProgram
     }
 
     /// <summary>Compile a template using Cameo's own expression grammar, type checker and VM.</summary>
-    public static TemplateProgram Compile(string text, JsonObject schema, string file = "template.cameot")
+    public static TemplateProgram Compile(string text, JsonObject schema, string file = "template.cameot",
+        IReadOnlyDictionary<string, string>? partials = null)
     {
         var tree = TemplateSyntax.Parse(text, file);
         var spec = ConfigSchema.Closed(schema);
-        var builder = new Generator();
+        var builder = new Generator(partials);
         var origin = new TemplateToken("schema", "", file, 1, 1);
         string type = builder.Type(spec, origin);
         builder.Line($"let __ctRoot = json.decodeAs<{type}>(__ctData).value()", origin);
@@ -84,8 +85,72 @@ public sealed partial class TemplateProgram
         }
     }
 
-    private sealed partial class Generator
+    private sealed partial class Generator(IReadOnlyDictionary<string, string>? partials)
     {
+        private readonly HashSet<string> active = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, System.Collections.Immutable.ImmutableArray<TemplateNode>> parsed = new(StringComparer.Ordinal);
+        private int includes;
+
+        // Parameters are bound in a child scope. Evaluate all actuals in the caller
+        // before introducing any parameter names, including names shadowing locals.
+        private void Include(TemplateToken call)
+        {
+            var match = Regex.Match(call.Text, @"^""([a-zA-Z_]\w*)""(?:\s+with\s+(.+))?$");
+            string key = match.Groups[1].Value;
+            if (!match.Success || partials == null || !partials.TryGetValue(key, out var source))
+                throw call.Error("Expected a known named partial");
+            if (!active.Add(key) || active.Count > 16 || ++includes > 1000)
+                throw call.Error("Recursive or excessive partial expansion");
+            if (!parsed.TryGetValue(key, out var nodes)) parsed[key] = nodes = TemplateSyntax.Parse(source, key + ".partial.cameot");
+            var args = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var pair in Arguments(match.Groups[2].Value))
+            {
+                int eq = pair.IndexOf('=');
+                if (eq < 1) throw call.Error("Expected name = expression");
+                string name = Name(pair[..eq].Trim(), call);
+                if (!args.TryAdd(name, "__ctArg" + Map.Count)) throw call.Error("Duplicate argument " + name);
+                Line($"let {args[name]} = {Expression(pair[(eq + 1)..].Trim(), call)}", call);
+            }
+            Line("if true {", call);
+            int i = 0;
+            while (i < nodes.Length && nodes[i].Token.Kind == "param")
+            {
+                var token = nodes[i++].Token;
+                var parts = token.Text.Split(':', StringSplitOptions.TrimEntries);
+                if (parts.Length != 2 || parts[1] is not ("integer" or "number" or "string" or "boolean"))
+                    throw token.Error("Expected param name: scalarType");
+                string name = Name(parts[0], token);
+                if (!args.Remove(name, out var local)) throw call.Error("Missing parameter " + name);
+                Line($"let {name}: {parts[1]} = {local}", token);
+                if (i < nodes.Length && nodes[i].Token is { Kind: "text" } gap && string.IsNullOrWhiteSpace(gap.Text)) i++;
+            }
+            if (args.Count != 0) throw call.Error("Unknown parameter " + args.Keys.First());
+            Emit(nodes.Skip(i));
+            Line("}", call);
+            active.Remove(key);
+        }
+
+        private static IEnumerable<string> Arguments(string args)
+        {
+            if (args.Length == 0) yield break;
+            int depth = 0, start = 0;
+            char quote = '\0';
+            for (int i = 0; i < args.Length; i++)
+            {
+                char c = args[i];
+                if (quote != '\0')
+                {
+                    if (c == '\\') i++;
+                    else if (c == quote) quote = '\0';
+                }
+                else if (c is '\'' or '"') quote = c;
+                else if (c is '(' or '[' or '{') depth++;
+                else if (c is ')' or ']' or '}') depth--;
+                else if (c == ',' && depth == 0) { yield return args[start..i]; start = i + 1; }
+            }
+            yield return args[start..];
+        }
+
         internal readonly StringBuilder Source = new();
         internal readonly List<TemplateToken> Map = [];
         private int records;
@@ -150,6 +215,7 @@ public sealed partial class TemplateProgram
                 {
                     case "text": Line($"__ctOut({Map.Count}, \"\")", tag); break;
                     case "print": Line($"__ctOut({Map.Count}, {Display(tag)})", tag); break;
+                    case "include": Include(tag); break;
                     case "let":
                     {
                         int equals = tag.Text.IndexOf('=');

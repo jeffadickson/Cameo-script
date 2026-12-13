@@ -7,6 +7,18 @@ namespace Cameo.Tests;
 public sealed class TemplateEngineTests
 {
     [Fact]
+    public void TypedPartialsBindNamedArgumentsAndRetainCallerScope()
+    {
+        var parts = new Dictionary<string,string> { ["label"] = "{param n: integer}{param lead: string}{lead}{n + 1}" };
+        TemplateProgram Compile(string text) => TemplateProgram.Compile(text, Schema, partials: parts);
+        Assert.Equal("v,4v,6", Compile("{for r in rows}{include \"label\" with lead = \"v,\", n = r.value}{end}").Render(Data));
+        Assert.Throws<ConfigException>(() => Compile("{include \"label\" with n = 2}"));
+        Assert.Throws<ConfigException>(() => Compile("{include \"label\" with lead = title, n = title}"));
+        parts["label"] = "{include \"label\"}";
+        Assert.Throws<ConfigException>(() => Compile("{include \"label\"}"));
+    }
+
+    [Fact]
     public void LocalsLoopsAndExpressionsHaveCameoScopes()
     {
         const string text = "{let threshold = 4}{for r in rows}{let twice = r.value * 2}{if r.value > threshold}{twice}{else if ok}small{else}none{end};{end}";
