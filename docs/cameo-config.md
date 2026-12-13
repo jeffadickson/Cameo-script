@@ -259,3 +259,8 @@ A plan builds the standard validator once. For schemas with `x-unit`, it
 also reuses the SharpUnits environment and resolves declared target units
 on first use. Invalid quantities retain the input file and JSON pointer.
 Input documents still undergo validation on every call.
+
+A plan can be shared by concurrent callers. Keep each input stable until
+resolution finishes. Merging, defaults, derivations and origins are local
+to each call. Unit conversion and validator evaluation each have their own
+short critical section per plan, so throughput need not scale linearly.

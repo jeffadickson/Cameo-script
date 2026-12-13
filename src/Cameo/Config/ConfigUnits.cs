@@ -7,6 +7,7 @@ namespace Cameo;
 internal sealed class ConfigUnits
 {
     private readonly LuaUnitsBridge bridge = new();
+    private readonly Lock conversionGate = new();
     // Resolve lazily to preserve the source path on invalid symbols. Only
     // declared schema targets are retained, never input quantities.
     private readonly Dictionary<string, SharpUnits.SymbolicUnit> targets = new(StringComparer.Ordinal);
@@ -44,13 +45,19 @@ internal sealed class ConfigUnits
             string unit = field["x-unit"]!.GetValue<string>();
             try
             {
-                if (!targets.TryGetValue(unit, out var target))
-                    targets.Add(unit, target = bridge.Unit(unit));
-                if (value is not JsonValue scalar || !scalar.TryGetValue<string>(out string? text))
-                    return value?.DeepClone(); // Bare numbers are in the declared canonical unit.
-                var quantity = bridge.Parse(text);
-                if (quantity.Unit.Dimension != target.Dimension) throw new ArgumentException();
-                double number = quantity.In(target).Value;
+                double number;
+                // Only this bridge and its target table are shared. Walking and
+                // cloning documents proceeds independently on other callers.
+                lock (conversionGate)
+                {
+                    if (!targets.TryGetValue(unit, out var target))
+                        targets.Add(unit, target = bridge.Unit(unit));
+                    if (value is not JsonValue scalar || !scalar.TryGetValue<string>(out string? text))
+                        return value?.DeepClone(); // Bare numbers use the declared unit.
+                    var quantity = bridge.Parse(text);
+                    if (quantity.Unit.Dimension != target.Dimension) throw new ArgumentException();
+                    number = quantity.In(target).Value;
+                }
                 if (!double.IsFinite(number)) throw new OverflowException();
                 if ((string?)field["type"] == "integer")
                 {

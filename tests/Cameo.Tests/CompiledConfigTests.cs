@@ -49,6 +49,38 @@ public sealed class CompiledConfigTests
     }
 
     [Fact]
+    public async Task ConcurrentFirstUseSeparatesConversionsOriginsAndErrors()
+    {
+        var schema = Schema;
+        schema["properties"]!["n"]!["x-unit"] = "Hz";
+        var plan = ConfigSchema.Compile(schema);
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var workers = Enumerable.Range(1, 8).Select(async worker =>
+        {
+            await start.Task;
+            for (int i = 0; i < 20; i++)
+            {
+                string file = $"input-{worker}-{i}.json";
+                string unit = i % 3 == 0 ? "V" : "kHz";
+                int n = i % 3 == 1 ? 0 : worker;
+                var input = ConfigSource.Parse($"{{\"n\":\"{n} {unit}\"}}", file);
+                if (i % 3 != 2)
+                {
+                    var error = Assert.Throws<ConfigException>(() => plan.Resolve(input));
+                    Assert.Contains(error.Issues, x => x.File == file && x.Path == "/n" &&
+                        x.Code == (unit == "V" ? "CC040" : "CC013"));
+                    continue;
+                }
+                var result = plan.Resolve(input);
+                Assert.Equal(worker * 1000, (int)JsonNode.Parse(result.Json)!["n"]!);
+                Assert.Equal(file, Assert.Single(result.Explain("/n")).File);
+            }
+        }).ToArray();
+        start.SetResult();
+        await Task.WhenAll(workers);
+    }
+
+    [Fact]
     public void MalformedSchemaFailsAtCompilation()
     {
         var schema = Schema;

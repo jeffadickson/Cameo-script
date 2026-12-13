@@ -195,9 +195,15 @@ public static class ConfigSchema
             instance = JsonSerializer.SerializeToElement(data.Root);
             // Successful configurations need only a verdict. Preserve detailed
             // per-field diagnostics on failure, including any earlier key errors.
-            if (errors.Count == 0 && validator.Evaluate(instance,
-                new EvaluationOptions { OutputFormat = OutputFormat.Flag }).IsValid) return data;
-            var result = validator.Evaluate(instance, new EvaluationOptions { OutputFormat = OutputFormat.List });
+            // Keep library evaluation state private to a call even if a future
+            // JsonSchema.Net release changes its internal caching strategy.
+            EvaluationResults result;
+            lock (validator)
+            {
+                if (errors.Count == 0 && validator.Evaluate(instance,
+                    new EvaluationOptions { OutputFormat = OutputFormat.Flag }).IsValid) return data;
+                result = validator.Evaluate(instance, new EvaluationOptions { OutputFormat = OutputFormat.List });
+            }
             foreach (var detail in result.Details ?? [])
                 if (detail.Errors != null)
                     foreach (var error in detail.Errors)

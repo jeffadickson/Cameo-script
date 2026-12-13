@@ -5,6 +5,7 @@ using Json.Schema;
 namespace Cameo;
 
 /// <summary>A private schema snapshot for resolving independent configuration documents.</summary>
+/// <remarks>Concurrent resolution is supported. Keep input trees stable during each call.</remarks>
 public sealed class CompiledConfigSchema
 {
     private readonly JsonObject spec;
@@ -29,10 +30,5 @@ public sealed class CompiledConfigSchema
     }
 
     /// <summary>Resolve one document without retaining it or modifying its values or origins.</summary>
-    public CameoConfig Resolve(ConfigSource input)
-    {
-        lock (gate) return CameoConfig.ComposeCore(spec, [new(input)], null, this);
-    }
-
-    private readonly Lock gate = new();
+    public CameoConfig Resolve(ConfigSource input) => CameoConfig.ComposeCore(spec, [new(input)], null, this);
 }

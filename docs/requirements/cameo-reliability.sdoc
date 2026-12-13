@@ -1628,3 +1628,20 @@ RELATIONS:
   VALUE: src/Cameo/Config/ConfigLayers.cs
 - TYPE: File
   VALUE: src/Cameo/Config/ConfigUnits.cs
+
+[REQUIREMENT]
+UID: CCFG-PLAN-003
+STATUS: Draft
+TITLE: Resolve independent inputs concurrently
+STATEMENT: >>>
+Concurrent first use shall preserve per-document conversions, diagnostics and origins without sharing mutable per-input state.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Config/CompiledConfigSchema.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CompiledConfigTests.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigUnits.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigSchema.cs
