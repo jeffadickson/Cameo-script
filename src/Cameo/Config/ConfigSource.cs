@@ -1,0 +1,111 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Cameo;
+
+/// <summary>One configuration diagnostic. Paths are escaped JSON pointers and positions are one-based.</summary>
+public sealed record ConfigIssue(string Code, string Path, string Message, string File, int Line = 1, int Column = 1);
+
+/// <summary>Collects independent configuration failures without exposing input values.</summary>
+public sealed class ConfigException(params ConfigIssue[] issues) : Exception(string.Join("\n", issues.Select(x =>
+    $"{x.File}:{x.Line}:{x.Column} {x.Code} {x.Path}: {x.Message}")))
+{
+    /// <summary>Machine-readable failures.</summary>
+    public IReadOnlyList<ConfigIssue> Issues { get; } = issues;
+}
+
+/// <summary>Original file position of an assignment.</summary>
+public sealed record ConfigOrigin(string File, int Line, int Column, string Kind = "input");
+
+/// <summary>One parsed layer. Preserve source locations independently of JSON value equality.</summary>
+public sealed record ConfigSource(string File, JsonObject Root, IReadOnlyDictionary<string, ConfigOrigin> Origins)
+{
+    internal static string Child(string parent, string key) =>
+        parent + "/" + key.Replace("~", "~0").Replace("/", "~1");
+
+    internal ConfigIssue Problem(string code, string path, string message)
+    {
+        string lookup = path;
+        while (!Origins.ContainsKey(lookup) && lookup.Contains('/')) lookup = lookup[..lookup.LastIndexOf('/')];
+        var at = Origins.GetValueOrDefault(lookup) ?? new ConfigOrigin(File, 1, 1);
+        return new(code, path, message, at.File, at.Line, at.Column);
+    }
+
+    /// <summary>Parse one bounded UTF-8 object, retaining both locations for duplicate names.</summary>
+    public static ConfigSource Parse(string text, string file = "input.json")
+    {
+        if (Encoding.UTF8.GetByteCount(text) > 4 * 1024 * 1024)
+            throw new ConfigException(new ConfigIssue("CC001", "", "Input exceeds 4 MiB", file));
+        byte[] data = Encoding.UTF8.GetBytes(text);
+        var origins = new Dictionary<string, ConfigOrigin>(StringComparer.Ordinal);
+        int cursor = 0, line = 1, start = 0;
+        try
+        {
+            var reader = new Utf8JsonReader(data);
+            JsonNode? Read(ref Utf8JsonReader r, string path, int offset)
+            {
+                // Advance monotonically, counting UTF-8 byte columns like JsonException.
+                while (cursor < offset) if (data[cursor++] == 10) { line++; start = cursor; }
+                var at = new ConfigOrigin(file, line, offset - start + 1);
+                if (!origins.TryAdd(path, at))
+                {
+                    var previous = origins[path];
+                    throw new ConfigException(new ConfigIssue("CC002", path,
+                        $"Duplicate key, first declared at {previous.Line}:{previous.Column}", file, line, at.Column));
+                }
+                if (r.TokenType == JsonTokenType.StartObject)
+                {
+                    var obj = new JsonObject();
+                    while (r.Read() && r.TokenType != JsonTokenType.EndObject)
+                    {
+                        int key = (int)r.TokenStartIndex;
+                        string name = r.GetString()!;
+                        if (!r.Read()) throw new JsonException();
+                        obj.Add(name, Read(ref r, Child(path, name), key));
+                    }
+                    return obj;
+                }
+                if (r.TokenType == JsonTokenType.StartArray)
+                {
+                    var array = new JsonArray();
+                    while (r.Read() && r.TokenType != JsonTokenType.EndArray)
+                        array.Add(Read(ref r, Child(path, array.Count.ToString()), (int)r.TokenStartIndex));
+                    return array;
+                }
+                return JsonNode.Parse(ref r);
+            }
+            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+                throw new ConfigException(new ConfigIssue("CC003", "", "Expected an object root", file));
+            var root = (JsonObject)Read(ref reader, "", (int)reader.TokenStartIndex)!;
+            if (reader.Read()) throw new JsonException();
+            return new(file, root, origins);
+        }
+        catch (JsonException ex)
+        {
+            throw new ConfigException(new ConfigIssue("CC004", "", "Malformed JSON", file,
+                (int)(ex.LineNumber ?? 0) + 1, (int)(ex.BytePositionInLine ?? 0) + 1));
+        }
+    }
+
+    /// <summary>Check declared keys at every object boundary. Extension maps opt into extra names.</summary>
+    public IReadOnlyList<ConfigIssue> CheckKeys(JsonObject schema)
+    {
+        var errors = new List<ConfigIssue>();
+        void Walk(JsonNode? node, JsonObject spec, string path)
+        {
+            if (node is JsonArray list && spec["items"] is JsonObject item)
+                for (int i = 0; i < list.Count; ++i) Walk(list[i], item, Child(path, i.ToString()));
+            if (node is not JsonObject obj || spec["properties"] is not JsonObject fields) return;
+            foreach (var (key, value) in obj)
+            {
+                string child = Child(path, key);
+                if (fields[key] is JsonObject field) Walk(value, field, child);
+                else if (spec["additionalProperties"]?.GetValue<bool>() != true)
+                    errors.Add(Problem("CC005", child, "Unknown field"));
+            }
+        }
+        Walk(Root, schema, "");
+        return errors;
+    }
+}

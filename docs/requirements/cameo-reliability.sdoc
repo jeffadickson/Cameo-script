@@ -653,3 +653,16 @@ RELATIONS:
   VALUE: examples/lib/acquisition.cameo
 - TYPE: File
   VALUE: examples/cookbook.cameo
+
+[REQUIREMENT]
+UID: CCFG-001
+STATUS: Draft
+TITLE: Strict configuration source
+STATEMENT: >>>
+The configuration loader shall reject duplicate keys before materializing an object and identify undeclared fields, including nested object and array paths.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigSource.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/ConfigTests.cs
