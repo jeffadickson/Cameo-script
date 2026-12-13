@@ -18,29 +18,37 @@ globalThis.CameoView = Object.freeze({
       if ((maxCharacters -= text.length) < 0) throw new RangeError("Output limit exceeded");
       parts.push(text);
     };
-    put(String(check(read(model, "title"), "string")));
+    const local0 = check(read(model, "title"), "string");
+    put(String(check(local0, "string")));
     put("\n");
-    let index0 = 0;
-    for (const row0 of check(read(model, "channels"), "array")) {
+    let index1 = 0;
+    for (const row1 of check(read(model, "channels"), "array")) {
       if (maxIterations-- === 0) throw new RangeError("Iteration limit exceeded");
-      if (index0 > 0) {
+      if (index1 > 0) {
         put("\n");
       }
-      put(String(check(index0, "integer")));
+      put(String(check(index1, "integer")));
       put("  ");
-      put(String(check(read(row0, "name"), "string")));
+      put(String(check(read(row1, "name"), "string")));
       put("  /  ");
-      put(String(check(read(row0, "hz"), "integer")));
-      put(" Hz  /  ");
-      if (check(read(row0, "enabled"), "boolean")) {
+      put(check(read(row1, "hz"), "integer").toLocaleString("en-US"));
+      put(" ");
+      if (Math.abs(check(read(row1, "hz"), "integer")) === 1) {
+        put("cycle");
+      }
+      else {
+        put("cycles");
+      }
+      put("/s  /  ");
+      if (check(read(row1, "enabled"), "boolean")) {
         put("on");
       }
       else {
         put("off");
       }
-      index0++;
+      index1++;
     }
-    if (index0 === 0) {
+    if (index1 === 0) {
       put("No channels");
     }
     put("\n");

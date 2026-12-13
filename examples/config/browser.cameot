@@ -1,4 +1,4 @@
 #!cameo
-{title}
-{for i, c in channels}{i}  {c.name}  /  {c.hz} Hz  /  {if c.enabled}on{else}off{end}{#between}
+{let label = title}{label}
+{for i, c in channels}{i}  {c.name}  /  {c.hz:,} {plural c.hz}cycle{else}cycles{end}/s  /  {if c.enabled}on{else}off{end}{#between}
 {else}No channels{end}

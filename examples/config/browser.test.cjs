@@ -22,6 +22,11 @@ const loaded = performance.now();
 const first = CameoView.render(model);
 const finished = performance.now();
 assert.equal(first.replace(/\r\n/g, '\n'), expected.replace(/\r\n/g, '\n'));
+for (const hz of [1, -1, 0, 2350]) {
+  const line = CameoView.render({ ...model, channels: [{...model.channels[0], hz}] });
+  const count = hz === 2350 ? '2,350' : String(hz);
+  assert.ok(line.includes(count + (Math.abs(hz) === 1 ? ' cycle/s' : ' cycles/s')));
+}
 const repeat = 10000;
 const steady = performance.now();
 for (let i = 0; i < repeat; i++) assert.equal(CameoView.render(model), first);

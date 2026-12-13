@@ -339,7 +339,9 @@ Cameo integer. One means an absolute value of one, plus zero in French.
 Other counts select the optional else arm. This is the integer one/other
 subset of [CLDR rules](https://unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html).
 Fractional, ordinal and multi-category rules are outside this subset.
-Localized directives require the VM. A file named name.csharp.cameot
+Both standalone targets accept invariant one/other plural blocks.
+The browser count must be an integer field or loop index. C# accepts
+supported integer expressions. Non-invariant formatting requires the VM. A file named name.csharp.cameot
 requests C# target diagnostics against name.schema.json on edits.
 
 ## Render live data in a browser
@@ -356,7 +358,8 @@ safe integers (excluding negative zero). Numbers outside the exact
 JavaScript range require a different target or upstream formatting.
 
 Use plain text with dotted field paths, simple boolean guards, lists,
-indexes, separators, empty branches and layouts. Expressions, includes,
+indexes, separators, empty branches and layouts. Use let for scalar path
+aliases and the comma format for grouped integers (en-US). Expressions, includes,
 localized formatting and checked HTML require another target. Assign the
 result to textContent. Never evaluate template data as code. For editor
 target diagnostics, name a file report.browser.cameot with report.schema.json.

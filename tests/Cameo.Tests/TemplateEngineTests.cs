@@ -404,9 +404,13 @@ public sealed class TemplateEngineTests
         Assert.Contains("Number.isSafeInteger", code);
         Assert.Contains("read(model, \"title\")", code);
         Assert.DoesNotContain("café", code);
+        const string view = "{let label = title}{label}{for r in rows}{plural r.value}unit{else}units{end}{end}";
+        Assert.Contains("Math.abs(", TemplateJavaScript.Emit(view, Schema));
+        Assert.Contains("is 1 or -1", TemplateCSharp.Emit(view, Schema));
+        Assert.Throws<ConfigException>(() => TemplateJavaScript.Emit("{if ok}{let x = title}{end}{x}", Schema));
         Assert.Equal(code, TemplateJavaScript.Emit(source, Schema));
         foreach (var bad in new[] { "{hz}", "{rows}", "{title:url}", "{if ok}yes{else}{hz + 2}{end}",
-            "{let x = title}", "#!cameo-html\n{title}", "{{ title }}" })
+            "{let x = hz}", "#!cameo-html\n{title}", "{{ title }}" })
             Assert.Throws<ConfigException>(() => TemplateJavaScript.Emit(bad, Schema));
         Assert.NotNull(CameoCommands.Parse(["template","emit-js","file"]).Error);
         Assert.IsType<CameoTemplateEmitJsCommand>(CameoCommands.Parse(["template","emit-js","file","schema"]).Command);

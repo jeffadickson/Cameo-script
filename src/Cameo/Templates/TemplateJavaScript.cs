@@ -100,13 +100,41 @@ public static class TemplateJavaScript
 
         internal void Visit(IEnumerable<TemplateNode> nodes)
         {
+            // A let is visible to subsequent siblings, never outside its branch.
+            var saved = locals;
+            locals = new(saved, StringComparer.Ordinal);
             foreach (var node in nodes)
             {
                 var tag = node.Token;
                 switch (tag.Kind)
                 {
                     case "text": Line("put(" + JsonSerializer.Serialize(tag.Text) + ");", tag); break;
-                    case "print": Line("put(String(" + Read(tag.Text, tag) + "));", tag); break;
+                    case "let":
+                    {
+                        int eq = tag.Text.IndexOf('=');
+                        var binding = ReadField(tag.Text[(eq + 1)..].Trim(), tag);
+                        string local = "local" + id++;
+                        Line($"const {local} = {binding.Code};", tag);
+                        locals[tag.Text[..eq].Split(':')[0].Trim()] = binding with { Code = local };
+                        break;
+                    }
+                    case "plural":
+                        Scope("if (Math.abs(" + Read(tag.Text, tag, "integer") + ") === 1)", tag, () => Visit(node.Body));
+                        foreach (var alt in node.Alternatives)
+                            Scope("else", alt.Token, () => Visit(alt.Body));
+                        break;
+                    case "print":
+                    {
+                        var (field, format) = TemplateProgram.SplitDisplay(tag.Text);
+                        string value = format switch
+                        {
+                            "" => "String(" + Read(field, tag) + ")",
+                            "," => Read(field, tag, "integer") + ".toLocaleString(\"en-US\")",
+                            _ => throw tag.Error("Unsupported browser format " + format)
+                        };
+                        Line("put(" + value + ");", tag);
+                        break;
+                    }
                     case "block": Visit(node.Body); break;
                     case "if":
                         Scope("if (" + Read(tag.Text, tag, "boolean") + ")", tag, () => Visit(node.Body));
@@ -140,6 +168,7 @@ public static class TemplateJavaScript
                     default: throw tag.Error("Unsupported browser directive " + tag.Kind);
                 }
             }
+            locals = saved;
         }
     }
 }

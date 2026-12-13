@@ -1405,3 +1405,22 @@ RELATIONS:
   VALUE: benchmarks/templates/jinja.py
 - TYPE: File
   VALUE: benchmarks/templates/README.md
+
+[REQUIREMENT]
+UID: CTPL-023
+STATUS: Draft
+TITLE: Share invariant singular and plural rendering
+STATEMENT: >>>
+Generated C# and browser renderers shall select the singular arm for plus or minus one. Browser scripts shall support scoped field aliases and grouped integers. Compare generated output with the VM.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateCSharp.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateJavaScript.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+- TYPE: File
+  VALUE: examples/run.sh
+- TYPE: File
+  VALUE: examples/config/browser.test.cjs

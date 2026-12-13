@@ -117,6 +117,7 @@ echo 'Cameo Templates VM example passed'
     tail -n +2 "$cfg/indented.cameot" >> "$view/compare.cameot"
     cp "$cfg/measure.partial.cameot" "$view/"
     tail -n +2 "$cfg/math-view.cameot" >> "$view/compare.cameot"
+    printf '%s\n' '{for i, c in channels}{plural i}one{else}other{end}{end}' >> "$view/compare.cameot"
     template="$view/compare.cameot"
     contract="$cfg/channels.schema.json"
     dotnet "$cli" template emit-csharp "$template" "$contract" > "$view/CameoView.g.cs"
@@ -139,7 +140,7 @@ using System.Text.Json;
 using var model = JsonDocument.Parse(Console.In.ReadToEnd());
 var root = model.RootElement;
 var rows = root.GetProperty("channels").GetArrayLength();
-CameoView.Write(root, Console.Out, html: true, maxIterations: 3 * rows);
+CameoView.Write(root, Console.Out, html: true, maxIterations: 4 * rows);
 try
 {
     CameoView.Write(root, TextWriter.Null, maxCharacters: 0);

@@ -328,6 +328,12 @@ public static class TemplateCSharp
                     case "block":
                         Visit(node.Body);
                         break;
+                    case "plural":
+                        // Avoid Math.Abs(long.MinValue), which overflows.
+                        Scope("if ((" + Numeric(Evaluate(tag.Text, tag), tag) + ") is 1 or -1)", tag, () => Visit(node.Body));
+                        foreach (var alt in node.Alternatives)
+                            Scope("else", alt.Token, () => Visit(alt.Body));
+                        break;
                     case "if":
                         Scope("if (" + Boolean(Evaluate(tag.Text, tag), tag) + ")", tag, () => Visit(node.Body));
                         foreach (var alt in node.Alternatives)

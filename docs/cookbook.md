@@ -396,3 +396,10 @@ cameo template emit-js "$cfg/browser.cameot" "$cfg/browser.schema.json"
 
 Load the generated script as a separate script file in your own page. Pass a
 normalized model to `CameoView.render` and assign the result to a text node.
+
+### Share a frequency report across runtimes
+
+In [the browser view](../examples/config/browser.cameot), try a channel
+with hz set to 1. The expression `{c.hz:,} {plural c.hz}cycle{else}cycles{end}/s`
+prints **1 cycle/s** or **1,250,000 cycles/s**. Use a signed safe integer
+for all three targets. A local `{let label = title}` lasts until its block ends.
