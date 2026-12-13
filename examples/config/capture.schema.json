@@ -1,0 +1,34 @@
+{
+  "type": "object",
+  "required": [
+    "title",
+    "samples",
+    "hz",
+    "ms"
+  ],
+  "properties": {
+    "title": {
+      "type": "string",
+      "default": "Acquisition"
+    },
+    "samples": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "hz": {
+      "type": "integer",
+      "x-unit": "Hz",
+      "x-override": true,
+      "minimum": 1
+    },
+    "ms": {
+      "type": "number",
+      "x-derived": {
+        "op": "/",
+        "left": "samples",
+        "right": "hz",
+        "scale": 1000
+      }
+    }
+  }
+}

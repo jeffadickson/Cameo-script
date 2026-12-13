@@ -145,7 +145,7 @@ Run `cameo run --hermetic demo/main.cameo`. Installing the waveform
 package first reports a missing dependency. Existing installations and
 archive files are preserved on retries.
 
-## 11. Share a typed acquisition configuration
+## 12. Share a typed acquisition configuration
 
 The [acquisition module](../examples/lib/acquisition.cameo) exports one
 immutable record and a named preset. In [the runnable cookbook](../examples/cookbook.cameo)
@@ -167,3 +167,36 @@ inputs prefer data decoding and enforce host resource limits.
 To distribute a reusable function, run `cameo lib check scaling examples`,
 then `cameo lib pack scaling scaling.cameopkg examples`. Install the archive
 into a separate project following the [library guide](libraries.md).
+
+## 13. Move a configuration into Cameo-config
+
+Keep the old exporter available during migration. Start with one known-good
+configuration, such as a 960-sample capture at 48 kHz. Save the resolved data
+as JSON, removing any values that will become derived fields. Translate the
+required keys, ranges and defaults into a [schema](../examples/config/capture.schema.json).
+Move equations into x-derived and mark only the fields that local operators
+can change with x-override.
+
+```sh
+test -d examples/config || exit 1
+cfg=examples/config
+s="$cfg/capture.schema.json"
+cameo config diff "$s" "$cfg/bench.yaml" "$cfg/capture.cameo"
+cameo config export "$s" "$cfg/bench.yaml" --override "$cfg/fast.toml"
+cameo config explain "$s" "$cfg/bench.yaml" /hz --override "$cfg/fast.toml"
+cameo template render "$cfg/capture.cameot" "$s" "$cfg/capture.cameo" --html
+```
+
+Expect an empty difference array, then 96,000 Hz and 10 ms for the overridden
+capture. The last command uses the original record and produces a 20 ms report.
+Try changing the YAML frequency to `48 V`. Validation should stop the render.
+Restore the frequency and try an override of samples. The schema authorizes
+only hz.
+
+For CUE migrations, keep evaluating any disjunctions, comprehensions or
+constraints outside the supported subset in CUE until you have an equivalent
+checked rule. For IKL, export resolved values and preserve units and override
+precedence explicitly. Neither file syntax is imported directly. Compare
+successful exports and rejected fixtures before changing the consuming
+application. See the [configuration guide](cameo-config.md) for policies,
+batch generation, embedded constants and reusable RegForge components.

@@ -1,0 +1,6 @@
+// Author values as a checked Cameo record. The schema supplies title and duration.
+record Capture {
+    samples: integer
+    hz: integer
+}
+return Capture { samples = 960, hz = 48000 }

@@ -913,3 +913,20 @@ RELATIONS:
   VALUE: src/Cameo/Config/TemplateContract.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/CameoLspTests.cs
+
+[REQUIREMENT]
+UID: CCFG-015
+STATUS: Draft
+TITLE: Migration and verification
+STATEMENT: >>>
+The CLI examples shall compare computed and authored inputs, apply a frequency override and render a checked report from the same acquisition schema.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: tests/Cameo.Tests/ConfigTests.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Parse.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/CameoConfig.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/CameoTemplate.cs

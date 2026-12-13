@@ -22,8 +22,8 @@ public static partial class CameoCommands
         new("cameo.lib.docs", "lib docs <module> [project]", nameof(CameoLibDocsCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.lib.pack", "lib pack <module> <output> [project]", nameof(CameoLibPackCommand), CameoUndoPolicy.ScriptOwned),
         new("cameo.lib.install", "lib install <archive> [project]", nameof(CameoLibInstallCommand), CameoUndoPolicy.ScriptOwned),
-        new("cameo.config.check", "config check <schema.json> <input>", nameof(CameoConfigCheckCommand), CameoUndoPolicy.NotApplicable),
-        new("cameo.config.export", "config export <schema.json> <input>", nameof(CameoConfigExportCommand), CameoUndoPolicy.NotApplicable),
+        new("cameo.config.check", "config check <schema.json> <input> [--with file] [--override file] [--policy schema]", nameof(CameoConfigCheckCommand), CameoUndoPolicy.NotApplicable),
+        new("cameo.config.export", "config export <schema.json> <input> [--with file] [--override file] [--policy schema]", nameof(CameoConfigExportCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.config.explain", "config explain <schema> <input> </pointer> [layers]", nameof(CameoConfigExplainCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.config.diff", "config diff <schema> <first> <second>", nameof(CameoConfigDiffCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.template.render", "template render <template.cameot> <schema> <input> [--html]", nameof(CameoTemplateRenderCommand), CameoUndoPolicy.NotApplicable),
@@ -61,9 +61,9 @@ public static partial class CameoCommands
             return args.Count is 3 or 4 ? new(new CameoLibInstallCommand(args[2], args.Count == 4 ? args[3] : "."),null) : Invalid("Expected lib install <archive> [project]");
         if(args[0]=="lib") return Invalid("Expected a library subcommand. See cameo --help.");
         if(args.Count >= 2 && args[0]=="config" && args[1]=="check")
-            return args.Count >= 4 && args.Count % 2 == 0 ? new(new CameoConfigCheckCommand(args[2], args[3], args.Skip(4).ToArray()),null) : Invalid("Expected config check <schema.json> <input>");
+            return args.Count >= 4 && args.Count % 2 == 0 ? new(new CameoConfigCheckCommand(args[2], args[3], args.Skip(4).ToArray()),null) : Invalid("Expected config check <schema.json> <input> [--with file] [--override file] [--policy schema]");
         if(args.Count >= 2 && args[0]=="config" && args[1]=="export")
-            return args.Count >= 4 && args.Count % 2 == 0 ? new(new CameoConfigExportCommand(args[2], args[3], args.Skip(4).ToArray()),null) : Invalid("Expected config export <schema.json> <input>");
+            return args.Count >= 4 && args.Count % 2 == 0 ? new(new CameoConfigExportCommand(args[2], args[3], args.Skip(4).ToArray()),null) : Invalid("Expected config export <schema.json> <input> [--with file] [--override file] [--policy schema]");
         if(args.Count >= 2 && args[0]=="config" && args[1]=="explain")
             return args.Count >= 5 && args.Count % 2 == 1 ? new(new CameoConfigExplainCommand(args[2], args[3], args[4], args.Skip(5).ToArray()),null) : Invalid("Expected config explain <schema> <input> </pointer> [layers]");
         if(args.Count >= 2 && args[0]=="config" && args[1]=="diff")

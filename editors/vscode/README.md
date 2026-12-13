@@ -21,3 +21,11 @@ expressions and numeric suffixes such as `.3f`, `.2%`, `,`, `.2eng` and
 backslashes. Save-time validation comes from the configured CLI. Use a
 matching build to check spread, `snapshot` and `dedent`. See the
 [language guide](../../docs/language.md#formatting-engineering-values).
+
+## Cameo-config templates
+
+Open `capture.cameot` or `capture.config.json` beside `capture.schema.json`. With the Cameo language
+server enabled, edits are checked against the saved schema. Template completion lists
+root fields and Go to Definition jumps to the property's line. Reopen or edit
+the template after changing a schema or partial. Without a matching schema
+the extension still highlights output expressions and control tags.

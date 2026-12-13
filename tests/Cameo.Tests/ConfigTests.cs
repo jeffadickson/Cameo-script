@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Xunit;
+using CsCheck;
 
 namespace Cameo.Tests;
 
@@ -193,6 +194,68 @@ public sealed class ConfigTests
             "a":{"type":"integer"},"b":{"type":"integer","x-derived":{"op":"+","left":"a","right":"a"}}}}}}}
             """)!.AsObject();
         Assert.Throws<ConfigException>(() => CameoConfig.Resolve(spec, ConfigSource.Parse("""{"items":[{"a":2,"b":7}]}""")));
+    }
+
+    [Fact]
+    public void SeededPointerAndTruncationCases()
+    {
+        Gen.Int[1, 65535].Sample(n =>
+        {
+            var name = "rate~/" + n;
+            var data = new JsonObject { [name] = n, ["list"] = new JsonArray(n, -n) };
+            string text = data.ToJsonString();
+            var parsed = ConfigSource.Parse(text);
+            Assert.Contains("/rate~0~1" + n, parsed.Origins.Keys);
+            Assert.True(JsonNode.DeepEquals(parsed.Root, data));
+            Assert.Throws<ConfigException>(() => ConfigSource.Parse(text[..(n % text.Length)]));
+            var field = System.Text.Json.JsonSerializer.Serialize(name);
+            Assert.Throws<ConfigException>(() => ConfigSource.Parse("{" + field + ":1," + field + ":2}"));
+        }, iter: 128, threads: 1, seed: Properties.Prop.Seeds.CsCheckSeed);
+    }
+
+    [Theory]
+    [InlineData("1.5 Hz")]
+    [InlineData("9007199254740992 Hz")]
+    [InlineData("10 V")]
+    [InlineData("unknown")]
+    public void RejectInexactOrIncompatibleArrayQuantities(string text)
+    {
+        var schema = JsonNode.Parse("""{"type":"object","properties":{"rates":{"type":"array","items":{"type":"integer","x-unit":"Hz"}}}}""")!.AsObject();
+        var data = new JsonObject { ["rates"] = new JsonArray("1 kHz", text) };
+        var problem = Assert.Throws<ConfigException>(() => CameoConfig.Resolve(schema, ConfigSource.Parse(data.ToJsonString())));
+        Assert.Equal("/rates/1", problem.Issues.Single().Path);
+    }
+
+    [Fact]
+    public void ParserDiagnosticsPreserveByteColumnsAndPaths()
+    {
+        var source = ConfigSource.Parse("{\n  \"rows\":[{\"é\":1,\"bad\":2}]}","settings.json");
+        var schema = JsonNode.Parse("""
+            {"type":"object","properties":{"rows":{"type":"array","items":{"type":"object","properties":{"é":{"type":"integer"}}}}}}
+            """)!.AsObject();
+        var issue = Assert.Single(source.CheckKeys(schema));
+        Assert.Equal(new ConfigIssue("CC005", "/rows/0/bad", "Unknown field", "settings.json", 2, 19), issue);
+        schema["properties"]!["rows"]!["items"]!["additionalProperties"] = true;
+        Assert.Empty(source.CheckKeys(schema));
+        schema["properties"]!["rows"]!["items"]!["additionalProperties"] = false;
+        var inherited = source with { Origins = new Dictionary<string, ConfigOrigin> { ["/rows"] = new("layer", 3, 4) } };
+        Assert.Equal(issue with { File = "layer", Line = 3, Column = 4 }, Assert.Single(inherited.CheckKeys(schema)));
+        var duplicate = Assert.Throws<ConfigException>(() => ConfigSource.Parse("{\"a\":0,\n \"a\":1}", "a.json"));
+        Assert.Equal("a.json:2:2 CC002 /a: Duplicate key, first declared at 1:2", duplicate.Message);
+        var malformed = Assert.Throws<ConfigException>(() => ConfigSource.Parse("{\n  @", "b.json"));
+        Assert.Equal("b.json:2:3 CC004 : Malformed JSON", malformed.Message);
+        var scalar = Assert.Throws<ConfigException>(() => ConfigSource.Parse("1", "c.json"));
+        Assert.Equal("c.json:1:1 CC003 : Expected an object root", scalar.Message);
+    }
+
+    [Fact]
+    public void FileLimitIsInclusiveAndMeasuredInUtf8Bytes()
+    {
+        string text = "{}".PadRight(4 * 1024 * 1024);
+        Assert.Empty(ConfigSource.Parse(text).Root);
+        var error = Assert.Throws<ConfigException>(() => ConfigSource.Parse(text + " "));
+        Assert.Equal("CC001", Assert.Single(error.Issues).Code);
+        Assert.Contains("Input exceeds 4 MiB", error.Message);
     }
 
     // Shared acquisition schema.

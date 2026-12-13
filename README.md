@@ -4,9 +4,16 @@
 
 [Library guide](docs/libraries.md) · [Cookbook](docs/cookbook.md) · [Report API](docs/report-api.md)
 
+## Cameo-config
+
+[Check a configuration](docs/cameo-config.md), combine layered settings, convert
+engineering units and render typed templates. The [acquisition example](examples/config/)
+uses the same schema for a Cameo record and a YAML mapping. An optional
+[RegForge bridge](src/Cameo.RegForge/) expands reusable register layouts.
+
 ## Start with a recipe
 
-The [engineering cookbook](docs/cookbook.md) includes eleven tasks, from building
+The [engineering cookbook](docs/cookbook.md) includes thirteen numbered tasks, from building
 large tables to publishing a regression report. Run its checked companion
 from the repository root with `dotnet run --project src/Cameo.Cli -- run --hermetic examples/cookbook.cameo`.
 

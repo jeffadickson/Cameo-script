@@ -77,3 +77,17 @@ dotnet "$cli" embed --boot-only-closures examples/26-rtos-dma-supervisor.cameo >
 dotnet examples/host/bin/Release/net11.0/CameoHost.dll examples/05-embedded-events.cameo > "$output"
 diff "${diff_flags[@]}" examples/05-embedded-events.expected "$output"
 echo 'Cameo examples: 30 passed (fmt --check, check --strict, CLI, --hermetic, --jit, Cameo.Embed static compiler, and managed host)'
+
+# Exercise configuration and template commands through the same CLI as users.
+cfg=examples/config
+test -d "$cfg"
+schema="$cfg/capture.schema.json"
+dotnet "$cli" config check "$schema" "$cfg/capture.cameo"
+dotnet "$cli" config diff "$schema" "$cfg/capture.cameo" "$cfg/bench.yaml" > "$output"
+grep -Eq '^\[\][[:space:]]*$' "$output"
+dotnet "$cli" config export "$schema" "$cfg/bench.yaml" --override "$cfg/fast.toml" > "$output"
+grep -Eq '"hz":[ ]*96000' "$output"
+dotnet "$cli" template check "$cfg/capture.cameot" "$schema"
+dotnet "$cli" template render "$cfg/capture.cameot" "$schema" "$cfg/bench.yaml" --html > "$output"
+grep -q '960 samples at 48000 Hz take 20' "$output"
+echo 'Cameo-config example passed'

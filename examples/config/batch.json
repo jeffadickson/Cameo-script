@@ -1,0 +1,15 @@
+{
+  "schema": "capture.schema.json",
+  "input": "bench.yaml",
+  "outputs": [
+    {
+      "template": "capture.cameot",
+      "file": "report.html",
+      "html": true
+    },
+    {
+      "template": "duration.partial.cameot",
+      "file": "summary.txt"
+    }
+  ]
+}
