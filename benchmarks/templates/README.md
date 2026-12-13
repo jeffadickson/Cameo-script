@@ -341,3 +341,72 @@ separate performance measurements here. No new dependency or global cache.
   retention, which output assertions cannot distinguish from a successful
   fallback. Mutations elsewhere were excluded or failed instrumentation.
   No Windows full-suite or macOS run. CTPL-031 remains draft.
+
+## Compiled configuration plans
+
+CCFG-PLAN-001 through CCFG-PLAN-006 cover the .NET plan API.
+[The batch recipe](../../docs/cookbook.md#process-a-batch-with-one-schema-and-one-template)
+shows setup, template compilation and authorized overrides.
+
+Production code at `b8c923b`, driver and focused tests in tree
+`5bf2c7fdd5df907ea9b9370f80f0d64226adc232`. WSL Ubuntu 24.04,
+SDK 11.0.100, runtime 11.0.0, Release, four logical processors exposed.
+Use the repository root and a fresh output directory. Run after a Release
+build of Cameo and restore of the benchmark project.
+
+```bash
+test -d benchmarks/templates && test -d examples/config || exit 1
+export DOTNET_PROCESSOR_COUNT=4
+out=$(mktemp -d) || exit 1
+test -d "$out" || exit 1
+dotnet publish benchmarks/templates/Compare.csproj -c Release --no-restore -p:BuildProjectReferences=false -o "$out" || exit 1
+for order in normal reverse reverse normal; do
+  if [ "$order" = normal ]; then
+    dotnet "$out/Compare.dll" plans || exit 1
+  else
+    dotnet "$out/Compare.dll" plans reverse || exit 1
+  fi
+done
+```
+
+Each cell shows one-shot / compiled microseconds per input. The last row
+is standalone compilation. Each process takes the median of seven batch
+means after two warm-ups, changing inputs within each batch. Reversal
+measures compiled first. Every result is checked against expected text.
+
+| Workload | Normal | Reverse | Reverse | Normal |
+|---|---:|---:|---:|---:|
+| Capture | 1805 / 467 | 1875 / 414 | 1717 / 326 | 1180 / 316 |
+| 512 strings | 12085 / 9290 | 5745 / 6967 | 6301 / 7458 | 5940 / 4990 |
+| 128 records | 19531 / 13527 | 12734 / 13869 | 10132 / 13513 | 12890 / 10654 |
+| Compile capture | 1578 | 995 | 878 | 608 |
+
+The capture batch includes 100 parses, unit conversions from kHz to Hz,
+defaults, duration calculations and canonical JSON comparisons. It excludes
+file I/O and rendering. Reuse was 3.7–5.3 times faster per
+document and reduced current-thread allocations from 78,577–83,257 B to
+15,038 B. Compilation cost 66,992–71,672 B once. The plan reuses the
+[JsonSchema.Net validator](https://docs.json-everything.net/schema/basics/)
+and the SharpUnits bridge. It has no global document cache.
+
+The two larger workloads include ten parses, resolutions and renders per
+batch using the same precompiled template for both paths. Each path won
+twice, always when measured second. Load varied considerably. There is no
+reliable elapsed-time win for those reports. Allocations fell from
+792,522–792,858 B to 777,738–777,754 B for strings and from
+1,247,461–1,248,301 B to 1,201,362–1,222,989 B for records.
+No concurrent throughput or native AOT benchmark was run.
+
+### Plan checks
+
+The focused Release command under Fresh inputs also matches
+CompiledConfigTests. With DOTNET_PROCESSOR_COUNT=3 it passed 137/137,
+including eight concurrent workers and 256 CsCheck cases with seed
+`0000KOIPe0C6`. Coverlet class-line entries and branches were 17/17 and
+2/2 in CompiledConfigSchema.cs, 230/246 and 445/547 across ConfigSchema,
+ConfigUnits and ConfigLayers, and 310/315 and 277/323 in TemplateProgram.
+Examples and the benchmark driver are outside this coverage scope.
+The template host checked two datasets. The batch recipe ran as a managed
+file-based app with PublishAot=false and produced both expected durations
+and the override filename. The default file-based settings failed with
+CC010 on this SDK.

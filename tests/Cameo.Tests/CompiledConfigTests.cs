@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Xunit;
+using CsCheck;
 
 namespace Cameo.Tests;
 
@@ -126,8 +127,53 @@ public sealed class CompiledConfigTests
     }
 
     [Fact]
+    public void SeededDocumentsMatchOneShotResultsAndDiagnostics()
+    {
+        var schema = Schema;
+        schema["properties"]!["n"]!["x-unit"] = "Hz";
+        schema["properties"]!["duration"] = JsonNode.Parse("""
+            {"type":"number","x-derived":{"op":"/","left":"n","right":"n"}}
+            """);
+        var plan = ConfigSchema.Compile(schema);
+        Gen.Int[1, 65535].Sample(bits =>
+        {
+            string text = (bits % 8) switch
+            {
+                0 => "{}",
+                1 => "{\"n\":\"" + bits + " V\"}",
+                2 => "{\"n\":0}",
+                3 => "{\"n\":1,\"duration\":1}",
+                4 => "{\"n\":1,\"extra~/" + bits + "\":true}",
+                5 => "{\"n\":null}",
+                _ => "{\"n\":\"" + bits + " kHz\"}"
+            };
+            var input = ConfigSource.Parse(text, "seed.json");
+            CameoConfig expected;
+            try { expected = CameoConfig.Resolve(schema, input); }
+            catch (ConfigException error)
+            {
+                var actual = Assert.Throws<ConfigException>(() => plan.Resolve(input));
+                Assert.Equal(error.Issues, actual.Issues);
+                Assert.Equal(text, input.Root.ToJsonString());
+                return;
+            }
+            var result = plan.Resolve(input);
+            Assert.Equal(expected.Json, result.Json);
+            Assert.Equal(bits * 1000, (int)JsonNode.Parse(result.Json)!["n"]!);
+            Assert.Equal(expected.Explain("/duration").ToArray(), result.Explain("/duration").ToArray());
+            Assert.Equal(text, input.Root.ToJsonString());
+        }, iter: 256, threads: 1, seed: Properties.Prop.Seeds.CsCheckSeed);
+    }
+
+    [Fact]
     public void MalformedSchemaFailsAtCompilation()
     {
+        Assert.Throws<ArgumentNullException>(() => ConfigSchema.Compile(null!));
+        var invalid = Schema;
+        invalid["properties"]!["n"]!["minimum"] = "one";
+        var issue = Assert.Single(Assert.Throws<ConfigException>(() => ConfigSchema.Compile(invalid)).Issues);
+        Assert.Equal("CC010", issue.Code);
+        Assert.StartsWith("Invalid schema or value", issue.Message);
         var schema = Schema;
         schema["properties"]!["n"]!["minimun"] = 1;
         Assert.Equal("CC010", Assert.Single(Assert.Throws<ConfigException>(

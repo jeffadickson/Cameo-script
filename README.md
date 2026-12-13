@@ -6,6 +6,10 @@
 
 ## Cameo-config
 
+For .NET batch processing, [compile a schema once](docs/cameo-config.md#repeated-documents-in-net)
+and [render multiple captures](docs/cookbook.md#process-a-batch-with-one-schema-and-one-template)
+with the same checked template.
+
 [Check a configuration](docs/cameo-config.md), combine layered settings, convert
 engineering units and render [Cameo Templates](docs/templates.md) with
 expressions like `{1000000000.0 / channel.hz:.1f} ns`. See the

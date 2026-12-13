@@ -5,6 +5,12 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
+if (args is ["plans"] or ["plans", "reverse"])
+{
+    RenderProfile.Fresh(args.Length == 2);
+    return;
+}
+
 if (args is ["fresh"])
 {
     RenderProfile.Fresh();

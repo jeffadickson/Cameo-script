@@ -275,3 +275,8 @@ independent copy, so its defaults never appear in the result. Use
 Use `plan.CompileTemplate(text)` to type-check a report against the same
 schema snapshot. The [template guide](templates.md#a-stable-schema-and-a-changing-report)
 shows the compile-once workflow.
+
+For a complete example, see the [batch recipe](cookbook.md#process-a-batch-with-one-schema-and-one-template).
+Measure your workload with the [paired benchmark](../benchmarks/templates/README.md#compiled-configuration-plans).
+Plan construction has a one-time cost. Keep a plan for the lifetime of a
+stable schema and replace it when that schema changes.

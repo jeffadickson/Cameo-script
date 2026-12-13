@@ -201,6 +201,39 @@ successful exports and rejected fixtures before changing the consuming
 application. See the [configuration guide](cameo-config.md) for policies,
 batch generation, embedded constants and reusable RegForge components.
 
+### Process a batch with one schema and one template
+
+For a .NET host that reads many captures, prepare the schema and template
+once. Run this from the repository root with a reference to Cameo.
+For a .NET 11 file-based app saved in the root, prepend
+`#:property PublishAot=false` and `#:project src/Cameo/Cameo.csproj` on
+separate lines. This example uses the managed JSON serialization path.
+
+```csharp
+using Cameo;
+using System.Text.Json.Nodes;
+
+const string directory = "examples/config";
+if (!Directory.Exists(directory)) throw new DirectoryNotFoundException(directory);
+var schema = JsonNode.Parse(File.ReadAllText(
+    Path.Combine(directory, "capture.schema.json")))!.AsObject();
+var plan = ConfigSchema.Compile(schema);
+var report = plan.CompileTemplate("{title} {ms:.1f} ms");
+
+var baseline = ConfigSource.Parse("""{"samples":960,"hz":"48 kHz"}""", "base.json");
+var fast = ConfigSource.Parse("""{"hz":"96 kHz"}""", "fast.json");
+Console.WriteLine(report.Render(plan.Resolve(baseline)));
+var changed = plan.Compose([new(baseline), new(fast, Override: true)]);
+Console.WriteLine(report.Render(changed));
+Console.WriteLine(changed.Explain("/hz").Last().File);
+```
+
+Expect `Acquisition 20.0 ms`, `Acquisition 10.0 ms` and `fast.json`.
+The override applies only to the second snapshot. Catch `ConfigException`
+per document and inspect `Issues` to continue after a bad input. Compile a
+new plan and report when the schema changes. The [runnable host](../examples/template-host/Program.cs)
+also compares cached and compiled rendering with a changing list of values.
+
 ## 14. Render a channel report with Cameo templates
 
 The [channel schema](../examples/config/channels.schema.json) normalizes input

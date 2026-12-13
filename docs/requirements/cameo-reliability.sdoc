@@ -1681,3 +1681,26 @@ RELATIONS:
   VALUE: examples/template-host/Program.cs
 - TYPE: File
   VALUE: docs/templates.md
+
+[REQUIREMENT]
+UID: CCFG-PLAN-006
+STATUS: Draft
+TITLE: Check batch resolution against one-shot behaviour
+STATEMENT: >>>
+Compare changing inputs, failures, origins and results with one-shot resolution. Report compile cost separately from steady-state resolution and rendering.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Config/CompiledConfigSchema.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CompiledConfigTests.cs
+- TYPE: File
+  VALUE: benchmarks/templates/RenderProfile.cs
+- TYPE: File
+  VALUE: benchmarks/templates/Program.cs
+- TYPE: File
+  VALUE: benchmarks/templates/README.md
+- TYPE: File
+  VALUE: docs/cookbook.md
+- TYPE: File
+  VALUE: examples/template-host/Program.cs
