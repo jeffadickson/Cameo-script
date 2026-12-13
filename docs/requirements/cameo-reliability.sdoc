@@ -962,3 +962,16 @@ RELATIONS:
   VALUE: src/Cameo/Templates/TemplateSyntax.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+
+[REQUIREMENT]
+UID: CTPL-002
+STATUS: Draft
+TITLE: Template source maps
+STATEMENT: >>>
+The native tree shall pair nested blocks and branches within each source, reporting unclosed or misplaced directives at the original location.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateTree.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
