@@ -80,9 +80,16 @@ public sealed partial class TemplateProgram
     /// <summary>Compile a template using Cameo's own expression grammar, type checker and VM.</summary>
     public static TemplateProgram Compile(string text, JsonObject schema, string file = "template.cameot",
         IReadOnlyDictionary<string, string>? partials = null, IReadOnlyDictionary<string,string>? layouts = null)
+        => CompileCore(text, schema, file, partials, layouts, null);
+
+    // A compiled plan supplies its closed, read-only schema and the exact
+    // standard contract. Give the program its own tree for fallback checks.
+    internal static TemplateProgram CompileCore(string text, JsonObject schema, string file,
+        IReadOnlyDictionary<string, string>? partials, IReadOnlyDictionary<string, string>? layouts,
+        string? standardContract)
     {
         var tree = TemplateSyntax.Compose(text, file, layouts);
-        var spec = ConfigSchema.Closed(schema);
+        var spec = standardContract is null ? ConfigSchema.Closed(schema) : schema;
         var builder = new Generator(partials, TemplateHtml.Enabled(text));
         var origin = new TemplateToken("schema", "", file, 1, 1);
         string type = builder.Type(spec, origin);
@@ -95,7 +102,10 @@ public sealed partial class TemplateProgram
         {
             var bytecode = engine.Compile(builder.Source.ToString(), file);
             bool html = TemplateHtml.Enabled(text);
-            return new(bytecode, builder.Map.ToArray(), ConfigSchema.Standard(spec), html,
+            var standard = standardContract is null
+                ? ConfigSchema.Standard(spec)
+                : JsonNode.Parse(standardContract)!.AsObject();
+            return new(bytecode, builder.Map.ToArray(), standard, html,
                 html ? null : TextProjection.TryCompile(spec, tree));
         }
         catch (CameoCompileException ex)

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Json.Schema;
+using Cameo.Templates;
 
 namespace Cameo;
 
@@ -28,6 +29,11 @@ public sealed class CompiledConfigSchema
             throw ConfigSchema.Invalid($"Invalid schema or value ({e.GetType().Name})");
         }
     }
+
+    /// <summary>Compile a reusable template against this captured schema, including optional partials and layouts.</summary>
+    public TemplateProgram CompileTemplate(string text, string file = "template.cameot",
+        IReadOnlyDictionary<string, string>? partials = null, IReadOnlyDictionary<string, string>? layouts = null) =>
+        TemplateProgram.CompileCore(text, spec, file, partials, layouts, Contract);
 
     /// <summary>Merge facts and authorized overrides. Compiled policies check independent
     /// copies of the resolved data and cannot supply values to the returned snapshot.</summary>

@@ -111,6 +111,21 @@ public sealed class CompiledConfigTests
     }
 
     [Fact]
+    public void TemplateUsesCapturedContractAndRejectsIncompatibleSnapshots()
+    {
+        var schema = Schema;
+        var plan = ConfigSchema.Compile(schema);
+        schema["properties"]!["n"]!["minimum"] = 0;
+        schema["properties"]!["name"]!["default"] = "changed";
+        var view = plan.CompileTemplate("{name}={n + 1}", "summary.cameot");
+        var other = CameoConfig.Resolve(schema, ConfigSource.Parse("""{"n":0}"""));
+        Assert.Throws<ConfigException>(() => view.Render(other));
+        Assert.Equal("original=3", view.Render(plan.Resolve(ConfigSource.Parse("""{"n":2}"""))));
+        Assert.Equal("original=6", view.Render(plan.Resolve(ConfigSource.Parse("""{"n":5}"""))));
+        Assert.Throws<ConfigException>(() => plan.CompileTemplate("{missing}"));
+    }
+
+    [Fact]
     public void MalformedSchemaFailsAtCompilation()
     {
         var schema = Schema;

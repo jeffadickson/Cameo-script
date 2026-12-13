@@ -434,3 +434,13 @@ knows the exact output length. It fills a new string directly on repeat
 calls. It never stores the completed report. Escaped output and streaming
 use the same per-fragment emitter as bytecode, preserving limits, cancellation
 and source positions. See [paired measurements](../benchmarks/templates/README.md#direct-projection-results).
+
+## A stable schema and a changing report
+
+In a .NET host, call `var plan = ConfigSchema.Compile(schema);` and
+`var view = plan.CompileTemplate(text);` before the input loop. For each
+document, call `view.Render(plan.Resolve(ConfigSource.Parse(json)))`.
+The template uses the captured contract even if the original schema
+object changes. Ordinary snapshot checks still apply to data from other
+plans. The [host example](../examples/template-host/Program.cs) checks two
+different datasets and compares reuse with recompilation and cache lookup.

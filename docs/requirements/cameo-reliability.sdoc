@@ -1662,3 +1662,22 @@ RELATIONS:
   VALUE: src/Cameo/Config/ConfigSchema.cs
 - TYPE: File
   VALUE: src/Cameo/Config/ConfigLayers.cs
+
+[REQUIREMENT]
+UID: CCFG-PLAN-005
+STATUS: Draft
+TITLE: Compile templates from a schema plan
+STATEMENT: >>>
+Templates shall use the captured type information across input changes and reject snapshots violating the captured standard contract.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Config/CompiledConfigSchema.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CompiledConfigTests.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateProgram.cs
+- TYPE: File
+  VALUE: examples/template-host/Program.cs
+- TYPE: File
+  VALUE: docs/templates.md

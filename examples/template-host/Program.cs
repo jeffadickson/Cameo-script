@@ -14,7 +14,8 @@ var schema = JsonNode.Parse("""
       "values":{"type":"array","items":{"type":"integer"}}}}
     """)!.AsObject();
 int[] values = Enumerable.Range(1, 1000).ToArray();
-var model = CameoConfig.Resolve(schema, ConfigSource.Parse(JsonSerializer.Serialize(new { values })));
+var plan = ConfigSchema.Compile(schema);
+var model = plan.Resolve(ConfigSource.Parse(JsonSerializer.Serialize(new { values })));
 const string source = "{for n in values}{let square = n * n}{n}={square}\n{end}";
 var expected = new StringBuilder();
 foreach (int n in values) expected.Append(n).Append('=').Append(n * n).Append('\n');
@@ -38,5 +39,10 @@ void Measure(string label, Func<TemplateProgram> load)
     watch.Stop();
     Console.WriteLine($"{label}: {watch.Elapsed.TotalMilliseconds / repeats:F3} ms per render, {repeats} renders, {reference.Length} characters");
 }
+// Keep both compiled artifacts when the layout is stable and the input changes.
+var view = plan.CompileTemplate(source);
+var another = plan.Resolve(ConfigSource.Parse("""{"values":[3,5]}"""));
+if (view.Render(another) != "3=9\n5=25\n") throw new InvalidDataException("Stale rows");
+Measure("reuse compiled template", () => view);
 Measure("compile and render", () => TemplateProgram.Compile(source, schema));
 Measure("cache lookup and render", () => cache.Get(source, schema));

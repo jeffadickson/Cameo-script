@@ -22,6 +22,9 @@ def create_config() -> ProjectConfig:
         ],
         include_source_paths=[
             "benchmarks/templates/**",
+            "docs/cameo-config.md",
+            "docs/cookbook.md",
+            "docs/templates.md",
             "editors/vscode/extension.js",
             "embed/cameo_embed/run.sh",
             "examples/lib/**",

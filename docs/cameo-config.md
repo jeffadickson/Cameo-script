@@ -271,3 +271,7 @@ where `policy` is another compiled schema. Facts merge before overrides.
 Only fields marked `x-override` can change. Each policy validates an
 independent copy, so its defaults never appear in the result. Use
 `snapshot.Explain("/hz")` to inspect assignment history.
+
+Use `plan.CompileTemplate(text)` to type-check a report against the same
+schema snapshot. The [template guide](templates.md#a-stable-schema-and-a-changing-report)
+shows the compile-once workflow.
