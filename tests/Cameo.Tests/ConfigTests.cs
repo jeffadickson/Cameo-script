@@ -40,6 +40,24 @@ public sealed class ConfigTests
         Assert.NotNull(CameoCommands.Parse(["config", "check"]).Error);
     }
 
+    [Fact]
+    public void PoliciesSurviveExplicitOverridesAndDerivedFieldsRecompute()
+    {
+        var s = Schema;
+        s["properties"]!["hz"]!["x-override"] = true;
+        s["properties"]!["ms"] = JsonNode.Parse("""{"type":"number","x-derived":{"left":"samples","right":"hz","op":"/","scale":1000}}""");
+        var first = new ConfigLayer(ConfigSource.Parse("""{"hz":48000,"samples":960}""", "first"));
+        var second = new ConfigLayer(ConfigSource.Parse("""{"hz":96000}""", "second"));
+        Assert.Throws<ConfigException>(() => CameoConfig.Compose(s, [second, first]));
+        var changed = second with { Override = true };
+        Assert.Contains("\"ms\":10", CameoConfig.Compose(s, [first, changed]).Json);
+        var policy = new JsonObject { ["type"] = "object", ["additionalProperties"] = true,
+            ["properties"] = JsonNode.Parse("""{"hz":{"type":"integer","maximum":80000}}""") };
+        Assert.Throws<ConfigException>(() => CameoConfig.Compose(s, [first, changed], [policy]));
+        s["properties"]!["ms"]!["x-derived"]!["left"] = "ms";
+        Assert.Throws<ConfigException>(() => CameoConfig.Compose(s, [first]));
+    }
+
     // Shared acquisition schema.
     private static JsonObject Schema => JsonNode.Parse("""
         {"type":"object","properties":{"samples":{"type":"integer","minimum":1},"hz":{"type":"integer","minimum":1}},"required":["samples","hz"]}

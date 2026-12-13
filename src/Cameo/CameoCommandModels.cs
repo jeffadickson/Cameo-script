@@ -178,7 +178,7 @@ public sealed record CameoLibPackCommand(string Module, string Output, string Pr
 public sealed record CameoLibInstallCommand(string Archive, string Project) : CameoCommand;
 
 /// <summary>Typed request for <c>cameo config check</c>.</summary>
-public sealed record CameoConfigCheckCommand(string Schema, string Input) : CameoCommand;
+public sealed record CameoConfigCheckCommand(string Schema, string Input, params string[] Layers) : CameoCommand;
 
 /// <summary>Typed request for <c>cameo config export</c>.</summary>
-public sealed record CameoConfigExportCommand(string Schema, string Input) : CameoCommand;
+public sealed record CameoConfigExportCommand(string Schema, string Input, params string[] Layers) : CameoCommand;

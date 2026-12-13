@@ -71,10 +71,26 @@ public sealed partial class CameoConfig
     };
 
     /// <summary>Resolve one explicitly named schema and configuration source.</summary>
-    public static CameoConfig Load(string schema, string input) =>
-        Resolve(ConfigSource.Parse(Read(schema), schema).Root, Layer(input));
+    public static CameoConfig Load(string schema, string input, params string[] options)
+    {
+        var layers = new List<ConfigLayer> { new(Layer(input)) };
+        var policies = new List<JsonObject>();
+        for (int i = 0; i < options.Length; i += 2)
+        {
+            if (i + 1 >= options.Length) throw ConfigSchema.Invalid("Expected a layer path");
+            string path = options[i + 1];
+            switch (options[i])
+            {
+                case "--with": layers.Add(new(Layer(path))); break;
+                case "--override": layers.Add(new(Layer(path), true)); break;
+                case "--policy": policies.Add(ConfigSource.Parse(Read(path), path).Root); break;
+                default: throw ConfigSchema.Invalid("Expected --with, --override or --policy");
+            }
+        }
+        return Compose(ConfigSource.Parse(Read(schema), schema).Root, layers, policies);
+    }
 
     /// <summary>Validate a layer before making any data available to consumers.</summary>
     public static CameoConfig Resolve(JsonObject schema, ConfigSource input) =>
-        new(ConfigSchema.Validate(input, schema));
+        Compose(schema, [new(input)]);
 }

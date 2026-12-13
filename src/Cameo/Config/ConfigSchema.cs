@@ -17,11 +17,15 @@ public static class ConfigSchema
                 if (key is not ("type" or "properties" or "items" or "additionalProperties" or "required"
                     or "default" or "enum" or "const" or "minimum" or "maximum" or "exclusiveMinimum"
                     or "exclusiveMaximum" or "multipleOf" or "minLength" or "maxLength" or "minItems"
-                    or "maxItems" or "uniqueItems" or "description" or "title" or "x-checks"))
+                    or "maxItems" or "uniqueItems" or "description" or "title" or "x-checks" or "x-derived" or "x-override"))
                     throw Invalid($"Unknown schema keyword '{key}'");
             if (node["type"] is not JsonValue type || !type.TryGetValue<string>(out var kind) ||
                 kind is not ("object" or "array" or "string" or "integer" or "number" or "boolean" or "null"))
                 throw Invalid("Specify a supported type for each schema node");
+            if (node.ContainsKey("x-derived") && (node["x-derived"] is not JsonObject || node.ContainsKey("default")))
+                throw Invalid("Derived fields need an expression and cannot have defaults");
+            if (node.ContainsKey("x-override") && node["x-override"]?.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False))
+                throw Invalid("Expected a boolean override policy");
             if (kind == "object")
             {
                 if (node["additionalProperties"] is not null && node["additionalProperties"]!.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False))
@@ -81,6 +85,7 @@ public static class ConfigSchema
                     }
                     if (obj.ContainsKey(key)) Defaults(obj[key], field, pointer);
                 }
+                CameoConfig.Derive(obj, fields, path, origins);
                 if (node["required"] is JsonArray required)
                     foreach (var name in required.Select(x => x!.GetValue<string>()))
                         if (!obj.ContainsKey(name)) errors.Add(data.Problem("CC011", ConfigSource.Child(path, name), "Required field missing"));
@@ -110,7 +115,7 @@ public static class ConfigSchema
             if (errors.Count != 0) throw new ConfigException(errors.Distinct().ToArray());
             return data;
         }
-        catch (Exception e) when (e is JsonSchemaException or JsonException or InvalidOperationException or FormatException or ArgumentException)
+        catch (Exception e) when (e is OverflowException or JsonSchemaException or JsonException or InvalidOperationException or FormatException or ArgumentException)
         {
             throw Invalid($"Invalid schema or value ({e.GetType().Name})");
         }

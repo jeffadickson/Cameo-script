@@ -17,7 +17,7 @@ public static partial class CameoCommands
 
     private static CameoCommandResult CheckConfig(CameoConfigCheckCommand request)
     {
-        _ = CameoConfig.Load(request.Schema, request.Input);
+        _ = CameoConfig.Load(request.Schema, request.Input, request.Layers);
         return new(0, [], "Configuration valid\n");
     }
 
@@ -69,7 +69,7 @@ public static partial class CameoCommands
                 case CameoConfigCheckCommand request:
                     return CheckConfig(request);
                 case CameoConfigExportCommand request:
-                    return new(0, [], CameoConfig.Load(request.Schema, request.Input).Json + "\n");
+                    return new(0, [], CameoConfig.Load(request.Schema, request.Input, request.Layers).Json + "\n");
                 case CameoLspCommand:
                 {
                     using Stream stdin = Console.OpenStandardInput();

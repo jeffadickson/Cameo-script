@@ -700,3 +700,26 @@ RELATIONS:
   VALUE: tests/Cameo.Tests/CameoCommandTests.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/ConfigTests.cs
+
+[REQUIREMENT]
+UID: CCFG-004
+STATUS: Draft
+TITLE: Configuration composition
+STATEMENT: >>>
+Conflicting facts shall fail, overrides shall require explicit permission and numeric derived values shall recompute before mandatory policies are checked.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigLayers.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/CameoConfig.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigSchema.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Parse.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Execute.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommandModels.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/ConfigTests.cs

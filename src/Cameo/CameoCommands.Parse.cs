@@ -54,9 +54,9 @@ public static partial class CameoCommands
             return args.Count is 3 or 4 ? new(new CameoLibInstallCommand(args[2], args.Count == 4 ? args[3] : "."),null) : Invalid("Expected lib install <archive> [project]");
         if(args[0]=="lib") return Invalid("Expected a library subcommand. See cameo --help.");
         if(args.Count >= 2 && args[0]=="config" && args[1]=="check")
-            return args.Count == 4 ? new(new CameoConfigCheckCommand(args[2], args[3]),null) : Invalid("Expected config check <schema.json> <input>");
+            return args.Count >= 4 && args.Count % 2 == 0 ? new(new CameoConfigCheckCommand(args[2], args[3], args.Skip(4).ToArray()),null) : Invalid("Expected config check <schema.json> <input>");
         if(args.Count >= 2 && args[0]=="config" && args[1]=="export")
-            return args.Count == 4 ? new(new CameoConfigExportCommand(args[2], args[3]),null) : Invalid("Expected config export <schema.json> <input>");
+            return args.Count >= 4 && args.Count % 2 == 0 ? new(new CameoConfigExportCommand(args[2], args[3], args.Skip(4).ToArray()),null) : Invalid("Expected config export <schema.json> <input>");
         if(args[0]=="lsp") return args.Count==1 ? new(new CameoLspCommand(),null) : Invalid("lsp takes no arguments");
         if(args[0]=="test") return ParseTest(args);
         if(args[0]=="dump") return ParseDump(args);
