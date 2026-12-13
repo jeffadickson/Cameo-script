@@ -20,6 +20,7 @@ public sealed class CameoLspServer
         public required string Uri { get; init; }
         public required string FilePath { get; init; }
         public string Text { get; set; } = "";
+        public ConfigSource? Contract { get; set; }
         public Chunk? Ast { get; set; }
         public CheckResult? Check { get; set; }
     }
@@ -186,9 +187,42 @@ public sealed class CameoLspServer
         return null;
     }
 
+    // Use unsaved text and the sibling schema. Checking never evaluates a configuration program.
+    private void UpdateAuthoring(string uri, string file, string text)
+    {
+        var doc = new DocumentState { Uri = uri, FilePath = file, Text = text };
+        _docs[uri] = doc;
+        var diagnostics = new JsonArray();
+        try
+        {
+            bool config = file.EndsWith(".config.json", StringComparison.OrdinalIgnoreCase);
+            string path = config ? file[..^".config.json".Length] + ".schema.json" : Path.ChangeExtension(file, ".schema.json");
+            if (File.Exists(path))
+            {
+                doc.Contract = ConfigSource.Parse(CameoConfig.Read(path), path);
+                if (config) CameoConfig.Resolve(doc.Contract.Root, ConfigSource.Parse(text, file));
+                else CameoTemplate.CheckFile(file, path, text);
+            }
+        }
+        catch (Exception ex) when (ex is ConfigException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            var lines = SplitLines(text);
+            int row = Math.Clamp(ex is ConfigException problem ? problem.Issues[0].Line - 1 : 0, 0, lines.Length - 1);
+            diagnostics.Add(new JsonObject { ["source"] = "cameo-config", ["severity"] = 1,
+                ["message"] = ex.Message, ["range"] = LibraryRange(row, 0, lines[row].Length) });
+        }
+        PublishDiagnostics(uri, diagnostics);
+    }
+
     private void UpdateAndPublish(string uri, string text)
     {
         string filePath = UriToPath(uri);
+        if (filePath.EndsWith(".cameot", StringComparison.OrdinalIgnoreCase) ||
+            filePath.EndsWith(".config.json", StringComparison.OrdinalIgnoreCase))
+        {
+            UpdateAuthoring(uri, filePath, text);
+            return;
+        }
         var opts = new CameoRuntimeOptions { TypeCheck = true };
         string? dir = Path.GetDirectoryName(filePath);
         if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
@@ -540,6 +574,15 @@ public sealed class CameoLspServer
 
     private JsonNode? HandleDefinition(JsonObject? p)
     {
+        if (TryGetDocPos(p, out var template, out int row, out int column) && template?.Contract is { } schema)
+        {
+            var rows = SplitLines(template.Text);
+            if (row < 0 || row >= rows.Length) return null;
+            if (!TryExtractIdent(rows[row], column, out string field, out _, out _)) return null;
+            if (!schema.Origins.TryGetValue(ConfigSource.Child("/properties", field), out var at)) return null;
+            return new JsonObject { ["uri"] = new Uri(schema.File).AbsoluteUri,
+                ["range"] = LibraryRange(at.Line - 1, 0, 0) };
+        }
         if (!TryGetDocPos(p, out DocumentState? doc, out int line, out int ch)) return null;
         string[] lines = SplitLines(doc!.Text);
         if (line < 0 || line >= lines.Length) return null;
@@ -582,6 +625,16 @@ public sealed class CameoLspServer
 
     private JsonNode? HandleCompletion(JsonObject? p)
     {
+        if (TryGetDocPos(p, out var template, out _, out _) && template?.Contract is { } schema)
+        {
+            var fields = new JsonArray();
+            if (schema.Root["properties"] is JsonObject props)
+                foreach (var field in props)
+                    if (field.Value is JsonObject def)
+                        fields.Add(new JsonObject { ["label"] = field.Key, ["kind"] = 10,
+                            ["detail"] = def["type"]?.ToString(), ["documentation"] = def["description"]?.ToString() });
+            return fields;
+        }
         if (!TryGetDocPos(p, out DocumentState? doc, out int line, out int ch)) return new JsonArray();
         string[] lines = SplitLines(doc!.Text);
         string lineText = line >= 0 && line < lines.Length ? lines[line] : "";

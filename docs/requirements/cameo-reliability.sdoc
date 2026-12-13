@@ -898,3 +898,18 @@ RELATIONS:
   VALUE: src/Cameo.RegForge/components.json
 - TYPE: File
   VALUE: src/Cameo.RegForge/verify.sh
+
+[REQUIREMENT]
+UID: CCFG-014
+STATUS: Draft
+TITLE: Template authoring
+STATEMENT: >>>
+The language server shall check unsaved configuration and template text against a sibling schema, complete root fields and navigate to their definitions.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/CameoLspServer.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/TemplateContract.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoLspTests.cs

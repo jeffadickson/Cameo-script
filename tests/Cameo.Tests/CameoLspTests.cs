@@ -8,6 +8,55 @@ namespace Cameo.Tests;
 public sealed class CameoLspTests
 {
     [Fact]
+    public void TemplateUsesSiblingSchemaAndUnsavedBuffer()
+    {
+        string dir = Directory.CreateTempSubdirectory("cameot-").FullName;
+        try
+        {
+            string file = Path.Combine(dir, "capture.schema.json");
+            File.WriteAllText(file, "{\"type\":\"object\",\"properties\":{\n\"hz\":{\"type\":\"integer\"}}}");
+            string uri = new Uri(Path.Combine(dir, "capture.cameot")).AbsoluteUri;
+            using var input = new MemoryStream();
+            using var output = new MemoryStream();
+            void Send(string method, JsonObject p, int? id = null)
+            {
+                var msg = new JsonObject { ["jsonrpc"] = "2.0", ["method"] = method, ["params"] = p };
+                if (id.HasValue) msg["id"] = id.Value;
+                input.Write(Frame(msg));
+            }
+            JsonObject Position() => new()
+            {
+                ["textDocument"] = new JsonObject { ["uri"] = uri },
+                ["position"] = new JsonObject { ["line"] = 0, ["character"] = 4 }
+            };
+            Send("initialize", new(), 1);
+            Send("textDocument/didOpen", new()
+            {
+                ["textDocument"] = new JsonObject { ["uri"] = uri, ["text"] = "{{ hz }}\n{{ missing }}" }
+            });
+            Send("textDocument/completion", Position(), 2);
+            Send("textDocument/definition", Position(), 3);
+            Send("textDocument/didOpen", new()
+            {
+                ["textDocument"] = new JsonObject { ["uri"] = new Uri(Path.Combine(dir, "capture.config.json")).AbsoluteUri,
+                    ["text"] = "{\"hzz\": 1}" }
+            });
+            Send("shutdown", new(), 4);
+            Send("exit", new());
+            input.Position = 0;
+            Assert.Equal(0, new CameoLspServer(input, output).Run());
+            var frames = ParseFrames(output.ToArray());
+            JsonNode Result(int id) => frames.Single(x => x["id"]?.GetValue<int>() == id)["result"]!;
+            Assert.Contains(Result(2).AsArray(), item => item!["label"]!.GetValue<string>() == "hz");
+            Assert.Equal(new Uri(file).AbsoluteUri, Result(3)["uri"]!.GetValue<string>());
+            Assert.Equal(1, Result(3)["range"]!["start"]!["line"]!.GetValue<int>());
+            Assert.Contains(frames, frame => frame.ToJsonString().Contains("Undeclared path"));
+            Assert.Contains(frames, frame => frame.ToJsonString().Contains("Unknown field"));
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
+    [Fact]
     public void LibraryCompletionsAndDefinitionsUseProjectRoots()
     {
         string dir = Directory.CreateTempSubdirectory("cameo-lsp-").FullName;

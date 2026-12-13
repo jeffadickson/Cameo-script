@@ -1,0 +1,91 @@
+{
+  "scopeName": "text.cameot",
+  "patterns": [
+    {
+      "name": "meta.output.cameot",
+      "begin": "\\{\\{-?",
+      "end": "-?\\}\\}",
+      "patterns": [
+        {
+          "name": "keyword.operator.filter.cameot",
+          "match": "\\|"
+        },
+        {
+          "name": "support.function.case.cameot",
+          "match": "\\b(upcase|downcase)\\b"
+        },
+        {
+          "name": "support.function.encode.cameot",
+          "match": "\\bescape\\b"
+        },
+        {
+          "name": "support.function.trim.cameot",
+          "match": "\\bstrip\\b"
+        },
+        {
+          "name": "invalid.illegal.quoted.cameot",
+          "match": "\"[^\"]*\"|'[^']*'"
+        },
+        {
+          "name": "punctuation.accessor.cameot",
+          "match": "\\."
+        },
+        {
+          "name": "variable.other.property.cameot",
+          "match": "(?<=\\.)[A-Za-z_][A-Za-z0-9_]*"
+        },
+        {
+          "name": "variable.other.cameot",
+          "match": "[A-Za-z_][A-Za-z0-9_]*"
+        },
+        {
+          "name": "invalid.illegal.cameot",
+          "match": "[^\\s}%-]"
+        }
+      ]
+    },
+    {
+      "name": "meta.control.cameot",
+      "begin": "\\{%-?",
+      "end": "-?%\\}",
+      "patterns": [
+        {
+          "name": "keyword.control.loop.cameot",
+          "match": "\\b(for|endfor)\\b"
+        },
+        {
+          "name": "keyword.operator.iteration.cameot",
+          "match": "\\bin\\b"
+        },
+        {
+          "name": "keyword.control.conditional.cameot",
+          "match": "\\b(if|elsif|else|endif|unless|endunless)\\b"
+        },
+        {
+          "name": "keyword.control.import.cameot",
+          "match": "\\binclude\\b"
+        },
+        {
+          "name": "string.quoted.single.cameot",
+          "match": "'[A-Za-z_][A-Za-z0-9_]*'"
+        },
+        {
+          "name": "punctuation.accessor.cameot",
+          "match": "\\."
+        },
+        {
+          "name": "variable.other.property.cameot",
+          "match": "(?<=\\.)[A-Za-z_][A-Za-z0-9_]*"
+        },
+        {
+          "name": "variable.other.cameot",
+          "match": "[A-Za-z_][A-Za-z0-9_]*"
+        },
+        {
+          "name": "invalid.illegal.cameot",
+          "match": "[^\\s}%-]"
+        }
+      ]
+    }
+  ]
+}

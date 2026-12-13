@@ -54,3 +54,11 @@ function checkGrammar(relPath) {
 }
 for (const g of manifest.contributes.grammars) checkGrammar(g.path);
 console.log(`ok: Cameo diagnostics and ${patterns} grammar patterns compile`);
+
+// Ensure template language activation and both TextMate tag forms ship together.
+const pkg = require('./package.json');
+assert(pkg.activationEvents.includes('onLanguage:cameot'));
+assert(pkg.contributes.languages.some(x => x.extensions.includes('.cameot')));
+const grammar = require('./syntaxes/cameot.tmLanguage.json');
+assert(grammar.patterns.some(x => new RegExp(x.begin).test('{{ hz }}')));
+assert(grammar.patterns.some(x => new RegExp(x.begin).test('{% if enabled %}')));

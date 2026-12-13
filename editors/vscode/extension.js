@@ -90,6 +90,8 @@ function registerCameoLsp(context, vscode, spawnFn = require('child_process').sp
   if (!vscode.workspace.isTrusted || config.get('enableLsp') === false) return null;
   const executable = config.get('path') || 'cameo';
   const child = spawnFn(executable, ['lsp'], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const issues = vscode.languages.createDiagnosticCollection('cameo-config');
+  context.subscriptions.push(issues);
   let nextId = 1;
   const pending = new Map();
   let buffer = Buffer.alloc(0);
@@ -121,6 +123,14 @@ function registerCameoLsp(context, vscode, spawnFn = require('child_process').sp
       buffer = buffer.slice(headerEnd + 4 + len);
       try {
         const msg = JSON.parse(body);
+        if (msg.method === 'textDocument/publishDiagnostics' && /\.(cameot|config\.json)$/i.test(msg.params.uri)) {
+          const uri = vscode.Uri.parse(msg.params.uri);
+          const items = msg.params.diagnostics.map(({ range, message }) => {
+            const span = new vscode.Range(range.start.line, range.start.character, range.end.line, range.end.character);
+            return new vscode.Diagnostic(span, message, vscode.DiagnosticSeverity.Error);
+          });
+          issues.set(uri, items);
+        }
         if (msg.id != null && pending.has(msg.id)) {
           const fn = pending.get(msg.id);
           pending.delete(msg.id);
@@ -135,18 +145,22 @@ function registerCameoLsp(context, vscode, spawnFn = require('child_process').sp
     .then(() => notify('initialized', {}));
 
   const selector = { language: 'cameo', scheme: 'file' };
+  const authoring = [selector, { language: 'cameot', scheme: 'file' }];
+  // Use VS Code's native JSON editing features while adding Cameo schema diagnostics.
+  const accepts = doc => ['cameo', 'cameot'].includes(doc.languageId) ||
+    (doc.languageId === 'json' && doc.uri.fsPath.endsWith('.config.json'));
   const syncDoc = (doc) => {
-    if (doc.languageId !== 'cameo' || doc.uri.scheme !== 'file') return;
-    notify('textDocument/didOpen', { textDocument: { uri: doc.uri.toString(), languageId: 'cameo', version: doc.version, text: doc.getText() } });
+    if (!accepts(doc) || doc.uri.scheme !== 'file') return;
+    notify('textDocument/didOpen', { textDocument: { uri: doc.uri.toString(), languageId: doc.languageId, version: doc.version, text: doc.getText() } });
   };
   context.subscriptions.push(
     vscode.workspace.onDidOpenTextDocument(syncDoc),
     vscode.workspace.onDidChangeTextDocument(({ document }) => {
-      if (document.languageId !== 'cameo' || document.uri.scheme !== 'file') return;
+      if (!accepts(document) || document.uri.scheme !== 'file') return;
       notify('textDocument/didChange', { textDocument: { uri: document.uri.toString(), version: document.version }, contentChanges: [{ text: document.getText() }] });
     }),
     vscode.workspace.onDidCloseTextDocument((document) => {
-      if (document.languageId !== 'cameo' || document.uri.scheme !== 'file') return;
+      if (!accepts(document) || document.uri.scheme !== 'file') return;
       notify('textDocument/didClose', { textDocument: { uri: document.uri.toString() } });
     }),
     vscode.languages.registerHoverProvider(selector, {
@@ -155,14 +169,14 @@ function registerCameoLsp(context, vscode, spawnFn = require('child_process').sp
         return res?.contents?.value ? new vscode.Hover(new vscode.MarkdownString(res.contents.value)) : null;
       }
     }),
-    vscode.languages.registerDefinitionProvider(selector, {
+    vscode.languages.registerDefinitionProvider(authoring, {
       async provideDefinition(doc, pos) {
         const res = await request('textDocument/definition', { textDocument: { uri: doc.uri.toString() }, position: { line: pos.line, character: pos.character } });
         if (!res?.range) return null;
         return new vscode.Location(vscode.Uri.parse(res.uri), new vscode.Range(res.range.start.line, res.range.start.character, res.range.end.line, res.range.end.character));
       }
     }),
-    vscode.languages.registerCompletionItemProvider(selector, {
+    vscode.languages.registerCompletionItemProvider(authoring, {
       async provideCompletionItems(doc, pos) {
         const res = await request('textDocument/completion', { textDocument: { uri: doc.uri.toString() }, position: { line: pos.line, character: pos.character } });
         if (!Array.isArray(res)) return [];

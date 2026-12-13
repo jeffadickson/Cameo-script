@@ -99,7 +99,7 @@ public static partial class CameoTemplate
     }
 
     /// <summary>Use sibling files named NAME.partial.cameot as the only available includes.</summary>
-    public static string CheckFile(string template, string schema)
+    public static string CheckFile(string template, string schema, string? buffer = null)
     {
         string dir = Path.GetDirectoryName(Path.GetFullPath(template))!;
         var partials = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -108,6 +108,6 @@ public static partial class CameoTemplate
             if (partials.Count == 64) throw Error("Too many partials", template);
             partials.Add(Path.GetFileName(path)[..^".partial.cameot".Length], CameoConfig.Read(path));
         }
-        return Check(CameoConfig.Read(template), ConfigSource.Parse(CameoConfig.Read(schema), schema).Root, partials, template);
+        return Check(buffer ?? CameoConfig.Read(template), ConfigSource.Parse(CameoConfig.Read(schema), schema).Root, partials, template);
     }
 }
