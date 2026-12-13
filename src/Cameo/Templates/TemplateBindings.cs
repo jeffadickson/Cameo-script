@@ -28,10 +28,22 @@ internal static class TemplateBindings
         {
             foreach (var token in TemplateSyntax.Scan(text[..(last + 1)]))
             {
+                if (token.Kind == "between" && scopes.Count > 1)
+                {
+                    // Drop body locals but retain the loop names for the following item.
+                    scopes.Peek().RemoveAll(binding => binding.Site.Kind != "for");
+                }
                 if (token.Kind is "end" or "else" && scopes.Count > 1) scopes.Pop();
                 if (token.Kind is "if" or "else" or "for" or "block") scopes.Push([]);
                 if (token.Kind is not ("for" or "let" or "param")) continue;
-                var match = Regex.Match(token.Text, @"^([A-Za-z_]\w*)\s*(?:in\s+|=|:)\s*(.*)$");
+                var textToMatch = token.Text;
+                if (token.Kind == "for")
+                {
+                    var loop = TemplateProgram.Loop(token);
+                    if (loop.Index != null) scopes.Peek().Add(new(loop.Index, token, null));
+                    textToMatch = loop.Item + " in " + loop.Collection;
+                }
+                var match = Regex.Match(textToMatch, @"^([A-Za-z_]\w*)\s*(?:in\s+|=|:)\s*(.*)$");
                 if (!match.Success) continue;
                 JsonObject? field = null;
                 if (token.Kind == "for")

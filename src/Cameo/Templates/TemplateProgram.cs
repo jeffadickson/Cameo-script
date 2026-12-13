@@ -120,6 +120,17 @@ public sealed partial class TemplateProgram
         }
     }
 
+    // The index counts visits, independent of the collection's underlying keys.
+    internal static (string? Index, string Item, string Collection) Loop(TemplateToken tag)
+    {
+        var m = Regex.Match(tag.Text, @"\A(?:(\w+)\s*,\s*)?(\w+)\s+in\s+(.+)\z");
+        if (!m.Success) throw tag.Error("Expected for [index,] item in collection");
+        string? index = m.Groups[1].Success ? Generator.Name(m.Groups[1].Value, tag) : null;
+        string item = Generator.Name(m.Groups[2].Value, tag);
+        if (index == item) throw tag.Error("Loop names must differ");
+        return (index, item, m.Groups[3].Value);
+    }
+
     private sealed partial class Generator(IReadOnlyDictionary<string, string>? partials)
     {
         private readonly HashSet<string> active = new(StringComparer.Ordinal);
@@ -198,7 +209,7 @@ public sealed partial class TemplateProgram
             Source.Append(source).Append('\n');
         }
 
-        private static string Name(string name, TemplateToken site)
+        internal static string Name(string name, TemplateToken site)
         {
             if (name.Length > 128 || name.StartsWith("__ct", StringComparison.Ordinal) ||
                 !Regex.IsMatch(name, @"\A[A-Za-z_][A-Za-z0-9_]*\z"))
@@ -266,12 +277,33 @@ public sealed partial class TemplateProgram
                     }
                     case "for":
                     {
-                        var match = Regex.Match(tag.Text, @"\A(\w+)\s+in\s+(.+)\z");
-                        if (!match.Success) throw tag.Error("Expected for item in collection");
-                        string variable = Name(match.Groups[1].Value, tag);
-                        Line($"for {variable} in {Expression(match.Groups[2].Value, tag)} {{", tag);
+                        var (index, item, collection) = Loop(tag);
+                        string counter = "__ctCount" + Map.Count;
+                        bool count = index != null || node.Alternatives.Length > 0;
+                        if (count)
+                        {
+                            Line("if true {", tag);
+                            Line($"var {counter} = 0", tag);
+                        }
+                        Line($"for {item} in {Expression(collection, tag)} {{", tag);
+                        if (index != null) Line($"let {index} = {counter}", tag);
+                        // A separator runs before the next item, so no lookahead or buffering is needed.
+                        foreach (var branch in node.Alternatives.Where(b => b.Token.Kind == "between"))
+                        {
+                            Line($"if {counter} > 0 {{", branch.Token);
+                            Emit(branch.Body);
+                            Line("}", branch.Token);
+                        }
+                        if (count) Line($"{counter} += 1", tag);
                         Emit(node.Body);
                         Line("}", tag);
+                        foreach (var branch in node.Alternatives.Where(b => b.Token.Kind == "else"))
+                        {
+                            Line($"if {counter} == 0 {{", branch.Token);
+                            Emit(branch.Body);
+                            Line("}", branch.Token);
+                        }
+                        if (count) Line("}", tag);
                         break;
                     }
                     case "if":

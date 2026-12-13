@@ -145,3 +145,23 @@ dotnet run -c Release --project examples/template-host
 ```
 
 See the [verification notes](templates-verification.md) for the measured scope.
+
+## Lists and literal text
+
+```text
+#!cameo
+{#-- One line per list. The index starts at zero. --#}
+{#raw}<style>p { color: navy; }</style>{/raw}
+<p>{for i, clock in channels}{i}. {clock.name}{#between}, {else}No clocks{end}</p>
+```
+
+The collection is evaluated once. Each optional separator runs before the
+second and subsequent items, with the upcoming index and item in scope.
+It has no access to locals declared inside the previous iteration. The
+optional final `{else}` runs once for an empty collection, outside the item
+scope. Ordinary `{for clock in channels}` also supports both branches.
+
+A comment extends to the first `--#}`. A literal region copies everything
+up to the first `{/raw}` unchanged. Neither nests. Both allow newlines.
+A raw block only quotes template source. It cannot turn off HTML encoding
+for a model value. Put the native header first when quoting Liquid syntax.

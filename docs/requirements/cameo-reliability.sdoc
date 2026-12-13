@@ -1139,3 +1139,22 @@ RELATIONS:
   VALUE: src/Cameo/Templates/TemplateProgram.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+
+[REQUIREMENT]
+UID: CTPL-013
+STATUS: Draft
+TITLE: Streaming lists and opaque regions
+STATEMENT: >>>
+Native templates shall preserve raw text and skip comments while retaining positions, count visits from zero, render separators only between items and evaluate an empty branch outside the item scope.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateSyntax.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateTree.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateProgram.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateBindings.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs

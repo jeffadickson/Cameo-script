@@ -52,6 +52,19 @@ public static partial class TemplateSyntax
             }
 
             Next();
+            // Opaque regions can contain arbitrary braces and newlines. Advance
+            // through the closing marker too so later diagnostics keep their coordinates.
+            bool raw = source.AsSpan(at).StartsWith("#raw}");
+            if (raw || source.AsSpan(at).StartsWith("#--"))
+            {
+                string close = raw ? "{/raw}" : "--#}";
+                int first = at + (raw ? 5 : 3);
+                int stop = source.IndexOf(close, first, StringComparison.Ordinal);
+                if (stop < 0) throw token.Error("Missing " + close);
+                if (raw) result.Add(token with { Text = source[first..stop] });
+                while (at < stop + close.Length) Next();
+                continue;
+            }
             int start = at, depth = 0;
             char quote = '\0';
             while (at < source.Length)
@@ -84,7 +97,8 @@ public static partial class TemplateSyntax
             if (body.Length == 0) throw token.Error("Empty expression");
             int space = body.AsSpan().IndexOfAny(' ', '\t');
             string keyword = space < 0 ? body : body[..space];
-            if (keyword is "for" or "if" or "else" or "end" or "let" or "include" or "block" or "extends" or "param")
+            if (body == "#between") result.Add(token with { Kind = "between" });
+            else if (keyword is "for" or "if" or "else" or "end" or "let" or "include" or "block" or "extends" or "param")
                 result.Add(token with { Kind = keyword, Text = body[keyword.Length..].Trim() });
             else result.Add(token with { Kind = "print", Text = body });
         }

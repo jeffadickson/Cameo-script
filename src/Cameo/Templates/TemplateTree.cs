@@ -2,7 +2,7 @@ using System.Collections.Immutable;
 
 namespace Cameo.Templates;
 
-/// <summary>One instruction or a nested block. Alternative branches belong to their opening if.</summary>
+/// <summary>One instruction or a nested block. Alternative branches belong to their opening if or loop.</summary>
 public sealed record TemplateNode(TemplateToken Token, ImmutableArray<TemplateNode> Body, ImmutableArray<TemplateNode> Alternatives);
 
 public static partial class TemplateSyntax
@@ -18,7 +18,7 @@ public static partial class TemplateSyntax
             while (index < tokens.Length)
             {
                 var tag = tokens[index];
-                if (tag.Kind is "end" or "else") break;
+                if (tag.Kind is "end" or "else" or "between") break;
                 index++;
                 if (tag.Kind is not ("for" or "if" or "block"))
                 {
@@ -29,11 +29,16 @@ public static partial class TemplateSyntax
                 if (tag.Text.Length == 0) throw tag.Error("Missing " + tag.Kind + " argument");
                 var body = Read(depth + 1);
                 var branches = ImmutableArray.CreateBuilder<TemplateNode>();
+                if (tag.Kind == "for" && index < tokens.Length && tokens[index].Kind == "between")
+                {
+                    var separator = tokens[index++];
+                    branches.Add(new(separator, Read(depth + 1), []));
+                }
                 bool final = false;
                 while (index < tokens.Length && tokens[index].Kind == "else")
                 {
                     var branch = tokens[index++];
-                    if (tag.Kind != "if" || final) throw branch.Error("Unexpected else");
+                    if (final || (tag.Kind != "if" && (tag.Kind != "for" || branch.Text.Length != 0))) throw branch.Error("Unexpected else");
                     final = branch.Text.Length == 0;
                     if (!final && !branch.Text.StartsWith("if ", StringComparison.Ordinal))
                         throw branch.Error("Expected else or else if");

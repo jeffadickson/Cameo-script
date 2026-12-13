@@ -160,6 +160,31 @@ public sealed class TemplateEngineTests
         Assert.Throws<ConfigException>(() => TemplateProgram.Compile("{if ok}yes{else}{rows[0].typo}{end}", Schema));
     }
 
+    [Fact]
+    public void StreamingSeparatorsCountVisitsAndHandleEmptyLists()
+    {
+        const string source = "{for i, r in rows}{i}={r.value}{#between}, {else}empty{end}";
+        var plan = TemplateProgram.Compile(source, Schema);
+        Assert.Equal("0=3, 1=5", plan.Render(Data));
+        var empty = JsonNode.Parse(Data.Json)!.AsObject();
+        empty["rows"] = new JsonArray();
+        Assert.Equal("empty", plan.Render(CameoConfig.Resolve(Schema, ConfigSource.Parse(empty.ToJsonString()))));
+        Assert.Equal("3535", TemplateProgram.Compile("{for r in rows}{for x in rows}{x.value}{end}{end}", Schema).Render(Data));
+        foreach (string bad in new[] { "{#between}", "{if ok}{#between}{end}", "{for r in rows}{else}{#between}{end}",
+            "{for i, i in rows}{end}", "{for r in rows}{else}{r.value}{end}", "{for r in rows}{#between}{#between}{end}" })
+            Assert.Throws<ConfigException>(() => TemplateProgram.Compile(bad, Schema));
+    }
+
+    [Fact]
+    public void OpaqueTextPreservesBracesAndLaterLocations()
+    {
+        const string source = "{#-- {bad}\n--#}{#raw}a {x} {{y}}\n{/raw}{title}";
+        Assert.Equal("a {x} {{y}}\ncaf&#xE9; &amp; tea", TemplateProgram.Compile(source, Schema).Render(Data, true));
+        Assert.Equal(3, TemplateSyntax.Scan(source)[^1].Line);
+        foreach (string bad in new[] { "{#raw}", "{#--", "{/raw}" })
+            Assert.Throws<ConfigException>(() => TemplateProgram.Compile(bad, Schema));
+    }
+
     private static JsonObject Schema => JsonNode.Parse("""
         {"type":"object","properties":{"title":{"type":"string"},"hz":{"type":"number"},"ok":{"type":"boolean"},
          "rows":{"type":"array","items":{"type":"object","properties":{"value":{"type":"integer"}}}}}}
@@ -193,7 +218,7 @@ public sealed class TemplateEngineTests
         var tree = TemplateSyntax.Parse("{if ok}\n{for x in xs}{x}{end}{else if ready}yes{else}no{end}");
         Assert.Equal(2, tree[0].Alternatives.Length);
         Assert.Equal(2, tree[0].Body[1].Body[0].Token.Line);
-        foreach (string invalid in new[] { "{end}", "{else}", "{if ok}{else}{else}{end}", "{for x in xs}{else}{end}", "{if x}{end y}" })
+        foreach (string invalid in new[] { "{end}", "{else}", "{if ok}{else}{else}{end}", "{for x in xs}{else if ok}{end}", "{if x}{end y}" })
             Assert.Throws<ConfigException>(() => TemplateSyntax.Parse(invalid));
         var issue = Assert.Throws<ConfigException>(() => TemplateSyntax.Parse("a\n  {if ready}", "bad")).Issues.Single();
         Assert.Equal(("bad", 2, 3), (issue.File, issue.Line, issue.Column));
