@@ -990,3 +990,16 @@ RELATIONS:
   VALUE: src/Cameo.Runtime/ScriptEngine.Run.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+
+[REQUIREMENT]
+UID: CTPL-004
+STATUS: Draft
+TITLE: Native control flow
+STATEMENT: >>>
+Typed locals, array iteration and conditional branches shall compile with lexical scope and boolean conditions including checks of unselected branches.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateProgram.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs

@@ -150,6 +150,49 @@ public sealed partial class TemplateProgram
                 {
                     case "text": Line($"__ctOut({Map.Count}, \"\")", tag); break;
                     case "print": Line($"__ctOut({Map.Count}, {Display(tag)})", tag); break;
+                    case "let":
+                    {
+                        int equals = tag.Text.IndexOf('=');
+                        if (equals < 1) throw tag.Error("Expected let name = expression");
+                        string name = Name(tag.Text[..equals].Trim(), tag);
+                        Line($"let {name} = {Expression(tag.Text[(equals + 1)..].Trim(), tag)}", tag);
+                        break;
+                    }
+                    case "for":
+                    {
+                        var match = Regex.Match(tag.Text, @"\A(\w+)\s+in\s+(.+)\z");
+                        if (!match.Success) throw tag.Error("Expected for item in collection");
+                        string variable = Name(match.Groups[1].Value, tag);
+                        Line($"for {variable} in {Expression(match.Groups[2].Value, tag)} {{", tag);
+                        Emit(node.Body);
+                        Line("}", tag);
+                        break;
+                    }
+                    case "if":
+                    {
+                        // Explicit boolean annotations avoid inheriting truthiness for numbers.
+                        int count = 1;
+                        void Open(string value, TemplateToken site)
+                        {
+                            string test = "__ctCondition" + Map.Count;
+                            Line($"let {test}: boolean = {Expression(value, site)}", site);
+                            Line($"if {test} {{", site);
+                        }
+                        Open(tag.Text, tag);
+                        Emit(node.Body);
+                        foreach (var branch in node.Alternatives)
+                        {
+                            Line("} else {", branch.Token);
+                            if (branch.Token.Text.Length > 0)
+                            {
+                                if (++count > 24) throw branch.Token.Error("Too many conditional branches");
+                                Open(branch.Token.Text[3..], branch.Token);
+                            }
+                            Emit(branch.Body);
+                        }
+                        while (count-- > 0) Line("}", tag);
+                        break;
+                    }
                     default: throw tag.Error("Unsupported directive " + tag.Kind);
                 }
             }

@@ -6,6 +6,16 @@ namespace Cameo.Tests;
 
 public sealed class TemplateEngineTests
 {
+    [Fact]
+    public void LocalsLoopsAndExpressionsHaveCameoScopes()
+    {
+        const string text = "{let threshold = 4}{for r in rows}{let twice = r.value * 2}{if r.value > threshold}{twice}{else if ok}small{else}none{end};{end}";
+        Assert.Equal("small;10;", TemplateProgram.Compile(text, Schema).Render(Data));
+        Assert.Throws<ConfigException>(() => TemplateProgram.Compile("{for r in rows}{end}{r.value}", Schema));
+        Assert.Throws<ConfigException>(() => TemplateProgram.Compile("{if hz}wrong{end}", Schema));
+        Assert.Throws<ConfigException>(() => TemplateProgram.Compile("{if ok}yes{else}{rows[0].typo}{end}", Schema));
+    }
+
     private static JsonObject Schema => JsonNode.Parse("""
         {"type":"object","properties":{"title":{"type":"string"},"hz":{"type":"number"},"ok":{"type":"boolean"},
          "rows":{"type":"array","items":{"type":"object","properties":{"value":{"type":"integer"}}}}}}
