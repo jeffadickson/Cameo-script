@@ -1258,3 +1258,24 @@ RELATIONS:
   VALUE: examples/config/component.cameot
 - TYPE: File
   VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+
+[REQUIREMENT]
+UID: CTPL-018
+STATUS: Draft
+TITLE: Calculate periods in a standalone view
+STATEMENT: >>>
+C# emission shall expand typed partials, component slots and local bindings, lower checked numeric expressions and short-circuit guards, and match the VM for the finite period fixtures including normalized clocks and rounding cases.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateCSharp.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateProgram.cs
+- TYPE: File
+  VALUE: examples/config/measure.partial.cameot
+- TYPE: File
+  VALUE: examples/run.sh
+- TYPE: File
+  VALUE: examples/config/math-view.cameot
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs

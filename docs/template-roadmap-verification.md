@@ -19,3 +19,10 @@ The checked contexts example rendered identical HTML via CLI and a fresh standal
 
 Git tree 78c6c6d63c6ce4bb12b0ce3d5b639f99f22707af. The full gate passed 1553 .NET tests and the coverage selection passed 111, with zero failures and skips. Template lines 689/720 and branch outcomes 679/828.
 The component CLI example preserved the inherited heading and typed slot. The LSP test sent an unsaved component with an unused block and checked the diagnostic.
+
+## 3. compile typed partials and arithmetic into standalone C#
+
+Git tree 0a4b6bf371cd05526391204564d2040b45e57fc4. The full gate passed 1554 .NET tests and the coverage selection passed 112, with zero failures and skips. Template lines 762/805 and branch outcomes 754/948.
+The isolated C# consumer matched VM output on four fixtures including zero and fractional Hz and the rounding case. An abbreviated shell run omitted the output variable required by a later check. The complete example script passed.
+
+Stryker.NET 5.2.0 on Windows tested the Field routine in TemplateHtml at b72822d. The isolated archive used the [previous procedure](template-targets-verification.md#mutation-experiment) with 18 tests and the fixed seed literal. Command from Checks was `dotnet stryker -p Cameo.csproj -m '**/TemplateHtml.cs{1942..2502}' -c 2 --configuration Release -r Json -r ClearText`. The simulated build retried with restore. Stryker discarded uncompilable changes outside the selected scope. Of 22 selected mutants 17 were killed and five survived (77.27%). Four changed strings at lines 53 and 58 and one deleted the early return at line 54. This is a scoped result, not a whole-engine score. Step 4 adds diagnostic assertions without claiming a new score.

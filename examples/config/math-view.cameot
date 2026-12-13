@@ -1,0 +1,8 @@
+#!cameo
+{for clock in channels ~}
+{if clock.enabled && clock.hz > 0 ~}
+{include "measure" with label = clock.name, frequency = clock.hz ~}
+{else ~}
+{clock.name}: inactive
+{end ~}
+{end}

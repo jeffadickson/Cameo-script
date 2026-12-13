@@ -330,3 +330,19 @@ cameo template render "$cfg/component.cameot" "$cfg/channels.schema.json" "$cfg/
 ```
 
 Change the slot type in a copy from string to integer to check the mismatch.
+
+## 20. Calculate periods in a standalone view
+
+The [clock view](../examples/config/math-view.cameot) guards zero
+frequencies. Its [partial](../examples/config/measure.partial.cameot)
+divides one billion nanoseconds per second by the rate in Hz.
+
+```sh
+test -d examples/config || exit 1
+cfg=examples/config
+cameo template render "$cfg/math-view.cameot" "$cfg/channels.schema.json" "$cfg/channels.config.json"
+cameo template emit-csharp "$cfg/math-view.cameot" "$cfg/channels.schema.json"
+```
+
+Expect 800.00 ns for the reference clock. The example suite also compares
+zero, fractional, high-frequency and rounding cases against the VM.

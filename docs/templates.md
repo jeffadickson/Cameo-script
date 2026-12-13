@@ -204,12 +204,12 @@ files itself. MCP transport remains outside the current command registry.
 | Lists, indexes, separators and empty branches | Yes | JSON arrays |
 | Conditions | Boolean expressions | Boolean paths |
 | Output fields | Cameo values | Strings, booleans, signed 64-bit integers and fixed-point numbers |
-| Typed partials, locals, function calls, arithmetic | Yes | Rejected |
+| Typed partials, slots, locals, arithmetic | Yes | Supported subset below |
 | Input | Validated CameoConfig | Already validated and normalized JsonElement |
 | Limits | Output, VM steps and cancellation | Output and total loop visits |
 
 Emission requires native syntax. The portable target checks every branch
-and then requires the native compiler to accept the same template. Unsupported
+using the native compiler before generating code. Unsupported
 constructs yield a source diagnostic. There is no implicit switch to the VM.
 There is a 4 Mi character generated source limit. Each view call defaults to
 4,194,304 output UTF-16 units after escaping and 100,000 total item visits
@@ -288,5 +288,27 @@ content. The inherited block has its own lexical scope.
 {component "panel" with caption = title}
 {block body label: string}<p>{label}</p>{end}
 {end}
+{end}
+```
+
+## Calculate periods in a standalone view
+
+The standalone C# emitter walks the Cameo expression tree for numeric
+literals, dotted fields, parentheses, unary minus, arithmetic (+, -, *, /),
+numeric comparisons and boolean logic. It also supports scalar partial
+arguments, component slots and local bindings. General calls remain VM-only.
+Use finite operands and results. Integer operations use unchecked signed
+64-bit arithmetic, division uses binary64, and non-finite arithmetic results
+fail in the generated view. Comparisons of mixed numbers convert to double,
+so keep integer operands within the exact range when mixing types.
+
+```text
+#!cameo
+{for clock in channels ~}
+{if clock.enabled && clock.hz > 0 ~}
+{include "measure" with label = clock.name, frequency = clock.hz ~}
+{else ~}
+{clock.name}: inactive
+{end ~}
 {end}
 ```

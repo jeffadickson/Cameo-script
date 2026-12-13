@@ -113,6 +113,8 @@ echo 'Cameo Templates VM example passed'
     trap 'rm -rf -- "$view"' EXIT
     # Project the same fields as HTML and as separate string encodings.
     { printf '%s\n' '#!cameo' '{title:csv}|{title:jsonstr}|{title:url}'; tail -n +2 "$cfg/portable.cameot"; } > "$view/compare.cameot"
+    cp "$cfg/measure.partial.cameot" "$view/"
+    tail -n +2 "$cfg/math-view.cameot" >> "$view/compare.cameot"
     template="$view/compare.cameot"
     contract="$cfg/channels.schema.json"
     dotnet "$cli" template emit-csharp "$template" "$contract" > "$view/CameoView.g.cs"
@@ -135,7 +137,7 @@ using System.Text.Json;
 using var model = JsonDocument.Parse(Console.In.ReadToEnd());
 var root = model.RootElement;
 var rows = root.GetProperty("channels").GetArrayLength();
-CameoView.Write(root, Console.Out, html: true, maxIterations: rows);
+CameoView.Write(root, Console.Out, html: true, maxIterations: 2 * rows);
 try
 {
     CameoView.Write(root, TextWriter.Null, maxCharacters: 0);
@@ -156,7 +158,8 @@ CS
     test -d "$view/bin/Release/net11.0" || exit 1
     printf '%s\n' '{"title":"Empty","channels":[]}' > "$view/empty.json"
     printf '%s\n' '{"title":"<café>","channels":[{"name":"{quoted} & \"ok\"","enabled":false,"hz":2}]}' > "$view/one.json"
-    for input in "$cfg/channels.config.json" "$view/empty.json" "$view/one.json"; do
+    printf '%s\n' '{"title":"Edges","channels":[{"name":"zero","enabled":true,"hz":0},{"name":"round","enabled":true,"hz":3000000},{"name":"small","enabled":true,"hz":0.125},{"name":"large","enabled":true,"hz":1e12}]}' > "$view/edges.json"
+    for input in "$cfg/channels.config.json" "$view/empty.json" "$view/one.json" "$view/edges.json"; do
         dotnet "$cli" config export "$contract" "$input" > "$view/data.json"
         dotnet "$cli" template render "$template" "$contract" "$input" --html > "$view/expected"
         dotnet "$view/bin/Release/net11.0/Standalone.dll" < "$view/data.json" > "$view/actual"

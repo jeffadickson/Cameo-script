@@ -157,6 +157,8 @@ public sealed partial class TemplateProgram
         return (index, item, m.Groups[3].Value);
     }
 
+    internal static IEnumerable<string> Arguments(string args) => Generator.Arguments(args);
+
     private sealed partial class Generator(IReadOnlyDictionary<string, string>? partials, bool checkedHtml)
     {
         private readonly HashSet<string> active = new(StringComparer.Ordinal);
@@ -204,7 +206,7 @@ public sealed partial class TemplateProgram
             active.Remove(key);
         }
 
-        private static IEnumerable<string> Arguments(string args)
+        internal static IEnumerable<string> Arguments(string args)
         {
             if (args.Length == 0) yield break;
             int depth = 0, start = 0;

@@ -209,7 +209,7 @@ public sealed class TemplateEngineTests
         Assert.Contains("GetProperty(\"title\")", TemplateCSharp.Emit("{extends \"a\"}{block x}{title}{end}", Schema,
             layouts: new Dictionary<string,string> { ["a"] = "{block x}empty{end}" }));
         foreach (string bad in new[] { "{{ title }}", "{hz}", "{rows}", "{if title}x{end}", "{for x in title}{end}",
-            "{if ok}ok{else}{missing}{end}", "{title.len()}", "{let x = title}", "{rows[0].value}", "{title:.2f}" })
+            "{if ok}ok{else}{missing}{end}", "{title.len()}", "{let x = math.sqrt(4)}", "{rows[0].value}", "{title:.2f}" })
             Assert.Throws<ConfigException>(() => TemplateCSharp.Emit(bad, Schema));
         Assert.IsType<CameoTemplateEmitCSharpCommand>(CameoCommands.Parse(["template","emit-csharp","a","b"]).Command);
         Assert.NotNull(CameoCommands.Parse(["template","emit-csharp","a"]).Error);
@@ -274,6 +274,24 @@ public sealed class TemplateEngineTests
         Assert.Throws<ConfigException>(() => Compile("{extends \"base\"}{block title}{#parent}{#parent}{end}"));
         var error = Assert.Throws<ConfigException>(() => Compile(call + "\n" + body.Replace("{label}", "{bogus}") + footer + "{end}"));
         Assert.Equal(2, error.Issues.Single().Line);
+    }
+
+    [Fact]
+    public void PortableArithmeticUsesCheckedTreesAndScopedPartialBindings()
+    {
+        var parts = new Dictionary<string,string>
+        {
+            ["period"] = "{param rate: number}{let p = 1000.0 / rate}{p:.2f}",
+            ["box"] = "{slot body with title}"
+        };
+        const string source = "{if ok && hz > 0}{include \"period\" with rate = hz}{else}off{end}";
+        Assert.Equal("0.50", TemplateProgram.Compile(source, Schema, partials: parts).Render(Data));
+        Assert.Contains("Finite(", TemplateCSharp.Emit(source, Schema, partials: parts));
+        Assert.Contains("GetString()", TemplateCSharp.Emit("{component \"box\"}{block body text: string}{text}{end}{end}", Schema, partials: parts));
+        Assert.Contains("unchecked(", TemplateCSharp.Emit("{for r in rows}{-(r.value + 1) * 2}{end}", Schema));
+        Assert.Throws<ConfigException>(() => TemplateCSharp.Emit(source, Schema));
+        Assert.Throws<ConfigException>(() => TemplateCSharp.Emit("{math.sqrt(hz):.2f}", Schema));
+        Assert.Throws<ConfigException>(() => TemplateCSharp.Emit("{if ok}{let z = hz}{end}{z:.1f}", Schema));
     }
 
     private static JsonObject Schema => JsonNode.Parse("""
