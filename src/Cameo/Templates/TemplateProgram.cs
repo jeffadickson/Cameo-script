@@ -8,10 +8,12 @@ using Cameo.Runtime.Vm;
 
 namespace Cameo.Templates;
 
-/// <summary>A checked Cameo bytecode program. Each render gets its own hermetic state.</summary>
+/// <summary>A checked template with isolated execution. Simple string projections can
+/// copy data directly. Expression evaluation uses a fresh hermetic VM.</summary>
 public sealed partial class TemplateProgram
 {
     private readonly bool checkedHtml;
+    private readonly TextProjection? projection;
     private readonly Proto code;
     private readonly TemplateToken[] sites;
     private readonly JsonObject contract;
@@ -24,12 +26,14 @@ public sealed partial class TemplateProgram
     private object ValidateSnapshot(CameoConfig model)
     {
         ConfigSchema.Validate(ConfigSource.Parse(model.Json), contract);
-        return gate; // A marker only. Never retain the parsed tree, output or VM.
+        // The weak entry may hold plain strings, never a VM or rendered output.
+        return (object?)projection?.Bind(model.Json) ?? gate;
     }
 
-    private TemplateProgram(Proto code, TemplateToken[] sites, JsonObject contract, bool checkedHtml)
+    private TemplateProgram(Proto code, TemplateToken[] sites, JsonObject contract, bool checkedHtml, TextProjection? projection)
     {
         this.checkedHtml = checkedHtml;
+        this.projection = projection;
         this.code = code;
         this.sites = sites;
         this.contract = contract;
@@ -86,7 +90,10 @@ public sealed partial class TemplateProgram
         using var engine = Engine("{}", null);
         try
         {
-            return new(engine.Compile(builder.Source.ToString(), file), builder.Map.ToArray(), ConfigSchema.Standard(spec), TemplateHtml.Enabled(text));
+            var bytecode = engine.Compile(builder.Source.ToString(), file);
+            bool html = TemplateHtml.Enabled(text);
+            return new(bytecode, builder.Map.ToArray(), ConfigSchema.Standard(spec), html,
+                html ? null : TextProjection.TryCompile(spec, tree));
         }
         catch (CameoCompileException ex)
         {
@@ -102,9 +109,20 @@ public sealed partial class TemplateProgram
     /// <summary>Apply an explicit locale to n0 through n9 and integer plural blocks only.</summary>
     public string RenderLocalized(CameoConfig model, string locale, bool html = false)
     {
+        bool plain = projection != null && !html && locale == "invariant";
+        if (plain && validated.TryGetValue(model, out var cached) && cached is TextProjection.Input ready)
+        {
+            int length = Volatile.Read(ref ready.PlainLength);
+            if (length >= 0) return projection!.Render(ready, length);
+        }
+
         using var buffer = new StringWriter(System.Globalization.CultureInfo.InvariantCulture);
         WriteCore(model, buffer, html, 4_194_304, 100_000, default, locale);
-        return buffer.ToString();
+        string result = buffer.ToString();
+        if (plain && validated.TryGetValue(model, out cached) && cached is TextProjection.Input first &&
+            first.StepBound < 100_000)
+            Volatile.Write(ref first.PlainLength, result.Length);
+        return result;
     }
 
     /// <summary>Stream to a caller-owned writer. Failure can leave a prefix in the writer.
@@ -120,13 +138,12 @@ public sealed partial class TemplateProgram
         html |= checkedHtml;
         if (maxCharacters < 0 || maxSteps < 1) throw sites[0].Error("Invalid template budget");
         cancellation.ThrowIfCancellationRequested();
-        if (!validated.TryGetValue(model, out _)) validated.GetValue(model, ValidateSnapshot);
+        if (!validated.TryGetValue(model, out var input)) input = validated.GetValue(model, ValidateSnapshot);
         int remaining = maxCharacters, padding = 0;
         bool lineStart = true;
         Exception? failure = null;
-        void Emit(long id, string value)
+        void Emit(TemplateToken token, string value)
         {
-            var token = sites[checked((int)id)];
             if (token.Kind is "push" or "pop")
             {
                 padding += (token.Kind == "push" ? 1 : -1) * TemplateSyntax.Indented(token).Width;
@@ -179,7 +196,15 @@ public sealed partial class TemplateProgram
                 throw;
             }
         }
-        using var engine = Engine(model.Json, Emit, maxSteps, locale);
+        // Keep the VM authoritative for tight budgets, including partial writes.
+        if (input is TextProjection.Input bound && maxSteps > bound.StepBound)
+        {
+            if (locale != "invariant") _ = new TemplateLocale(locale);
+            cancellation.ThrowIfCancellationRequested();
+            projection!.Write(bound, Emit, cancellation);
+            return;
+        }
+        using var engine = Engine(model.Json, (id, value) => Emit(sites[checked((int)id)], value), maxSteps, locale);
         using var registration = cancellation.Register(engine.Runtime.Cancel);
         try
         {

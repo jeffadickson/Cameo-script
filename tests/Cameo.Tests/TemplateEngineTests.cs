@@ -7,6 +7,109 @@ namespace Cameo.Tests;
 
 public sealed class TemplateEngineTests
 {
+    private static JsonObject ProjectionSchema => JsonNode.Parse("""
+        {"type":"object","properties":{"title":{"type":"string"},"rows":{"type":"array","items":{"type":"string"}}}}
+        """)!.AsObject();
+
+    [Fact]
+    public async Task PlainProjectionMatchesVmAcrossBranchesAndWriterPolicies()
+    {
+        const string body = "{title}:{for x in rows}[{x}]{#between} | {else}empty{end}!";
+        var schema = ProjectionSchema;
+        var plan = TemplateProgram.Compile(body, schema);
+        // The guard forces ordinary expression evaluation on a fresh VM.
+        var reference = TemplateProgram.Compile("{if true}" + body + "{end}", schema);
+        foreach (var rows in new[] { Array.Empty<string>(), new[] { "" }, new[] { "α", "🚀", "<&", "{end}", "a\0b" } })
+        {
+            string json = System.Text.Json.JsonSerializer.Serialize(new { title = "<µ>", rows });
+            var model = CameoConfig.Resolve(schema, ConfigSource.Parse(json));
+            string expected = reference.Render(model);
+            await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Task.Run(() =>
+                Assert.Equal(expected, plan.Render(model)))));
+            Assert.Equal(expected, plan.Render(model));
+            Assert.Equal(reference.Render(model, html: true), plan.Render(model, html: true));
+            Assert.Throws<ConfigException>(() => plan.RenderLocalized(model, "bad"));
+            Assert.Throws<ConfigException>(() => plan.Write(model, TextWriter.Null, maxSteps: 1));
+            using var exact = new StringWriter();
+            plan.Write(model, exact, maxCharacters: expected.Length);
+            Assert.Equal(expected, exact.ToString());
+            using var partial = new StringWriter();
+            Assert.Throws<ConfigException>(() => plan.Write(model, partial, maxCharacters: expected.Length - 1));
+            Assert.Equal(expected[..^1], partial.ToString());
+            using var stop = new CancellationTokenSource();
+            using var writer = new CancelFirst(stop);
+            Assert.Throws<OperationCanceledException>(() => plan.Write(model, writer, cancellation: stop.Token));
+            Assert.Equal("<µ>", writer.ToString());
+        }
+    }
+
+    private sealed class CancelFirst(CancellationTokenSource stop) : StringWriter
+    {
+        public override void Write(string? value)
+        {
+            base.Write(value);
+            stop.Cancel();
+        }
+    }
+
+    [Fact]
+    public void ProjectionFallsBackForMissingFieldsLargeSnapshotsAndExpressions()
+    {
+        var schema = ProjectionSchema;
+        var print = TemplateProgram.Compile("{title}", schema);
+        var incomplete = CameoConfig.Resolve(schema, ConfigSource.Parse("""{"title":"no rows"}"""));
+        Assert.Throws<ConfigException>(() => print.Render(incomplete));
+        var big = new string('a', 262145);
+        var model = CameoConfig.Resolve(schema, ConfigSource.Parse(System.Text.Json.JsonSerializer.Serialize(
+            new { title = big, rows = new[] { "last" } })));
+        Assert.Equal(big, print.Render(model));
+        Assert.Equal("last", TemplateProgram.Compile("{rows[0]}", schema).Render(model));
+        Assert.Equal("0:last", TemplateProgram.Compile("{for i, x in rows}{i}:{x}{end}", schema).Render(model));
+        Assert.Throws<ConfigException>(() => TemplateProgram.Compile("{unknown}", schema));
+    }
+
+    [Fact]
+    public void AProjectionCannotSkipStepOrCharacterFailuresAfterSuccess()
+    {
+        var schema = ProjectionSchema;
+        var view = TemplateProgram.Compile("{for x in rows}{x}{end}", schema);
+        var model = CameoConfig.Resolve(schema, ConfigSource.Parse(System.Text.Json.JsonSerializer.Serialize(
+            new { title = "rep", rows = Enumerable.Repeat("b", 512) })));
+        Assert.Equal(new string('b', 512), view.Render(model));
+        Assert.Throws<ConfigException>(() => view.Write(model, TextWriter.Null, maxSteps: 100));
+        Assert.Equal(new string('b', 512), view.Render(model));
+
+        // A writer can cancel on the last visible fragment. Even a following loop
+        // with no output must observe cancellation without relying on another write.
+        using var stop = new CancellationTokenSource();
+        using var writer = new CancelFirst(stop);
+        var silent = TemplateProgram.Compile("{title}{for x in rows}{end}", schema);
+        Assert.Throws<OperationCanceledException>(() => silent.Write(model, writer, cancellation: stop.Token));
+        Assert.Equal("rep", writer.ToString());
+
+        // Large literal repeated by a small model. Failed lengths must never be published.
+        var oversized = TemplateProgram.Compile("{for x in rows}" + new string('x', 8193) + "{end}", schema);
+        for (int i = 0; i < 2; i++)
+            Assert.Throws<ConfigException>(() => oversized.Render(model));
+    }
+
+    [Fact]
+    public void GeneratedStringListsMatchAnIndependentOracle()
+    {
+        const string source = "{for x in rows}{title}{x}{#between},{else}none{end}";
+        var schema = ProjectionSchema;
+        var program = TemplateProgram.Compile(source, schema);
+        Gen.Int[0, 1000].Sample(n =>
+        {
+            var rows = Enumerable.Range(0, n % 24).Select(i => $"µ{i}<&{n}").ToArray();
+            var data = CameoConfig.Resolve(schema, ConfigSource.Parse(System.Text.Json.JsonSerializer.Serialize(
+                new { title = "🎶", rows })));
+            string expected = rows.Length == 0 ? "none" : string.Join(",", rows.Select(x => "🎶" + x));
+            Assert.Equal(expected, program.Render(data));
+            Assert.Equal(expected, program.Render(data));
+        }, iter: 96, threads: 1, seed: Properties.Prop.Seeds.CsCheckSeed);
+    }
+
     [Fact]
     public async Task RepeatedRenderingKeepsChecksLocalToTheSnapshotAndProgram()
     {

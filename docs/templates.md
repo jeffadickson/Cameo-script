@@ -1,8 +1,8 @@
 # Cameo Templates
 
 A `.cameot` file combines literal output and checked Cameo expressions. The
-native path compiles once to Cameo bytecode. Each render runs with a fresh
-hermetic engine. Use this for reports, documentation, configuration and code
+native path compiles once to Cameo bytecode. Plain string projections
+can run directly. Expressions run in a fresh hermetic engine. Use this for reports, documentation, configuration and code
 generation. For JSON or TOML data exchange, prefer [config convert](cameo-config.md).
 
 ## Generate a timing report
@@ -104,7 +104,7 @@ and rendering behavior for existing host code. Use RenderFile or TemplateDocumen
 to select the native backend for file templates.
 
 The LRU stores checked programs by content including the filename, schema and
-named dependencies. It never stores model data or rendered output. File
+named dependencies. It never stores rendered output or keeps old snapshots alive. File
 lookups reread siblings to detect edits. Compilation of identical requests
 is shared. One program serializes VM execution to protect prototype metadata.
 Use separate compiled programs for concurrent slow output sinks. The default
@@ -402,10 +402,31 @@ through validation again. An incompatible program still rejects the original
 object. Concurrent first calls can repeat validation. Failed validation is
 never cached.
 
-Each call runs its bytecode in fresh hermetic state, decodes the data again
-and applies its own output policy. Only the validation verdict is reused.
+Expression templates run bytecode in fresh hermetic state and decode
+the data again. Each call applies its own output policy.
 Compilation still checks the private host signatures. At execution, native
 VM callbacks read the checked arguments directly and convert VM byte strings
 at the host boundary. This avoids reflective calls on each emitted fragment.
 See the [render profile](../benchmarks/templates/README.md#render-profile)
 for the workloads and limits.
+
+### Direct string projections
+
+The compiler first checks the entire template. When the schema has only
+strings and lists of strings, a plain template can copy literal text,
+print string fields and loop over a named list. An unindexed loop can
+include `{#between}` and `{else}`. Nested loops, computed expressions,
+formats, partials, checked HTML, non-string schemas and other directives
+continue through the VM. This choice is automatic.
+
+A successful binding can hold decoded strings for the lifetime of the
+program and snapshot pair. This trades retained input memory for faster
+repeat calls. Snapshots above 262,144 UTF-16 units of canonical JSON and
+records missing declared fields go to the VM. A conservative estimate of
+decode, loop and output steps keeps tight budgets on the VM path.
+
+After the first successful plain invariant string render, the program
+knows the exact output length. It fills a new string directly on repeat
+calls. It never stores the completed report. Escaped output and streaming
+use the same per-fragment emitter as bytecode, preserving limits, cancellation
+and source positions. See [paired measurements](../benchmarks/templates/README.md#direct-projection-results).

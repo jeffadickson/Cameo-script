@@ -31,7 +31,11 @@ public enum CameoLibraries
 /// <summary>Opens the libraries into a state.</summary>
 public static class StdlibRegistry
 {
-    public static void OpenAll(LuaState L, CameoLibraries libraries = CameoLibraries.All, bool? allowDebug = null)
+    /// <summary>Install the standard profile and index its values for worker transfer.</summary>
+    public static void OpenAll(LuaState L, CameoLibraries libraries = CameoLibraries.All, bool? allowDebug = null) =>
+        OpenForLanguage(L, libraries, allowDebug, taggedResults: false);
+
+    internal static void OpenForLanguage(LuaState L, CameoLibraries libraries, bool? allowDebug, bool taggedResults)
     {
         bool hermetic = libraries == CameoLibraries.Hermetic;
         bool sandboxed = libraries == CameoLibraries.Sandboxed || hermetic;
@@ -88,6 +92,17 @@ public static class StdlibRegistry
             }
             if (libraries >= CameoLibraries.Extended) TextToolsLib.Open(L); // adds to fs when fs is there
         }
+        // Complete the language prelude before indexing. Workers need the same
+        // names, including Future.result, but only one traversal of the tables.
+        if (taggedResults)
+        {
+            ResultLib.Open(L);
+            if (L.Globals.GetStr("Future").O is Table futures) FutureLib.EnableResults(futures);
+        }
+        // Both worker lookup maps receive hundreds of entries in one pass.
+        // Reserve on library open only, leaving bare LuaState instances small.
+        L.StdPaths.EnsureCapacity(512);
+        L.StdByPath.EnsureCapacity(512);
         L.SnapshotStdlib();
     }
 }

@@ -1529,3 +1529,41 @@ RELATIONS:
   VALUE: benchmarks/templates/Program.cs
 - TYPE: File
   VALUE: benchmarks/templates/README.md
+
+[REQUIREMENT]
+UID: CTPL-029
+STATUS: Draft
+TITLE: Render checked string projections directly
+STATEMENT: >>>
+A plain projection may copy checked string fields and flat lists into isolated output without starting a VM. Retain no rendered output. Preserve writer behavior, validation, escaping, cancellation and limits. Use checked bytecode for unsupported constructs and tight step budgets.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateProgram.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateProjection.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+- TYPE: File
+  VALUE: benchmarks/templates/RenderProfile.cs
+- TYPE: File
+  VALUE: benchmarks/templates/README.md
+
+[REQUIREMENT]
+UID: CTPL-030
+STATUS: Draft
+TITLE: Reduce VM startup and typed decoding allocations
+STATEMENT: >>>
+Initialize the language prelude before indexing worker transfer paths. Keep profiles distinct. Typed JSON decoding shall preserve field and element paths and polling when processing collections. Compare startup and decoder allocations on the same host.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo.Runtime/ScriptEngine.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/StdlibRegistry.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/SchemaDecoderLib.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoGoAndEmbedPolishTests.cs
+- TYPE: File
+  VALUE: benchmarks/templates/RenderProfile.cs

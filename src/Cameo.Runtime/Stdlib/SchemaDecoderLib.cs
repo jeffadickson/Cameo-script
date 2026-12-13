@@ -23,7 +23,7 @@ internal static class SchemaDecoderLib
         try
         {
             dataDoc = JsonDocument.Parse(text, new JsonDocumentOptions { AllowTrailingCommas = false, CommentHandling = JsonCommentHandling.Disallow });
-            if (TryDecodeJsonElement(L, dataDoc.RootElement, schemaDoc.RootElement, "$", out Value val, out Table? err))
+            if (TryDecodeJsonElement(L, dataDoc.RootElement, schemaDoc.RootElement, new StringBuilder("$"), out Value val, out Table? err))
                 return c.Return(ResultLib.CreateValue(L, true, val));
             return c.Return(ResultLib.CreateValue(L, false, Value.FromTable(err!)));
         }
@@ -104,10 +104,13 @@ internal static class SchemaDecoderLib
     private static bool IsOptionalSchema(JsonElement schema) =>
         schema.TryGetProperty("k", out JsonElement k) && k.GetString() is "opt" or "any" or "nil";
 
-    private static bool TryDecodeJsonElement(LuaState L, JsonElement el, JsonElement schema, string path, out Value val, out Table? err)
+    // One path buffer per decode. Successful children restore their parent's length.
+    // Only an error materializes the complete field path. Retain one poll per node.
+    private static bool TryDecodeJsonElement(LuaState L, JsonElement el, JsonElement schema, StringBuilder path,
+        out Value val, out Table? err, string? knownKind = null)
     {
         if (L.PollStep()) L.CheckAbortOrStep();
-        string kind = schema.GetProperty("k").GetString()!;
+        string kind = knownKind ?? schema.GetProperty("k").GetString()!;
         err = null;
         val = Value.Nil;
 
@@ -202,12 +205,18 @@ internal static class SchemaDecoderLib
                 }
                 {
                     JsonElement elemSchema = schema.GetProperty("elem");
-                    var list = new LuaList(L);
+                    // Limit eager reservation on very large inputs that may fail at the first item.
+                    var list = new LuaList(L, Math.Min(4096, el.GetArrayLength()));
+                    string? itemKind = null;
+                    int parent = path.Length;
                     int idx = 0;
                     foreach (JsonElement item in el.EnumerateArray())
                     {
-                        if (!TryDecodeJsonElement(L, item, elemSchema, $"{path}[{idx}]", out Value iv2, out err))
+                        itemKind ??= elemSchema.GetProperty("k").GetString();
+                        path.Append('[').Append(idx).Append(']');
+                        if (!TryDecodeJsonElement(L, item, elemSchema, path, out Value iv2, out err, itemKind))
                             return false;
+                        path.Length = parent;
                         list.Items.Add(iv2);
                         idx++;
                     }
@@ -225,9 +234,13 @@ internal static class SchemaDecoderLib
                     var dict = new LuaDict(L);
                     foreach (JsonProperty prop in el.EnumerateObject())
                     {
-                        if (!TryDecodeJsonElement(L, prop.Value, valSchema, $"{path}.{prop.Name}", out Value dv2, out err))
+                        int parent = path.Length;
+                        string key = prop.Name;
+                        path.Append('.').Append(key);
+                        if (!TryDecodeJsonElement(L, prop.Value, valSchema, path, out Value dv2, out err))
                             return false;
-                        dict.Entries[Value.FromText(prop.Name)] = dv2;
+                        path.Length = parent;
+                        dict.Entries[Value.FromText(key)] = dv2;
                     }
                     val = Value.FromUserdata(dict);
                     return true;
@@ -246,7 +259,7 @@ internal static class SchemaDecoderLib
                         string fname = f.GetProperty("n").GetString()!;
                         bool opt = f.TryGetProperty("opt", out JsonElement optEl) && optEl.GetBoolean();
                         JsonElement ftype = f.GetProperty("t");
-                        string fpath = $"{path}.{fname}";
+                        int parent = path.Length;
 
                         if (!el.TryGetProperty(fname, out JsonElement propVal))
                         {
@@ -255,11 +268,13 @@ internal static class SchemaDecoderLib
                                 rec.SetStr(fname, Value.Nil);
                                 continue;
                             }
-                            err = MakeError("missing_field", fpath, $"missing required field '{fname}'");
+                            err = MakeError("missing_field", path.Append('.').Append(fname), $"missing required field '{fname}'");
                             return false;
                         }
-                        if (!TryDecodeJsonElement(L, propVal, ftype, fpath, out Value fv, out err))
+                        path.Append('.').Append(fname);
+                        if (!TryDecodeJsonElement(L, propVal, ftype, path, out Value fv, out err))
                             return false;
+                        path.Length = parent;
                         rec.SetStr(fname, fv);
                     }
                     if (ro) CollectionsLib.FreezeValue(Value.FromTable(rec), new HashSet<object>(ReferenceEqualityComparer.Instance));
@@ -411,6 +426,9 @@ internal static class SchemaDecoderLib
         }
         return rows;
     }
+
+    private static Table MakeError(string kind, StringBuilder path, string message) =>
+        MakeError(kind, path.ToString(), message);
 
     private static Table MakeError(string kind, string path, string message)
     {

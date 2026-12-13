@@ -11,6 +11,12 @@ internal static class RenderProfile
     {
         Console.WriteLine($"Runtime {Environment.Version}, logical processors {Environment.ProcessorCount}");
         var schema = JsonNode.Parse("""{"type":"object","required":["rows"],"properties":{"rows":{"type":"array","items":{"type":"string"}}}}""")!.AsObject();
+        // Separate startup from typed decoding. Reuse a checked chunk and engine for decode only.
+        Measure("startup/hermetic", 10, _ =>
+        {
+            using var fresh = CameoEngine.CreateHermetic(maxSteps: 100_000);
+            return !fresh.State.Globals.GetStr("json").IsNil;
+        });
         var contract = ConfigSchema.Standard(schema);
         var program = TemplateProgram.Compile("{for row in rows}{row}=0;\n{end}", schema);
         foreach (int n in new[] { 0, 512, 4096 })
@@ -21,6 +27,10 @@ internal static class RenderProfile
             CameoConfig Resolve() => CameoConfig.Resolve(schema, ConfigSource.Parse(json));
             var data = Resolve();
             int count = n == 4096 ? 2 : 10;
+            using var decoder = CameoEngine.CreateHermetic();
+            decoder.DefineValue("payload", JsonSerializer.Serialize(rows));
+            var chunk = decoder.Compile("return json.decodeAs<List<string>>(payload).value().len()");
+            Measure($"decode/{n}", count, _ => decoder.State.Run(chunk)[0].I == n);
             Measure($"render/{n}", count, _ => program.Render(data) == expected);
             Measure($"validate/{n}", count, _ =>
                 ConfigSchema.Validate(ConfigSource.Parse(data.Json), contract).Root["rows"]!.AsArray().Count == n);

@@ -441,3 +441,19 @@ string german = program.RenderLocalized(snapshot, "de-DE");
 
 The two calls share the successful input check. They separately format
 the rate as **1,234.50** and **1.234,50**. Text labels stay as authored.
+
+### Generate register assignments from names
+
+For a schema declaring a required `rows` array of strings, use this template
+with the input `{"rows":["clock","status","control"]}`.
+
+```text
+#!cameo
+{for row in rows}{row}=0;{#between}
+{else}// No registers{end}
+```
+
+The result contains one assignment per line. The separator appears only
+between rows. Reuse the same compiled template and snapshot to print the
+same input again. A new snapshot binds its own names. Validate names as
+identifiers in your application before using the output as source code.

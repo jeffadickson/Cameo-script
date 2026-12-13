@@ -117,13 +117,7 @@ public sealed partial class ScriptEngine
         Options = options ?? new CameoRuntimeOptions();
         bool allowDebug = Options.AllowDebug ?? (Options.Libraries is not (Stdlib.CameoLibraries.Sandboxed or Stdlib.CameoLibraries.Hermetic));
         State.AllowDebug = allowDebug;
-        StdlibRegistry.OpenAll(State, Options.Libraries, allowDebug);
-        if (_language.UsesTaggedResults)
-        {
-            ResultLib.Open(State);
-            if (State.Globals.GetStr("Future").O is Table futures) FutureLib.EnableResults(futures);
-            State.SnapshotStdlib();
-        }
+        StdlibRegistry.OpenForLanguage(State, Options.Libraries, allowDebug, _language.UsesTaggedResults);
         State.ModuleLoader = LoadModule;
         State.ChunkLoader = LoadChunk;
         if (State.Globals.GetStr("package").O is Table package)

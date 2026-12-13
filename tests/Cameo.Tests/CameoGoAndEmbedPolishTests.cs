@@ -655,6 +655,47 @@ public sealed class CameoGoAndEmbedPolishTests
     // =========================================================================
 
     [Fact]
+    public void TypedJsonRestoresTheParentPathAcrossSuccessfulSiblings()
+    {
+        using var engine = CreateEngine(CameoLibraries.Hermetic);
+        var result = engine.RunString("""
+            record Row {
+                label: string
+                values: List<integer>
+            }
+            let bad = json.decodeAs<List<Row>>("[{\"label\":\"x\",\"values\":[1,2]},{\"label\":\"y\",\"values\":[4,false]}]")
+            let missing = json.decodeAs<List<Row>>("[{\"label\":\"x\",\"values\":[]},{\"label\":\"y\"}]")
+            let map = json.decodeAs<Dict<string, List<integer>>>("{\"ok\":[2],\"bad\":[3,\"oops\"]}")
+            return bad.issue().path, missing.issue().path, map.issue().path
+            """);
+        Assert.Equal("$[1].values[1]", result[0].AsString);
+        Assert.Equal("$[1].values", result[1].AsString);
+        Assert.Equal("$.bad[1]", result[2].AsString);
+    }
+
+    [Theory]
+    [InlineData(CameoLibraries.Hermetic)]
+    [InlineData(CameoLibraries.Sandboxed)]
+    [InlineData(CameoLibraries.All)]
+    public void SnapshotsIndexTheTaggedPreludeIndependently(CameoLibraries profile)
+    {
+        using var first = CreateEngine(profile);
+        using var second = CreateEngine(profile);
+        var paths = new List<string> { "Result", "ok", "Error", "string.len" };
+        if (profile == CameoLibraries.Hermetic)
+            Assert.False(first.State.StdByPath.ContainsKey("Future.result"));
+        else paths.Add("Future.result");
+        foreach (string path in paths)
+        {
+            var a = first.State.StdByPath[path];
+            var b = second.State.StdByPath[path];
+            Assert.Equal(path, first.State.StdPaths[a.O!]);
+            Assert.Equal(path, second.State.StdPaths[b.O!]);
+            Assert.NotSame(a.O, b.O);
+        }
+    }
+
+    [Fact]
     public void Schema_driven_json_and_csv_decodeAs_validate_types_and_report_paths()
     {
         using var engine = CreateEngine(CameoLibraries.Hermetic);

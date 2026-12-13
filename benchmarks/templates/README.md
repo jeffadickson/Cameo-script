@@ -84,9 +84,9 @@ different workloads to estimate time spent in individual functions.
 In a separate rerun of the original 512-row comparison the medians were
 29,843 µs before and 5,312 µs after for Cameo, 1,327 and 1,500 for Fluid,
 and 3,038 and 2,781 for Scriban. Jinja 3.1.6 measured 125 µs and
-Handlebars 4.7.10 measured 444 µs in their native runtimes. Cameo still
-constructs a hermetic VM and decodes typed JSON on each call. Reuse the
-validated snapshot when possible. The other engines do no schema checking.
+Handlebars 4.7.10 measured 444 µs in their native runtimes. At that revision
+Cameo constructed a hermetic VM and decoded typed JSON on each call.
+See [the follow-up trial](#direct-projection-results) for current behavior.
 
 ### Design and verification
 
@@ -152,3 +152,131 @@ Both selected mutations on line 123 were killed (removing the negation
 or dropping validation). This covers only that decision. Stryker excluded
 other code, including uncompilable mutations. No full Windows or macOS
 suite was run for this change.
+
+## Direct projection results
+
+2026-12-13, WSL Ubuntu 24.04, .NET SDK 11.0.100, runtime 11.0.0,
+Release, DOTNET_PROCESSOR_COUNT=4. The baseline is 2ec9b1b with the updated
+driver, the candidate is source tree a5a4f12b45d733627f8c2005aa78a37d355cae5e.
+Use the render profile commands above. Run the baseline and candidate
+in separate checkouts, once in each order. For both builds use the same
+RenderProfile.cs. The probes reuse the existing stopwatch harness. Each
+reported pair is in chronological order for that build. Time is the median
+batch mean in microseconds. Allocations are median calling-thread bytes
+per operation in the first process of each pair.
+
+| Workload | Before µs | After µs | Before B | After B |
+|---|---:|---:|---:|---:|
+| Create and dispose hermetic VM | 849 / 758 | 552 / 604 | 369,368 | 259,648 |
+| Decode empty string list | 5.52 / 3.72 | 3.55 / 4.85 | 392 | 496 |
+| Decode 512 strings | 411 / 347 | 237 / 223 | 81,528 | 33,240 |
+| Decode 4,096 strings | 6,195 / 7,264 | 2,449 / 2,502 | 655,040 | 262,616 |
+| Render 512 registers | 2,204 / 1,936 | 25.21 / 24.88 | 499,296 | 11,072 |
+| Render 4,096 registers | 14,412 / 13,054 | 152 / 118 | 1,266,880 | 96,112 |
+| Alternate two 512-row inputs | 2,843 / 2,717 | 31.18 / 23.52 | 499,296 | 11,072 |
+| Resolve and render 512 rows | 9,254 / 10,558 | 8,427 / 8,278 | 2,300,047 | 1,849,703 |
+| VM conditional report, 128 rows | 3,569 / 2,812 | 3,204 / 2,366 | 545,072 | 409,456 |
+
+The startup probe checks that the JSON global exists. The decoder probe
+runs a precompiled chunk in one VM and checks the decoded length. Render
+probes compare complete text, including separators and newlines. The
+optimized 512-row render had batch means of 22.71–40.90 and 23.67–38.21 µs
+in the two runs. The fresh path includes parsing, resolution and validation.
+Its first trial spanned 6.22–9.73 ms, overlapping the original 8.53–10.46 ms.
+The timing gain is clearest on reused projections. The path buffer adds
+104 bytes to empty list decoding. This is a finite trial on a shared host.
+
+In the separate CTPL-022 rerun the 512-row medians in µs were Cameo 24.11,
+Jinja 3.1.6 90.44, Handlebars 4.7.10 110.45, Fluid 376.29 and Scriban 903.80.
+Only Cameo specializes the fixture against the exact immutable input.
+It retains decoded values and the successful plain string length. No
+renderer is given pre-rendered output. This comparison cannot predict
+performance for cold starts, other languages' compiled output, dynamic
+expressions or unrelated templates.
+
+### What changed
+
+* A single standard-library indexing pass follows prelude installation.
+  Existing worker dictionaries use [EnsureCapacity](https://learn.microsoft.com/en-us/dotnet/api/system.collections.generic.dictionary-2.ensurecapacity).
+  Nothing mutable is pooled between VMs.
+* Typed JSON uses one diagnostic path buffer per call and reads the list
+  element type once per list. Eager list capacity is capped at 4,096.
+* A small plan walks the existing checked tree. It binds plain string
+  slots from [JsonDocument](https://learn.microsoft.com/en-us/dotnet/api/system.text.json.jsondocument)
+  and uses [String.Create](https://learn.microsoft.com/en-us/dotnet/api/system.string.create)
+  after a successful invariant render establishes the size. This keeps
+  the existing parser and writer contract. No new dependency is needed.
+  The warm path uses more retained input memory while a snapshot is alive.
+  Peak process memory and retained bytes were not measured.
+
+For this comparison the solution was already built. Each candidate rebuilt
+src/Cameo.Runtime/Cameo.Runtime.csproj then src/Cameo/Cameo.csproj with
+`dotnet build <project> -c Release --no-restore -p:BuildProjectReferences=false`.
+Use the publish and run commands in the reproduction record. SHA-256
+fingerprints for the measured binaries follow.
+
+| Build | Assembly | SHA-256 |
+|---|---|---|
+| Base | Cameo.Language | e282d8a5849f81daa65bc938274dd1ab0b4d06bbb1fa8c96d708431fff19bb3f |
+| Base | Cameo.Runtime | 6fba7bc426ac6c00c85c1260d840aae1394514576eabee6a33b47e8f134f28ce |
+| Candidate | Cameo.Language | f1d32ce666addf5e05839edac779712ac58aed917050a3703bdf5f94d05dd92f |
+| Candidate | Cameo.Runtime | 2b113ef829be396b4d217c4ae9db545e455b1db04b16ffcfad90258b2c5f204f |
+
+### Verification of CTPL-029 and CTPL-030
+
+Tree 6622b21c7b9f52b29152f66197dee65e91c95bf3 includes the tested sources
+and documentation before final measurement notes. Use the
+[Linux gate and Coverlet commands](../../docs/template-targets-verification.md#reproduce)
+with `|FullyQualifiedName~CameoGoAndEmbedPolishTests` appended inside the
+filter. The first targeted run expected Future.result in the hermetic
+profile. The test now checks its absence there and its presence in the
+sandboxed and full engines.
+
+The full gate passed 1,574 .NET tests with six existing build warnings.
+All 30 examples, the NexRT parity check, embedded checks, Rust tests,
+StrictDoc export and editor tests passed. The focused run passed 155.
+Both runs had zero failures and skips. The CLI produced the expected
+assignments and empty case from the cookbook. No Windows or macOS full
+suite was run.
+
+| Focused Coverlet class entries | Lines | Branches |
+|---|---:|---:|
+| Templates directory | 1125/1187 | 1113/1338 |
+| TemplateProjection.cs | 87/88 | 72/76 |
+| TemplateProgram.cs | 304/309 | 271/317 |
+| SchemaDecoderLib.cs | 168/272 | 130/253 |
+| StdlibRegistry.cs | 51/52 | 23/28 |
+| ScriptEngine.cs | 146/280 | 52/122 |
+
+The two template files are subsets of the directory. These are sums of
+Cobertura class entries. Coverage excludes benchmark processes and
+other assemblies in the full gate. The selected tests include 96 generated
+list cases with CsCheck seed `0000KOIPe0C6`, plus 48 Unicode draws and
+640 grammar cases. No additional continuous fuzz campaign ran. Six
+concurrent calls checked shared projection output. Concurrency scaling
+and performance on other operating systems are unmeasured.
+
+The targeted Stryker.NET 5.2.0 run used Windows SDK 11.0.101 and the
+[isolated archive procedure](../../docs/template-targets-verification.md#mutation-experiment)
+with 35 TemplateEngineTests, the default seed literal and the candidate
+Cameo.Runtime.dll. The initial range {6644..7147} produced no score because
+a mutation of the preceding pattern binding made the worker code fail to
+compile. In the temporary source only, insert
+`// Stryker disable once all : pattern binding is required for definite assignment`
+immediately above `if (op.Repeat is not { } loop)`, with matching indentation.
+Select from `if (rows.Length == 0)` to just before the final length check.
+The command from Checks was
+`dotnet stryker -p Cameo.csproj -m '**/TemplateProjection.cs{6743..7246}' -c 2 --configuration Release -r Json -r ClearText`.
+
+Eight of ten mutations were killed initially. A new test cancels at the last
+visible fragment before a silent loop. The rerun killed nine of ten (90%),
+including the removed cancellation check. The survivor changes the placeholder
+string for the empty branch, which cannot access a loop item in this plan.
+That explanation is based on inspection. This score covers the loop only.
+
+After the gate, the additional assertion and a public XML comment were
+included in tree 1d2aaf95ff6c62ed689d48da4ca3cf6faca18118. The two projects
+src/Cameo/Cameo.csproj and tests/Cameo.Tests/Cameo.Tests.csproj were rebuilt
+in dependency order using the Release command above. The focused coverage
+rerun again passed 155/155, with unchanged counts. No executable production
+logic changed after the full gate.
