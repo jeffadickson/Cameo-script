@@ -113,6 +113,20 @@ public sealed class ConfigTests
         Assert.Throws<ConfigException>(() => CameoTemplate.Check("{% include 'freq' %}", schema, parts));
     }
 
+    private sealed record Acquisition(int Samples, int Hz);
+
+    [Fact]
+    public void StructuralModelsBindOnceAndCheckByteRanges()
+    {
+        var options = CameoConfig.Resolve(Schema, ConfigSource.Parse("""{"samples":32,"hz":8}""")).Bind<Acquisition>();
+        var template = new StructuralTemplate<Acquisition,(string,ulong,int)>((p,i) => (i.Name, i.Offset, p.Samples / p.Hz));
+        Assert.Equal(("adc_2", 24UL, 4), template.Expand(options, "adc", 16, 3, 4)[2]);
+        Assert.Equal(("adc", 0UL, 4), template.Expand(options, "adc", 0).Single());
+        Assert.Throws<ConfigException>(() => template.Expand(options, "adc", ulong.MaxValue, 2, 1));
+        Assert.Throws<ConfigException>(() => template.Expand(options, "adc", 0, 2));
+        Assert.Throws<ConfigException>(() => template.Expand(options, "1", 0));
+    }
+
     // Shared acquisition schema.
     private static JsonObject Schema => JsonNode.Parse("""
         {"type":"object","properties":{"samples":{"type":"integer","minimum":1},"hz":{"type":"integer","minimum":1}},"required":["samples","hz"]}

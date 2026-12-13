@@ -809,3 +809,16 @@ RELATIONS:
   VALUE: tests/Cameo.Tests/CameoCommandTests.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/ConfigTests.cs
+
+[REQUIREMENT]
+UID: CCFG-009
+STATUS: Draft
+TITLE: Typed structural templates
+STATEMENT: >>>
+Host factories shall expand validated options into structured nodes in index order with checked byte offsets and bounded counts.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Config/StructuralTemplate.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/ConfigTests.cs
