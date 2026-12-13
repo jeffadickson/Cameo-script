@@ -66,7 +66,8 @@ public sealed class Lexer
     public static List<Token> Tokenize(string source, string fileName, bool cameo = false)
     {
         var lx = new Lexer(source, fileName, cameo, null);
-        var list = new List<Token>();
+        // Bound the initial estimate for large comments and string literals.
+        var list = new List<Token>(Math.Min(source.Length / 3, 1024));
         while (true)
         {
             Token t = lx.Next();
@@ -79,7 +80,8 @@ public sealed class Lexer
     {
         comments = new List<SourceComment>();
         var lx = new Lexer(source, fileName, cameo, comments);
-        var list = new List<Token>();
+        // Bound the initial estimate for large comments and string literals.
+        var list = new List<Token>(Math.Min(source.Length / 3, 1024));
         while (true)
         {
             Token t = lx.Next();
@@ -118,8 +120,10 @@ public sealed class Lexer
         {
             int s = _pos;
             while (char.IsAsciiLetterOrDigit(Cur) || Cur == '_') _pos++;
-            t.Text = _src.Substring(s, _pos - s);
-            t.Kind = Keywords.Contains(t.Text) ? TokenKind.Keyword : TokenKind.Name;
+            var word = _src.AsSpan(s, _pos - s);
+            bool keyword = Keywords.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(word, out var known);
+            t.Text = known ?? word.ToString();
+            t.Kind = keyword ? TokenKind.Keyword : TokenKind.Name;
         }
         else if (char.IsAsciiDigit(c) || (c == '.' && char.IsAsciiDigit(Peek())))
         {
@@ -695,6 +699,9 @@ public sealed class Lexer
         return parts;
     }
 
+    // Share only grammar-owned spellings. User identifiers are never interned.
+    private static readonly string[] SingleOperators = Ops1.Select(c => c.ToString()).ToArray();
+
     private string ReadOp()
     {
         if (_cameo && Cur == '~' && Peek() == '/' && _prev is { Kind: TokenKind.Op, Text: "=" or "!" } && _prev.End == _pos)
@@ -716,7 +723,8 @@ public sealed class Lexer
         char c = Cur;
         if (_cameo && c == '\u00C2' && Peek() == '\u00B1') { _pos += 2; return "±"; }
         if (_cameo && (c == '@' || c == '±')) { _pos++; return c.ToString(); }
-        if (Ops1.IndexOf(c) >= 0) { _pos++; return c.ToString(); }
+        int index = Ops1.IndexOf(c);
+        if (index >= 0) { _pos++; return SingleOperators[index]; }
         throw Error($"unexpected character '{c}'");
     }
 }

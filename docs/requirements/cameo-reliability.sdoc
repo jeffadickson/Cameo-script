@@ -1704,3 +1704,80 @@ RELATIONS:
   VALUE: docs/cookbook.md
 - TYPE: File
   VALUE: examples/template-host/Program.cs
+
+[REQUIREMENT]
+UID: CAMEO-ALLOC-001
+STATUS: Draft
+TITLE: Measure and enforce managed allocation ceilings
+STATEMENT: >>>
+Benchmark checked outputs for named workloads under warmed Release conditions. Fail the check on missing or exceeded byte ceilings or an invalid workload. Collect allocation stacks separately from the counter run and identify process-wide measurements.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: benchmarks/allocations/Program.cs
+- TYPE: File
+  VALUE: benchmarks/allocations/Profile.cs
+- TYPE: File
+  VALUE: benchmarks/allocations/README.md
+
+[REQUIREMENT]
+UID: CAMEO-ALLOC-002
+STATUS: Draft
+TITLE: Reduce repeated startup and front-end allocation
+STATEMENT: >>>
+Reserve known library capacity without exposing additional capabilities or overwriting existing globals. Isolate token stream edits and preserve parsing, checked types and execution outcomes under reuse.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Runtime/Table.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/StdlibRegistry.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/AllocationRegressionTests.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/CollectionsLib.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/FloatArrayLib.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/FutureLib.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/MathLib.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/QueryLib.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/ResultLib.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/StringLib.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/TableLib.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Syntax/Ast.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Syntax/Lexer.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Syntax/Parser.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Types/TypeChecker.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoGoAndEmbedPolishTests.cs
+- TYPE: File
+  VALUE: benchmarks/allocations/Program.cs
+
+[REQUIREMENT]
+UID: CAMEO-ALLOC-003
+STATUS: Draft
+TITLE: Avoid per-scalar document and evaluation allocations
+STATEMENT: >>>
+Retain JSON pointers, byte locations and duplicate diagnostics. Checks of type-only array items shall preserve the verdict and the detailed failure behavior of full validation. Unknown and constrained item shapes shall continue through the standard evaluator.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigSource.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigSchema.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/CompiledConfigSchema.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CompiledConfigTests.cs
+- TYPE: File
+  VALUE: benchmarks/allocations/README.md

@@ -247,6 +247,16 @@ checks the final object, including defaults. Zero, false and a permitted
 null all count as present. These constraints survive standard schema export.
 They do not alter merge precedence or the types used in templates.
 
+## Allocation behavior
+
+Parsing scans source locations before constructing one shared JSON document.
+The input tree still belongs to the caller. Compiled plans can check simple
+top-level arrays of strings, booleans or nulls directly on the serialized
+values. JsonSchema.Net checks the remaining constraints. An item mismatch or
+additional item constraint uses the complete schema for that check.
+See the [measurements](../benchmarks/allocations/README.md) for the setup
+cost, per-document savings and supported workloads.
+
 ## Repeated documents in .NET
 
 Use `var plan = ConfigSchema.Compile(schema);` once, then call

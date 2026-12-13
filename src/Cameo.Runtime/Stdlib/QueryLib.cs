@@ -64,7 +64,7 @@ public static class QueryLib
         L.Register(t, "minby", static (ref CallContext c) => c.Return(Extreme(c.L, c.CheckTable(0), c.CheckFunction(1), min: true)));
         L.Register(t, "maxby", static (ref CallContext c) => c.Return(Extreme(c.L, c.CheckTable(0), c.CheckFunction(1), min: false)));
 
-        var q = new Table();
+        var q = new Table(0, 32);
         L.Register(q, "from", static (ref CallContext c) =>
         {
             if (c[0].O is LuaQuery existing) return Q(ref c, existing.Items);

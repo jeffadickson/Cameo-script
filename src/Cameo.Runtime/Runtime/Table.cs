@@ -364,6 +364,13 @@ public sealed class Table
         }
     }
 
+    // Bootstrap can reserve before installing libraries. A host may already
+    // have supplied globals, in which case normal growth preserves them.
+    internal void ReserveEmptyHash(int capacity)
+    {
+        if (_entries is null) InitHash(capacity);
+    }
+
     private void InitHash(int capacity)
     {
         int size = 4;

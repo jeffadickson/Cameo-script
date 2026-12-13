@@ -166,6 +166,102 @@ public sealed class CompiledConfigTests
     }
 
     [Fact]
+    public void PrimitiveArrayVerdictsMatchFullSchemaValidation()
+    {
+        var schema = JsonNode.Parse("""
+            {"type":"object","required":["labels"],"properties":{
+              "labels":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":2,"uniqueItems":true},
+              "flags":{"type":"array","items":{"type":"boolean"}},
+              "holes":{"type":"array","items":{"type":"null"}},
+              "codes":{"type":"array","items":{"type":"string","minLength":3}},
+              "records":{"type":"array","items":{"type":"object","properties":{"value":{"type":"integer","default":1}}}}
+            }}
+            """)!.AsObject();
+        var plan = ConfigSchema.Compile(schema);
+        void Compare(string text)
+        {
+            var input = ConfigSource.Parse(text, "arrays.json");
+            CameoConfig expected;
+            try { expected = CameoConfig.Resolve(schema, input); }
+            catch (ConfigException error)
+            {
+                Assert.Equal(error.Issues, Assert.Throws<ConfigException>(() => plan.Resolve(input)).Issues);
+                return;
+            }
+            Assert.Equal(expected.Json, plan.Resolve(input).Json);
+        }
+
+        foreach (var invalid in new[] { "{}", """{"labels":false}""", """{"labels":[]}""",
+            """{"labels":["a","a"]}""", """{"labels":["a","b","c"]}""",
+            """{"labels":["a"],"codes":["ab"]}""", """{"labels":["a"],"holes":[false]}""",
+            """{"labels":["a"],"flags":[null]}""", """{"labels":["a"],"records":[{"x":1}]}""" })
+        {
+            Assert.Throws<ConfigException>(() => plan.Resolve(ConfigSource.Parse(invalid)));
+            Compare(invalid);
+        }
+        string[] values = ["null", "true", "false", "17", "\"α\"", "\"\"", "[]", "{}", "\"\\u0061\""];
+        Gen.Int[0, 65535].Sample(bits =>
+        {
+            string label = values[bits % values.Length];
+            string flag = values[(bits / values.Length) % values.Length];
+            Compare("{\"labels\":[\"a\"," + label + "],\"flags\":[true,false," + flag + "]}");
+        }, iter: 256, threads: 1, seed: Properties.Prop.Seeds.CsCheckSeed);
+
+        var valid = ConfigSource.Parse("""{"labels":["a"],"flags":[true,false],"holes":[null],"records":[{}]}""");
+        Assert.Equal("""{"flags":[true,false],"holes":[null],"labels":["a"],"records":[{"value":1}]}""",
+            plan.Resolve(valid).Json);
+    }
+
+    [Theory]
+    [InlineData("string", "\"value\"", "42")]
+    [InlineData("boolean", "false", "\"true\"")]
+    [InlineData("null", "null", "false")]
+    public void PrimitiveArraysRejectWrongTypesAndStayBelowTheFullEvaluator(string type, string good, string bad)
+    {
+        // Cover an entirely wrong array even when no later property can
+        // trigger a fallback. A constrained string must never be specialized.
+        var schema = JsonNode.Parse("""
+            {"type":"object","properties":{"values":{"type":"array","items":{"type":"string"}}}}
+            """)!.AsObject();
+        schema["properties"]!["values"]!["items"]!["type"] = type;
+        var single = ConfigSchema.Compile(schema);
+        var invalid = ConfigSource.Parse("{\"values\":[" + bad + "]}");
+        Assert.Throws<ConfigException>(() => single.Resolve(invalid));
+
+        // Missing optional arrays must not force the full per-element path.
+        // Measure the same parsed input on the same thread after warm-up.
+        schema["properties"]!["optional"] = schema["properties"]!["values"]!.DeepClone();
+        var plan = ConfigSchema.Compile(schema);
+        var source = ConfigSource.Parse("{\"values\":[" + string.Join(",", Enumerable.Repeat(good, 512)) + "]}");
+        var expected = CameoConfig.Resolve(schema, source).Json;
+        Assert.Equal(expected, plan.Resolve(source).Json);
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        var actual = plan.Resolve(source);
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        start = GC.GetAllocatedBytesForCurrentThread();
+        var reference = CameoConfig.Resolve(schema, source);
+        long full = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.Equal(reference.Json, actual.Json);
+        Assert.True(bytes < full / 2, $"Expected a substantial saving for {type}: {bytes} vs {full} B");
+    }
+
+    [Fact]
+    public void SharedJsonBackingPreservesPointersAndIndependentSnapshots()
+    {
+        var input = ConfigSource.Parse("{\n  \"α/~\": [1.2500,\"\\u00e9\",null]\n}", "source.json");
+        var at = input.Origins["/α~1~0/1"];
+        Assert.Equal((2, 19), (at.Line, at.Column));
+        Assert.Equal("1.2500", input.Root["α/~"]![0]!.ToJsonString());
+        Assert.Equal("é", (string?)input.Root["α/~"]![1]);
+        var copy = input.Root.DeepClone();
+        copy["α/~"]![0] = 2;
+        Assert.Equal(1.25m, (decimal)input.Root["α/~"]![0]!);
+        var duplicate = Assert.Throws<ConfigException>(() =>
+            ConfigSource.Parse("""{"a":[{"b":1,"\u0062":2}]}"""));
+        Assert.Equal("/a/0/b", Assert.Single(duplicate.Issues).Path);
+    }
+
+    [Fact]
     public void MalformedSchemaFailsAtCompilation()
     {
         Assert.Throws<ArgumentNullException>(() => ConfigSchema.Compile(null!));

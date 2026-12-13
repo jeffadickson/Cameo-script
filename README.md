@@ -43,6 +43,14 @@ and [report batch](examples/30-async-reports.cameo). Compose work with
 and use `TaskScope.joinAll` to collect failures from every child.
 See [recipe 11](docs/cookbook.md#11-build-a-batch-of-reports).
 
+## Allocation budgets
+
+The [managed allocation suite](benchmarks/allocations/README.md) checks
+per-operation byte ceilings for the compiler, runtime, tooling, configuration,
+templates and engineering adapters. Capture EventPipe allocation stacks in
+a separate run to investigate regressions. The embedded C++ runtime retains
+its independent zero-heap checks.
+
 ## Highlights
 
 - **Cameo 1.0 typed & functional surface**: `fn` (with default parameters and compile-time named arguments), `let`/`var`, braced blocks, immutable-by-default `record` (with structural equality/hashing, auto-freeze, `expr with { ... }` copy-update, and explicit `mut record` opt-in), algebraic discriminated `union` types, structural & nominal `interface`, `enum`, expression-position `if`, exhaustive `match` (unions, enums, `Result<T, E>`, booleans, `a..=b`/`a..b` ranges, record destructuring, OR-patterns, `is Type(binding)`, `if` guards), pipelines `|>` with `_` placeholder, forward composition `>>`, complete `Result<T, E>` and `List<T>` functional combinators, `try`/`catch`, `using`, `??`, `?.`, `/regex/flags`, `export`/`import`, 0-based `List<T>` / `FloatArray` / tuples / half-open slicing `x[a:b]`, `Dict<K, V>` (`#{...}`), `Set<T>` (`#[...]`), multi-clause comprehensions, `in`/`!in`, `cameo fmt [--check]`, and built-in `cameo lsp`.

@@ -43,6 +43,9 @@ public static class StdlibRegistry
         L.AllowDebug = openDebug;
         L.IsHermetic = hermetic;
         L.IsSandboxed = sandboxed;
+        // Full engines install 105–125 globals and then extend several
+        // modules. Reserve for the final profile without changing bare states.
+        L.Globals.ReserveEmptyHash(libraries == CameoLibraries.Standard ? 64 : 128);
         BaseLib.Open(L, sandboxed, hermetic);
         CoroutineLib.Open(L);
         StringLib.Open(L);
@@ -101,8 +104,9 @@ public static class StdlibRegistry
         }
         // Both worker lookup maps receive hundreds of entries in one pass.
         // Reserve on library open only, leaving bare LuaState instances small.
-        L.StdPaths.EnsureCapacity(512);
-        L.StdByPath.EnsureCapacity(512);
+        int pathCount = libraries == CameoLibraries.All ? 700 : 512;
+        L.StdPaths.EnsureCapacity(pathCount);
+        L.StdByPath.EnsureCapacity(pathCount);
         L.SnapshotStdlib();
     }
 }

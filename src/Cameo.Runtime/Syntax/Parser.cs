@@ -13,8 +13,8 @@ public sealed partial class Parser
     private int _p;
 
     // Only assembly-owned declaration resources may use this path. Token
-    // objects are read-only during declaration parsing. Each parse needs its
-    // own list because nested generic closers may replace individual slots.
+    // objects are read-only. Borrow the list until a generic closer split
+    // or other rewrite calls PrepareTokenMutation, as parser probes do.
     internal sealed class PreludeSource(string source, string file)
     {
         private readonly Parser template = new(source, file);
@@ -30,7 +30,8 @@ public sealed partial class Parser
             _toks = Lexer.Tokenize(source, fileName, expressionFunctions, out _comments);
         else
         {
-            _toks = new(template._toks);
+            _toks = template._toks;
+            _borrowedTokens = true;
             _comments = new(template._comments);
         }
     }

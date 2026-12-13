@@ -16,7 +16,8 @@ public closed class TypeNode : Node { }
 /// <summary>A (possibly dotted, possibly generic) type name: <c>string</c>, <c>Foo.Bar&lt;T&gt;</c>.</summary>
 public sealed class NameTypeNode : TypeNode
 {
-    public List<string> Names = new();
+    // Most built-in declarations use single-component names.
+    public List<string> Names = new(1);
     public List<TypeNode>? TypeArgs;
     public string FullName => string.Join(".", Names);
 }

@@ -151,7 +151,10 @@ public static class ConfigSchema
             var errors = data.CheckKeys(spec).ToList();
             void Defaults(JsonNode? value, JsonObject node, string path)
             {
-                if (value is JsonArray list && node["items"] is JsonObject item)
+                // Scalar schemas cannot introduce nested defaults. Avoid
+                // materializing each element of a lazily parsed array.
+                if (value is JsonArray list && node["items"] is JsonObject item &&
+                    (item.ContainsKey("properties") || item.ContainsKey("items")))
                     for (int i = 0; i < list.Count; i++)
                         if (list[i] is JsonObject or JsonArray)
                             Defaults(list[i], item, ConfigSource.Child(path, i.ToString()));
@@ -200,7 +203,7 @@ public static class ConfigSchema
             EvaluationResults result;
             lock (validator)
             {
-                if (errors.Count == 0 && validator.Evaluate(instance,
+                if (errors.Count == 0 && (plan?.VerdictValidator(instance) ?? validator).Evaluate(instance,
                     new EvaluationOptions { OutputFormat = OutputFormat.Flag }).IsValid) return data;
                 result = validator.Evaluate(instance, new EvaluationOptions { OutputFormat = OutputFormat.List });
             }

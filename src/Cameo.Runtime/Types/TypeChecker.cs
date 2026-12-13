@@ -1330,6 +1330,15 @@ public sealed partial class TypeChecker
         _ => null,
     };
 
+    // Keep capturing LINQ lambdas out of the hot recursive resolver. Most
+    // nodes are simple names and never need a sequence of type arguments.
+    private List<TType> ResolveTypes(List<TypeNode> nodes, Scope scope)
+    {
+        var types = new List<TType>(nodes.Count);
+        foreach (var node in nodes) types.Add(ResolveType(node, scope));
+        return types;
+    }
+
     private TType ResolveType(TypeNode node, Scope scope)
     {
         System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack(); // deep nesting becomes an error, not a crash
@@ -1340,12 +1349,12 @@ public sealed partial class TypeChecker
             case ArrayTypeNode a:
                 return new ArrayType(ResolveType(a.Element, scope));
             case TupleTypeNode t:
-                return new TupleType(t.Elements.Select(e => ResolveType(e, scope)).ToList());
+                return new TupleType(ResolveTypes(t.Elements, scope));
             case MapTypeNode m:
                 return new MapType(ResolveType(m.Key, scope), ResolveType(m.Value, scope));
             case UnionTypeNode u:
                 {
-                    var ms = u.Members.Select(e => ResolveType(e, scope)).ToList();
+                    var ms = ResolveTypes(u.Members, scope);
                     CheckUnionValid(u, ms);
                     if (ms.Any(IsNil) || ms.Any(IsAny) || ms.Any(IsUnknown)) return MakeUnion(ms);
                     // keep declared members as written (no literal widening needed)
@@ -1558,7 +1567,7 @@ public sealed partial class TypeChecker
         }
         if (n.TypeArgs != null)
         {
-            var args = n.TypeArgs.Select(a => ResolveType(a, scope)).ToList();
+            var args = ResolveTypes(n.TypeArgs, scope);
             if (IsDimensionableUnitsRecord(t))
             {
                 var qrec = (RecordType)t;
@@ -1622,7 +1631,10 @@ public sealed partial class TypeChecker
             s = new Scope(scope);
             ft.TypeParams = DeclareTypeParams(f.TypeParams, s);
         }
-        bool anyName = f.Params.Any(p => !string.IsNullOrEmpty(p.Name));
+        // Signature sizes are known before resolving the argument types.
+        ft.Params.Capacity = ft.Optional.Capacity = f.Params.Count;
+        ft.Returns.Capacity = f.Returns.Count;
+        bool anyName = f.Params.Exists(static p => !string.IsNullOrEmpty(p.Name));
         if (anyName) ft.ParamNames = new List<string?>(f.Params.Count);
         foreach (ParamTypeNode p in f.Params)
         {

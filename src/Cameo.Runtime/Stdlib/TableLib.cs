@@ -7,7 +7,7 @@ public static class TableLib
 {
     public static void Open(LuaState L)
     {
-        var t = new Table();
+        var t = new Table(0, 64);
         L.Register(t, "insert", Insert);
         L.Register(t, "remove", Remove);
         L.Register(t, "concat", Concat);

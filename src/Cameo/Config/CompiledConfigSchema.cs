@@ -13,6 +13,29 @@ public sealed class CompiledConfigSchema
     internal string Contract { get; }
     internal JsonSchema Validator { get; }
     internal ConfigUnits? Units { get; }
+    private readonly JsonSchema? arrayValidator;
+    private readonly (string Key, JsonValueKind Kind)[] arrayChecks;
+
+    // A plain string/boolean/null item has exactly one constraint. Check it on
+    // the already serialized instance without an evaluation object per item.
+    // JsonSchema.Net still checks every other keyword, including uniqueItems.
+    // Keep the full validator for mismatches and detailed diagnostics.
+    internal JsonSchema VerdictValidator(JsonElement instance)
+    {
+        if (arrayValidator is null) return Validator;
+        foreach (var (key, kind) in arrayChecks)
+        {
+            if (!instance.TryGetProperty(key, out var array)) continue;
+            if (array.ValueKind != JsonValueKind.Array) return Validator;
+            foreach (var item in array.EnumerateArray())
+            {
+                if (item.ValueKind == kind) continue;
+                if (kind == JsonValueKind.True && item.ValueKind == JsonValueKind.False) continue;
+                return Validator;
+            }
+        }
+        return arrayValidator;
+    }
 
     internal CompiledConfigSchema(JsonObject schema)
     {
@@ -20,8 +43,28 @@ public sealed class CompiledConfigSchema
         try
         {
             spec = ConfigSchema.Closed(schema);
-            Contract = ConfigSchema.Standard(spec).ToJsonString();
+            var standard = ConfigSchema.Standard(spec);
+            Contract = standard.ToJsonString();
             Validator = JsonSchema.FromText(Contract);
+            // Only specialize top-level arrays with a type-only item schema.
+            // Work on the private projection after capturing the full contract.
+            List<(string, JsonValueKind)>? checks = null;
+            foreach (var (key, field) in standard["properties"]!.AsObject())
+            {
+                if (field?["items"] is not JsonObject { Count: 1 } item) continue;
+                var kind = (string?)item["type"] switch
+                {
+                    "string" => JsonValueKind.String,
+                    "boolean" => JsonValueKind.True,
+                    "null" => JsonValueKind.Null,
+                    _ => JsonValueKind.Undefined
+                };
+                if (kind == JsonValueKind.Undefined) continue;
+                (checks ??= []).Add((key, kind));
+                field.AsObject().Remove("items");
+            }
+            arrayChecks = checks?.ToArray() ?? [];
+            if (checks != null) arrayValidator = JsonSchema.FromText(standard.ToJsonString());
             Units = ConfigUnits.HasUnits(spec) ? new ConfigUnits() : null;
         }
         catch (Exception e) when (e is OverflowException or JsonSchemaException or JsonException or InvalidOperationException or FormatException or ArgumentException)

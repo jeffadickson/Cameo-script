@@ -45,10 +45,21 @@ public sealed record ConfigSource(string File, JsonObject Root, IReadOnlyDiction
         try
         {
             var reader = new Utf8JsonReader(data);
-            JsonNode? Read(ref Utf8JsonReader r, string path, int offset)
+            // Scan for origins and duplicates first. Materialize one document
+            // below so scalar tokens share JSON storage instead of each owning
+            // a separate JsonDocument, metadata buffer and UTF-8 payload.
+            void Scan(ref Utf8JsonReader r, string path, int offset)
             {
                 // Advance monotonically, counting UTF-8 byte columns like JsonException.
                 while (cursor < offset) if (data[cursor++] == 10) { line++; start = cursor; }
+                // Only estimate after seeing a substantial document. A bounded
+                // comma count avoids repeated dictionary growth for flat lists.
+                // Quoted commas can overestimate but never affect parsing.
+                if (origins.Count == 32 && data.Length >= 512)
+                {
+                    int separators = data.AsSpan(0, Math.Min(data.Length, 16_384)).Count((byte)',');
+                    origins.EnsureCapacity(Math.Min(512, separators + 2));
+                }
                 var at = new ConfigOrigin(file, line, offset - start + 1);
                 if (!origins.TryAdd(path, at))
                 {
@@ -58,30 +69,26 @@ public sealed record ConfigSource(string File, JsonObject Root, IReadOnlyDiction
                 }
                 if (r.TokenType == JsonTokenType.StartObject)
                 {
-                    var obj = new JsonObject();
                     while (r.Read() && r.TokenType != JsonTokenType.EndObject)
                     {
                         int key = (int)r.TokenStartIndex;
                         string name = r.GetString()!;
                         if (!r.Read()) throw new JsonException();
-                        obj.Add(name, Read(ref r, Child(path, name), key));
+                        Scan(ref r, Child(path, name), key);
                     }
-                    return obj;
                 }
-                if (r.TokenType == JsonTokenType.StartArray)
+                else if (r.TokenType == JsonTokenType.StartArray)
                 {
-                    var array = new JsonArray();
+                    int index = 0;
                     while (r.Read() && r.TokenType != JsonTokenType.EndArray)
-                        array.Add(Read(ref r, Child(path, array.Count.ToString()), (int)r.TokenStartIndex));
-                    return array;
+                        Scan(ref r, Child(path, (index++).ToString()), (int)r.TokenStartIndex);
                 }
-                return JsonNode.Parse(ref r);
             }
             if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
                 throw new ConfigException(new ConfigIssue("CC003", "", "Expected an object root", file));
-            var root = (JsonObject)Read(ref reader, "", (int)reader.TokenStartIndex)!;
+            Scan(ref reader, "", (int)reader.TokenStartIndex);
             if (reader.Read()) throw new JsonException();
-            return new(file, root, origins);
+            return new(file, JsonNode.Parse(data)!.AsObject(), origins);
         }
         catch (JsonException ex)
         {
@@ -96,7 +103,10 @@ public sealed record ConfigSource(string File, JsonObject Root, IReadOnlyDiction
         var errors = new List<ConfigIssue>();
         void Walk(JsonNode? node, JsonObject spec, string path)
         {
-            if (node is JsonArray list && spec["items"] is JsonObject item)
+            // Only containers can have declared child keys. Element type
+            // mismatches remain the responsibility of schema validation.
+            if (node is JsonArray list && spec["items"] is JsonObject item &&
+                (item.ContainsKey("properties") || item.ContainsKey("items")))
                 for (int i = 0; i < list.Count; ++i)
                     if (list[i] is JsonObject or JsonArray)
                         Walk(list[i], item, Child(path, i.ToString()));

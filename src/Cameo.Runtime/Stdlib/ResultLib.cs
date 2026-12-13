@@ -286,7 +286,7 @@ internal static class ResultLib
 
         // Keep ordinary module edits away from instance dispatch. Lowered try
         // trusts the instance tag check before retyping an error-only result.
-        var module = new Table();
+        var module = new Table(0, 32);
         foreach (var entry in methods.Pairs()) module.Set(entry.Key, entry.Value);
         state.Globals.SetStr("Result", Value.FromTable(module));
         state.Register(state.Globals, "ok", (ref CallContext c) => Create(ref c, meta, true));

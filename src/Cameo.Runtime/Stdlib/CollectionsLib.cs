@@ -373,7 +373,7 @@ public static class CollectionsLib
 
     private static void OpenList(LuaState L)
     {
-        var lib = new Table();
+        var lib = new Table(0, 64);
         L.Register(lib, "new", static (ref CallContext c) =>
         {
             int cap = c.IsNoneOrNil(0) ? 0 : (int)Math.Clamp(c.CheckInt(0), 0, 1 << 24);
@@ -1192,7 +1192,7 @@ public static class CollectionsLib
 
     private static void OpenDict(LuaState L)
     {
-        var lib = new Table();
+        var lib = new Table(0, 32);
         L.Register(lib, "new", static (ref CallContext c) =>
         {
             int cap = c.IsNoneOrNil(0) ? 0 : (int)Math.Clamp(c.CheckInt(0), 0, 1 << 24);
@@ -1463,7 +1463,7 @@ public static class CollectionsLib
 
     private static void OpenSet(LuaState L)
     {
-        var lib = new Table();
+        var lib = new Table(0, 32);
         L.Register(lib, "new", static (ref CallContext c) =>
         {
             int cap = c.IsNoneOrNil(0) ? 0 : (int)Math.Clamp(c.CheckInt(0), 0, 1 << 24);
