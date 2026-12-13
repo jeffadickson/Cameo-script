@@ -21,6 +21,25 @@ public sealed class ConfigTests
         Assert.Throws<ConfigException>(() => ConfigSchema.Validate(ConfigSource.Parse("""{"hz":2,"samples":4}"""), spec));
     }
 
+    [Fact]
+    public void HermeticRootIsCheckedAndBound()
+    {
+        var source = CameoConfig.Evaluate("""
+            record Capture {
+                samples: integer
+                hz: integer
+            }
+            return Capture { samples = 960, hz = 48000 }
+            """);
+        var value = CameoConfig.Resolve(Schema, source);
+        Assert.Equal("""{"hz":48000,"samples":960}""", value.Json);
+        Assert.Equal(960, value.Bind<Dictionary<string, int>>()["samples"]);
+        Assert.Throws<ConfigException>(() => CameoConfig.Evaluate("return os.time()"));
+        Assert.Throws<ConfigException>(() => CameoConfig.Evaluate("while true { }", steps: 100));
+        Assert.Throws<ConfigException>(() => CameoConfig.Evaluate("return 1, 2"));
+        Assert.NotNull(CameoCommands.Parse(["config", "check"]).Error);
+    }
+
     // Shared acquisition schema.
     private static JsonObject Schema => JsonNode.Parse("""
         {"type":"object","properties":{"samples":{"type":"integer","minimum":1},"hz":{"type":"integer","minimum":1}},"required":["samples","hz"]}

@@ -22,6 +22,8 @@ public static partial class CameoCommands
         new("cameo.lib.docs", "lib docs <module> [project]", nameof(CameoLibDocsCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.lib.pack", "lib pack <module> <output> [project]", nameof(CameoLibPackCommand), CameoUndoPolicy.ScriptOwned),
         new("cameo.lib.install", "lib install <archive> [project]", nameof(CameoLibInstallCommand), CameoUndoPolicy.ScriptOwned),
+        new("cameo.config.check", "config check <schema.json> <input>", nameof(CameoConfigCheckCommand), CameoUndoPolicy.NotApplicable),
+        new("cameo.config.export", "config export <schema.json> <input>", nameof(CameoConfigExportCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.lsp", "lsp", nameof(CameoLspCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.test", "test [--json] [--timeout <seconds>] <file.cameo>...", nameof(CameoTestCommand), CameoUndoPolicy.ScriptOwned),
         new("cameo.help", "--help", nameof(CameoHelpCommand), CameoUndoPolicy.NotApplicable),
@@ -51,6 +53,10 @@ public static partial class CameoCommands
         if(args[0]=="lib" && args.Count >= 2 && args[1]=="install")
             return args.Count is 3 or 4 ? new(new CameoLibInstallCommand(args[2], args.Count == 4 ? args[3] : "."),null) : Invalid("Expected lib install <archive> [project]");
         if(args[0]=="lib") return Invalid("Expected a library subcommand. See cameo --help.");
+        if(args.Count >= 2 && args[0]=="config" && args[1]=="check")
+            return args.Count == 4 ? new(new CameoConfigCheckCommand(args[2], args[3]),null) : Invalid("Expected config check <schema.json> <input>");
+        if(args.Count >= 2 && args[0]=="config" && args[1]=="export")
+            return args.Count == 4 ? new(new CameoConfigExportCommand(args[2], args[3]),null) : Invalid("Expected config export <schema.json> <input>");
         if(args[0]=="lsp") return args.Count==1 ? new(new CameoLspCommand(),null) : Invalid("lsp takes no arguments");
         if(args[0]=="test") return ParseTest(args);
         if(args[0]=="dump") return ParseDump(args);

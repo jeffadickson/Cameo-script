@@ -679,3 +679,24 @@ RELATIONS:
   VALUE: src/Cameo/Config/ConfigSchema.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/ConfigTests.cs
+
+[REQUIREMENT]
+UID: CCFG-003
+STATUS: Draft
+TITLE: Hermetic configuration execution
+STATEMENT: >>>
+Cameo shall evaluate one checked root with a step budget and no ambient module roots, validate it and share an immutable deterministic result between CLI and .NET.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Config/CameoConfig.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Parse.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Execute.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommandModels.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoCommandTests.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/ConfigTests.cs

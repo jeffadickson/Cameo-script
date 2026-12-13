@@ -15,6 +15,12 @@ public static partial class CameoCommands
         Converters={new JsonStringEnumConverter()}
     };
 
+    private static CameoCommandResult CheckConfig(CameoConfigCheckCommand request)
+    {
+        _ = CameoConfig.Load(request.Schema, request.Input);
+        return new(0, [], "Configuration valid\n");
+    }
+
     private static CameoCommandResult Fail(string code,string message,string? file=null,int exit=2) =>
         new(exit,[new(code,message,file)]);
 
@@ -60,6 +66,10 @@ public static partial class CameoCommands
                     return new(0, [], LibraryPackage.Pack(request.Project, request.Module, request.Output) + "\n");
                 case CameoLibInstallCommand request:
                     return new(0, [], LibraryPackage.Install(request.Project, request.Archive) + "\n");
+                case CameoConfigCheckCommand request:
+                    return CheckConfig(request);
+                case CameoConfigExportCommand request:
+                    return new(0, [], CameoConfig.Load(request.Schema, request.Input).Json + "\n");
                 case CameoLspCommand:
                 {
                     using Stream stdin = Console.OpenStandardInput();
@@ -131,6 +141,11 @@ public static partial class CameoCommands
                     return ExecuteEval(eval, output, error, outputBytes, errorBytes, input);
                 default:return Fail("CAMEOCLI002","A supported typed command is required");
             }
+        }
+        catch (ConfigException problem)
+        {
+            return new(1, problem.Issues.Select(i => new CameoDiagnostic(i.Code,
+                $"{i.Path} {i.Message}", i.File, i.Line, i.Column)).ToArray());
         }
         catch (InvalidDataException invalid)
         {

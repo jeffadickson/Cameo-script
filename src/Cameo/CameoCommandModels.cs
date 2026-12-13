@@ -176,3 +176,9 @@ public sealed record CameoLibPackCommand(string Module, string Output, string Pr
 
 /// <summary>Request for <c>cameo lib install &lt;archive&gt; [project]</c>.</summary>
 public sealed record CameoLibInstallCommand(string Archive, string Project) : CameoCommand;
+
+/// <summary>Typed request for <c>cameo config check</c>.</summary>
+public sealed record CameoConfigCheckCommand(string Schema, string Input) : CameoCommand;
+
+/// <summary>Typed request for <c>cameo config export</c>.</summary>
+public sealed record CameoConfigExportCommand(string Schema, string Input) : CameoCommand;
