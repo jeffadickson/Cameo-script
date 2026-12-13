@@ -7,6 +7,9 @@ namespace Cameo;
 /// <summary>Closed JSON Schema subset with defaults and named, cross-field checks.</summary>
 public static class ConfigSchema
 {
+    /// <summary>Capture and check a schema for repeated resolution. Later edits require a new compilation.</summary>
+    public static CompiledConfigSchema Compile(JsonObject schema) => new(schema);
+
     /// <summary>Normalize a copy and reject unsupported keywords rather than ignoring a misspelled constraint.</summary>
     public static JsonObject Closed(JsonObject schema)
     {

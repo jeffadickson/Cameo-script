@@ -1594,3 +1594,18 @@ RELATIONS:
   VALUE: benchmarks/templates/RenderProfile.cs
 - TYPE: File
   VALUE: benchmarks/templates/README.md
+
+[REQUIREMENT]
+UID: CCFG-PLAN-001
+STATUS: Draft
+TITLE: Snapshot a configuration schema
+STATEMENT: >>>
+Compilation shall reject unsupported keywords and isolate resolution from subsequent caller edits to constraints and defaults.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Config/CompiledConfigSchema.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CompiledConfigTests.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigSchema.cs

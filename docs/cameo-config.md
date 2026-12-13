@@ -246,3 +246,11 @@ matches when both are present. The underlying JsonSchema.Net evaluator
 checks the final object, including defaults. Zero, false and a permitted
 null all count as present. These constraints survive standard schema export.
 They do not alter merge precedence or the types used in templates.
+
+## Repeated documents in .NET
+
+Use `var plan = ConfigSchema.Compile(schema);` once, then call
+`plan.Resolve(input)` with each new `ConfigSource`. Compilation captures
+a private copy. Editing the original schema affects only future compilations.
+Each resolved snapshot has independent data and origins. One-off callers can
+continue using `CameoConfig.Resolve(schema, input)`.
