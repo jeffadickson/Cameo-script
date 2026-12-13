@@ -1,0 +1,35 @@
+{
+  "Cameo template": {
+    "prefix": "template",
+    "body": [
+      "#!cameo",
+      "$0"
+    ]
+  },
+  "For each item": {
+    "prefix": "for",
+    "body": [
+      "{for ${1:item} in ${2:items}}",
+      "    {$1.${3:name}}",
+      "{end}"
+    ]
+  },
+  "Conditional": {
+    "prefix": "if",
+    "body": [
+      "{if ${1:enabled}}",
+      "    $2",
+      "{else}",
+      "    $3",
+      "{end}"
+    ]
+  },
+  "Partial": {
+    "prefix": "include",
+    "body": "{include \"${1:name}\"}"
+  },
+  "SI quantity": {
+    "prefix": "si",
+    "body": "{${1:frequency}:.${2:2}si}${3:Hz}"
+  }
+}

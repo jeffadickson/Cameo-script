@@ -2,6 +2,33 @@
   "scopeName": "text.cameot",
   "patterns": [
     {
+      "name": "meta.expression.cameot",
+      "begin": "\\{(?![\\{%])",
+      "end": "\\}",
+      "patterns": [
+        {
+          "name": "keyword.control.cameot",
+          "match": "\\b(for|in|if|else|end|include)\\b"
+        },
+        {
+          "name": "string.quoted.double.cameot",
+          "match": "\"[^\"]*\""
+        },
+        {
+          "name": "constant.numeric.format.cameot",
+          "match": ":\\s*(?:,|[0-9]{0,2}(?:\\.[0-9]{1,2})?(?:eng|si|f|e|%))"
+        },
+        {
+          "name": "keyword.operator.cameot",
+          "match": "[.!]"
+        },
+        {
+          "name": "variable.other.cameot",
+          "match": "[A-Za-z_][A-Za-z_0-9]*"
+        }
+      ]
+    },
+    {
       "name": "meta.output.cameot",
       "begin": "\\{\\{-?",
       "end": "-?\\}\\}",

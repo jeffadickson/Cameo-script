@@ -1,1 +1,1 @@
-{{ samples }} samples at {{ hz }} Hz take {{ ms }} ms.
+{samples:,} samples at {hz} Hz take {ms:.2f} ms.

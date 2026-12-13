@@ -45,6 +45,31 @@ public static partial class CameoTemplate
                 }
                 return current;
             }
+            if (text.Length > 1_048_576) throw Error("Template exceeds 1 Mi characters", origin);
+            bool marked = text.StartsWith("#!cameo\n", StringComparison.Ordinal) || text.StartsWith("#!cameo\r\n", StringComparison.Ordinal);
+            bool liquid = text.StartsWith("#!liquid\n", StringComparison.Ordinal) || text.StartsWith("#!liquid\r\n", StringComparison.Ordinal);
+            if (marked || liquid)
+            {
+                text = text[(text.IndexOf('\n') + 1)..];
+                line++;
+            }
+            if (marked || !liquid && !text.Contains("{%") && !text.Contains("{{"))
+            {
+                // Compile directly into the same bounded output buffer as checked Liquid.
+                // The inclusion callback shares lexical loop bindings and the cycle guard.
+                Translate(text, origin, line, locals, Resolve, Append, (key, row) =>
+                {
+                    if (partials == null || !partials.TryGetValue(key, out var part))
+                        throw Error($"Unknown partial '{key}'", origin, row);
+                    Expand(part, key);
+                }, row =>
+                {
+                    line = row;
+                    if (--remaining < 0) throw Error("Too many tags", origin, row);
+                });
+                active.Remove(origin);
+                return;
+            }
             foreach (Match tag in Tags.Matches(text))
             {
                 if (--remaining < 0) throw Error("Too many tags", origin, line);

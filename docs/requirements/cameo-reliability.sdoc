@@ -930,3 +930,22 @@ RELATIONS:
   VALUE: src/Cameo/Config/CameoConfig.cs
 - TYPE: File
   VALUE: src/Cameo/Config/CameoTemplate.cs
+
+[REQUIREMENT]
+UID: CCFG-016
+STATUS: Draft
+TITLE: Native Cameo template authoring
+STATEMENT: >>>
+The template checker shall lower typed Cameo fields, formats, loops, branches and named partials to Fluid while retaining legacy Liquid files and reporting native syntax errors at source locations.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Config/NativeTemplate.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/TemplateContract.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/CameoTemplate.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/NumberPresentation.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/NativeTemplateTests.cs

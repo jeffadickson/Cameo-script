@@ -29,3 +29,7 @@ server enabled, edits are checked against the saved schema. Template completion 
 root fields and Go to Definition jumps to the property's line. Reopen or edit
 the template after changing a schema or partial. Without a matching schema
 the extension still highlights output expressions and control tags.
+
+In a .cameot file, use the template, for, if, include and si snippet prefixes.
+The template snippet selects Cameo mode explicitly so doubled braces print
+literally. Check the saved file with `cameo template check FILE SCHEMA`.

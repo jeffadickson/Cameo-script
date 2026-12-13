@@ -62,3 +62,9 @@ assert(pkg.contributes.languages.some(x => x.extensions.includes('.cameot')));
 const grammar = require('./syntaxes/cameot.tmLanguage.json');
 assert(grammar.patterns.some(x => new RegExp(x.begin).test('{{ hz }}')));
 assert(grammar.patterns.some(x => new RegExp(x.begin).test('{% if enabled %}')));
+
+const native = grammar.patterns.find(x => x.name === 'meta.expression.cameot');
+assert(new RegExp(native.begin).test('{sample.hz:.3si}'));
+assert(native.patterns.some(x => new RegExp(x.match).test(':.3si')));
+const snippets = JSON.parse(fs.readFileSync(path.join(__dirname, 'cameot.code-snippets'), 'utf8'));
+assert(snippets.Conditional.body.includes('{end}'));

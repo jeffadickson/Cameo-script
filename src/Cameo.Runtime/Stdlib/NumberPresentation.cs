@@ -18,12 +18,17 @@ internal static partial class NumberPresentation
         string spec = c.CheckString(0);
         if (!Valid(spec)) throw c.ArgError(0, "invalid numeric format");
         if (spec == ",") return c.Return(c.CheckInt(1).ToString("N0", CultureInfo.InvariantCulture));
+        return c.Return(LuaText.Encode(RenderNumber(spec, c.CheckNumber(1))));
+    }
+
+    // Both interpolation and typed template filters pass a validated, non-grouping spec.
+    internal static string RenderNumber(string spec, double x)
+    {
         var match = Pattern().Match(spec);
         int width = match.Groups[1].Length == 0 ? 0 : int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
         string style = match.Groups[3].Value;
         int places = match.Groups[2].Success ? int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture)
             : style is "f" or "e" ? 6 : 2;
-        double x = c.CheckNumber(1);
         string Render(double value, char kind) =>
             StringLib.FormatFloat(value, kind, places, false, false, false, false, false, 0);
         string result;
@@ -48,6 +53,6 @@ internal static partial class NumberPresentation
                 result = mantissa + (exponent == 0 ? "" : " " + prefixes[10 + exponent / 3]);
             else result = mantissa + "e" + exponent.ToString("+00;-00;+00", CultureInfo.InvariantCulture);
         }
-        return c.Return(LuaText.Encode(result.PadLeft(width)));
+        return result.PadLeft(width);
     }
 }

@@ -200,3 +200,27 @@ precedence explicitly. Neither file syntax is imported directly. Compare
 successful exports and rejected fixtures before changing the consuming
 application. See the [configuration guide](cameo-config.md) for policies,
 batch generation, embedded constants and reusable RegForge components.
+
+## 14. Render a channel report with Cameo templates
+
+The [channel schema](../examples/config/channels.schema.json) normalizes input
+frequencies to Hz. Inside a loop, each channel has its own boolean flag.
+
+```text
+{for channel in channels}{channel.name}: {if channel.enabled}{channel.hz:.2si}Hz{else}off{end}
+{end}
+```
+
+Run the [HTML version](../examples/config/channels.cameot) from the project root.
+
+```sh
+test -d examples/config || exit 1
+cfg=examples/config
+cameo template check "$cfg/channels.cameot" "$cfg/channels.schema.json"
+cameo template render "$cfg/channels.cameot" "$cfg/channels.schema.json" "$cfg/channels.config.json" --html
+```
+
+Expect 1.25 MHz and an inactive auxiliary row. Try misspelling `channel.hz`
+in the disabled branch and run check again. You get a source location before
+any data is rendered. See the [syntax guide](cameo-config.md#templates-and-builds)
+for partials, literal braces, formatting and legacy Liquid files.

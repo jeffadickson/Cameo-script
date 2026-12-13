@@ -1,0 +1,36 @@
+{
+  "type": "object",
+  "required": [
+    "title",
+    "channels"
+  ],
+  "properties": {
+    "title": {
+      "type": "string"
+    },
+    "channels": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "enabled",
+          "hz"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "hz": {
+            "type": "number",
+            "x-unit": "Hz",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "title": "Clock & acquisition",
+  "channels": [
+    { "name": "Reference", "enabled": true, "hz": "1.25 MHz" },
+    { "name": "Auxiliary", "enabled": false, "hz": "48 kHz" }
+  ]
+}

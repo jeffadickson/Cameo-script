@@ -91,3 +91,8 @@ dotnet "$cli" template check "$cfg/capture.cameot" "$schema"
 dotnet "$cli" template render "$cfg/capture.cameot" "$schema" "$cfg/bench.yaml" --html > "$output"
 grep -q '960 samples at 48000 Hz take 20' "$output"
 echo 'Cameo-config example passed'
+
+# Exercise the native template frontend, SI formatting, HTML encoding and both branches.
+dotnet "$cli" template render "$cfg/channels.cameot" "$cfg/channels.schema.json" "$cfg/channels.config.json" --html > "$output"
+diff "${diff_flags[@]}" "$cfg/channels.expected" "$output"
+echo 'Native Cameo template example passed'

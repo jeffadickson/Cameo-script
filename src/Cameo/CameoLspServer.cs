@@ -208,8 +208,16 @@ public sealed class CameoLspServer
         {
             var lines = SplitLines(text);
             int row = Math.Clamp(ex is ConfigException problem ? problem.Issues[0].Line - 1 : 0, 0, lines.Length - 1);
+            // Native template positions already count UTF-16 code units, as LSP requires.
+            int first = 0, last = lines[row].Length;
+            if (ex is ConfigException native && native.Issues[0] is { Code: "CCT002" } issue && issue.File == file)
+            {
+                first = Math.Clamp(issue.Column - 1, 0, last);
+                int closing = lines[row].IndexOf('}', first);
+                if (closing >= 0) last = closing + 1;
+            }
             diagnostics.Add(new JsonObject { ["source"] = "cameo-config", ["severity"] = 1,
-                ["message"] = ex.Message, ["range"] = LibraryRange(row, 0, lines[row].Length) });
+                ["message"] = ex.Message, ["range"] = LibraryRange(row, first, last) });
         }
         PublishDiagnostics(uri, diagnostics);
     }

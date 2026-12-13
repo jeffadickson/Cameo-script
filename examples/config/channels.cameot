@@ -1,0 +1,6 @@
+#!cameo
+<h1>{title}</h1>
+<table>
+{for channel in channels}<tr><th>{channel.name}</th><td>{if channel.enabled}{channel.hz:.2si}Hz{else}off{end}</td></tr>
+{end}</table>
+<small>Use {{frequency}} for a literal placeholder.</small>

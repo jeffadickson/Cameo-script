@@ -1,0 +1,6 @@
+<h1>Clock &amp; acquisition</h1>
+<table>
+<tr><th>Reference</th><td>1.25 MHz</td></tr>
+<tr><th>Auxiliary</th><td>off</td></tr>
+</table>
+<small>Use {frequency} for a literal placeholder.</small>

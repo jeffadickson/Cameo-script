@@ -14,6 +14,7 @@
       { "id": "cameot", "aliases": ["Cameo Template"], "extensions": [".cameot"] },
       { "id": "cameo", "aliases": ["Cameo", "cameo"], "extensions": [".cameo"], "configuration": "./language-configuration.json" }
     ],
+    "snippets": [{ "language": "cameot", "path": "./cameot.code-snippets" }],
     "grammars": [
       { "language": "cameot", "scopeName": "text.cameot", "path": "./syntaxes/cameot.tmLanguage.json" },
       { "language": "cameo", "scopeName": "source.cameo", "path": "./syntaxes/cameo.tmLanguage.json" }

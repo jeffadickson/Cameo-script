@@ -75,15 +75,43 @@ diagnostics and output like source data.
 
 ## Templates and builds
 
-Use `{{ name }}`, dot paths, `{% for row in rows %}` with `endfor`,
-`{% if enabled %}` with `elsif`, `else`, `endif`, or `unless` with
-`endunless`. Text filters are upcase, downcase, strip and escape. A named
-include such as `{% include 'duration' %}` selects a sibling
-`duration.partial.cameot`. Checking resolves every branch against declared
-fields. A missing optional field can still fail at render time. HTML mode
-encodes inserted values. Use a format serializer for structured data.
+New `.cameot` files can use Cameo interpolation directly. Run the
+[channels example](../examples/config/channels.cameot) with the command below.
 
-The file workflow selects a bounded subset of Liquid. Use
+```sh
+test -d examples/config || exit 1
+cfg=examples/config
+cameo template render "$cfg/channels.cameot" "$cfg/channels.schema.json" "$cfg/channels.config.json" --html
+```
+
+| Write | Meaning |
+| --- | --- |
+| `{title}`, `{sample.name}` | Print a scalar field |
+| `{n:,}` | Group integer digits |
+| `{v:7.3f}`, `{hz:.4e}`, `{ratio:.2%}` | Width, precision, exponent and percentage |
+| `{hz:.2si}Hz`, `{v:.2eng} V` | SI prefix or engineering exponent |
+| `{for item in items}...{end}` | Iterate an array in input order |
+| `{if enabled}...{else if ready}...{else}...{end}` | Choose by boolean fields. Prefix a field with ! to negate |
+| `{include "duration"}` | Expand the sibling duration.partial.cameot with current loop bindings |
+| `{{` and `}}` | Print literal braces in Cameo mode |
+
+Start a file with `#!cameo` on its own line when it contains doubled braces.
+Unmarked files containing `{{` or `{%` select legacy Liquid automatically.
+Use `#!liquid` to force that dialect. Each partial selects its own dialect.
+For Liquid use `{{ name }}`, `{% for row in rows %}` with `endfor`,
+`{% if enabled %}` with `elsif`, `else`, `endif`, or `unless` with
+`endunless`. Supported text filters are upcase, downcase, strip and escape.
+
+Cameo directives fit on a single line. Whitespace outside braces is preserved.
+Every block must close in its own file. Nest at most 24 levels. Paths use
+ASCII identifiers. There are no method calls or general expressions in these
+files. Compute values in a checked Cameo record or schema first. The templates
+use the ordinary Cameo number formatter on normalized input. SI inputs are in
+base units. Checking validates both branches. Missing optional fields can
+still fail when rendered. Use HTML mode for HTML text and a serializer for
+structured data.
+
+The checker translates the supported syntax into bounded Fluid Liquid. Use
 `CameoTemplate.CheckFile` and `RenderFile` for it. The lower level `Render`
 accepts Fluid syntax directly without the schema path check. Each render has a
 100,000 step budget, a 10,000 item collection limit and a 4 Mi character output

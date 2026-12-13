@@ -1,4 +1,6 @@
 using Fluid;
+using Fluid.Values;
+using Cameo.Runtime.Stdlib;
 using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json.Nodes;
@@ -12,6 +14,16 @@ public static partial class CameoTemplate
     private static readonly TemplateOptions Options = new TemplateOptionsBuilder()
         .WithCultureInfo(CultureInfo.InvariantCulture)
         .WithStrictVariables().WithStrictFilters()
+        .AddFilter("cameo_format", (input, args, context) =>
+        {
+            string spec = args.At(0).ToStringValue(context);
+            if (!NumberPresentation.Valid(spec)) throw new FormatException("Invalid numeric format");
+            var number = input.ToNumberValue(context);
+            string formatted = spec == ","
+                ? number.ToString("N0", CultureInfo.InvariantCulture)
+                : NumberPresentation.RenderNumber(spec, (double)number);
+            return new ValueTask<FluidValue>(StringValue.Create(formatted));
+        })
         .WithMaxRecursion(24).WithMaxSteps(100_000).WithMaxCollectionSize(10_000)
         .WithMaxOutputSize(4_194_304).Build();
 

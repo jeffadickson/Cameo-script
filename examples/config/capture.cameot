@@ -1,2 +1,2 @@
-<h2>{{ title }}</h2>
-<p>{% include 'duration' %}</p>
+<h2>{title}</h2>
+<p>{include "duration"}</p>
