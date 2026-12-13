@@ -39,3 +39,11 @@ after a loop variable and dot for simple schema-backed collections. Go to
 Definition on a local navigates to its binding. The file workflow recognizes
 unsaved expressions and saved sibling partial or layout files. See
 [Cameo Templates](../../docs/templates.md).
+
+## Preview a template
+
+Open a saved .cameot file in a trusted workspace and run **Cameo: Preview
+Template**. Choose the locale. The CLI uses sibling .schema.json and
+.config.json files and displays plain text beside the template.
+Use name.csharp.cameot with name.schema.json for portable C# diagnostics
+on edits. The preview runs on the VM and does not execute generated code.

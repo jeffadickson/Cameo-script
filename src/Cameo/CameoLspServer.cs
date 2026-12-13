@@ -196,12 +196,12 @@ public sealed class CameoLspServer
         try
         {
             bool config = file.EndsWith(".config.json", StringComparison.OrdinalIgnoreCase);
-            string path = config ? file[..^".config.json".Length] + ".schema.json" : Path.ChangeExtension(file, ".schema.json");
+            string path = config ? file[..^".config.json".Length] + ".schema.json" : Templates.TemplateDocument.SchemaPath(file);
             if (File.Exists(path))
             {
                 doc.Contract = ConfigSource.Parse(CameoConfig.Read(path), path);
                 if (config) CameoConfig.Resolve(doc.Contract.Root, ConfigSource.Parse(text, file));
-                else Templates.TemplateDocument.Load(file, path, text);
+                else Templates.TemplateDocument.CheckTarget(file, path, text);
             }
         }
         catch (Exception ex) when (ex is ConfigException or IOException or UnauthorizedAccessException or InvalidOperationException)

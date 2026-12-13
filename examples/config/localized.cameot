@@ -1,0 +1,2 @@
+#!cameo
+{count} {plural count}channel{else}channels{end} at {rate:n2} Hz

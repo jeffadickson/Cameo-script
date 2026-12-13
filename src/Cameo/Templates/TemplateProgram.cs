@@ -25,14 +25,17 @@ public sealed partial class TemplateProgram
         this.contract = contract;
     }
 
-    private static CameoEngine Engine(string data, Action<long, string> emit, long steps = 100_000)
+    private static CameoEngine Engine(string data, Action<long, string> emit, long steps = 100_000, string locale = "invariant")
     {
+        var policy = new TemplateLocale(locale);
         var engine = CameoEngine.CreateHermetic(maxSteps: steps);
         engine.State.Stdout = engine.State.Stderr = TextWriter.Null;
         engine.State.StdoutBytes = engine.State.StderrBytes = Stream.Null;
         engine.State.Stdin = TextReader.Null;
         engine.DefineValue("__ctData", data);
         engine.Register("__ctOut", emit);
+        engine.Register("__ctLocal", new Func<double,long,string>(policy.Number));
+        engine.Register("__ctOne", new Func<long,bool>(policy.One));
         return engine;
     }
 
@@ -63,17 +66,24 @@ public sealed partial class TemplateProgram
     }
 
     /// <summary>Render an already validated configuration with fresh per-call bindings.</summary>
-    public string Render(CameoConfig model, bool html = false)
+    public string Render(CameoConfig model, bool html = false) => RenderLocalized(model, "invariant", html);
+
+    /// <summary>Apply an explicit locale to n0 through n9 and integer plural blocks only.</summary>
+    public string RenderLocalized(CameoConfig model, string locale, bool html = false)
     {
         using var buffer = new StringWriter(System.Globalization.CultureInfo.InvariantCulture);
-        Write(model, buffer, html);
+        WriteCore(model, buffer, html, 4_194_304, 100_000, default, locale);
         return buffer.ToString();
     }
 
     /// <summary>Stream to a caller-owned writer. Failure can leave a prefix in the writer.
     /// The output budget counts UTF-16 units after escaping, and VM steps count calls and loop back edges.</summary>
     public void Write(CameoConfig model, TextWriter output, bool html = false, int maxCharacters = 4_194_304,
-        long maxSteps = 100_000, CancellationToken cancellation = default)
+        long maxSteps = 100_000, CancellationToken cancellation = default) =>
+        WriteCore(model, output, html, maxCharacters, maxSteps, cancellation, "invariant");
+
+    private void WriteCore(CameoConfig model, TextWriter output, bool html, int maxCharacters,
+        long maxSteps, CancellationToken cancellation, string locale)
     {
         ArgumentNullException.ThrowIfNull(output);
         html |= checkedHtml;
@@ -138,7 +148,7 @@ public sealed partial class TemplateProgram
                 throw;
             }
         }
-        using var engine = Engine(model.Json, Emit, maxSteps);
+        using var engine = Engine(model.Json, Emit, maxSteps, locale);
         using var registration = cancellation.Register(engine.Runtime.Cancel);
         try
         {
@@ -168,7 +178,7 @@ public sealed partial class TemplateProgram
         if (colon >= 0)
         {
             string suffix = text[(colon + 1)..];
-            if (suffix is "url" or "csv" or "jsonstr" or "cssstr" or "jsstr" || NumberPresentation.Valid(suffix))
+            if (suffix is "url" or "csv" or "jsonstr" or "cssstr" or "jsstr" || suffix is ['n', >= '0' and <= '9'] || NumberPresentation.Valid(suffix))
                 return (text[..colon].TrimEnd(), suffix);
         }
         return (text, "");
@@ -315,6 +325,14 @@ public sealed partial class TemplateProgram
                 Line("}", site);
                 return;
             }
+            if (format is ['n', >= '0' and <= '9'])
+            {
+                Line("if true {", site);
+                Line("let __ctField: number = " + value, site);
+                Line($"__ctOut({Map.Count}, __ctLocal(__ctField, {format[1]}))", site);
+                Line("}", site);
+                return;
+            }
             string display = format.Length == 0 ? "tostring(" + value + ")" :
                 "string.formatNumber(\"" + format + "\", " + value + ")";
             Line($"__ctOut({Map.Count}, {display})", site);
@@ -387,6 +405,19 @@ public sealed partial class TemplateProgram
                         if (count) Line("}", tag);
                         break;
                     }
+                    case "plural":
+                        Line("if true {", tag);
+                        Line($"let __ctCardinal: integer = {Expression(tag.Text, tag)}", tag);
+                        Line("if __ctOne(__ctCardinal) {", tag);
+                        Emit(node.Body);
+                        foreach (var alt in node.Alternatives)
+                        {
+                            Line("} else {", alt.Token);
+                            Emit(alt.Body);
+                        }
+                        Line("}", tag);
+                        Line("}", tag);
+                        break;
                     case "if":
                     {
                         // Explicit boolean annotations avoid inheriting truthiness for numbers.

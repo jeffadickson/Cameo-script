@@ -1314,3 +1314,42 @@ RELATIONS:
   VALUE: examples/config/indented.cameot
 - TYPE: File
   VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+
+[REQUIREMENT]
+UID: CTPL-020
+STATUS: Draft
+TITLE: Preview local data and choose a locale
+STATEMENT: >>>
+The preview command shall apply an explicit locale to localized number formats and integer one/other blocks while preserving invariant engineering formatting. The editor shall preview saved examples as text and diagnose unsupported C# expressions in unsaved target buffers.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateProgram.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateSyntax.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateTree.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateBindings.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateDocument.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateLocale.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommandModels.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Parse.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Execute.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoLspServer.cs
+- TYPE: File
+  VALUE: examples/run.sh
+- TYPE: File
+  VALUE: examples/config/localized.config.json
+- TYPE: File
+  VALUE: examples/config/localized.schema.json
+- TYPE: File
+  VALUE: examples/config/localized.cameot
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs

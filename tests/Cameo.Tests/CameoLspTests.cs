@@ -55,6 +55,11 @@ public sealed class CameoLspTests
                 ["textDocument"] = new JsonObject { ["uri"] = new Uri(Path.Combine(dir, "capture.config.json")).AbsoluteUri,
                     ["text"] = "{\"hzz\": 1}" }
             });
+            Send("textDocument/didOpen", new()
+            {
+                ["textDocument"] = new JsonObject { ["uri"] = new Uri(Path.Combine(dir, "capture.csharp.cameot")).AbsoluteUri,
+                    ["text"] = "{math.sqrt(hz):.2f}" }
+            });
             File.WriteAllText(Path.Combine(dir, "box.partial.cameot"), "{slot body with hz}");
             Send("textDocument/didChange", new()
             {
@@ -67,6 +72,7 @@ public sealed class CameoLspTests
             Assert.Equal(0, new CameoLspServer(input, output).Run());
             var frames = ParseFrames(output.ToArray());
             Assert.Contains(frames, frame => frame.ToJsonString().Contains("Unused slot extra"));
+            Assert.Contains(frames, frame => frame.ToJsonString().Contains("Unsupported portable expression"));
             JsonNode Result(int id) => frames.Single(x => x["id"]?.GetValue<int>() == id)["result"]!;
             Assert.Contains(Result(2).AsArray(), item => item!["label"]!.GetValue<string>() == "hz");
             Assert.Equal(new Uri(file).AbsoluteUri, Result(3)["uri"]!.GetValue<string>());

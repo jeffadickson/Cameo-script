@@ -30,6 +30,27 @@ public sealed class TemplateDocument
         return native || !(legacy || text.Contains("{{") || text.Contains("{%"));
     }
 
+    /// <summary>Preview a saved native template with sample data. Optional portable checks use the editor buffer.</summary>
+    public static string Preview(string file, string schema, string input, string locale = "invariant")
+    {
+        var doc = Load(file, schema);
+        if (doc.program == null) throw ConfigSchema.Invalid("Preview requires a native template");
+        return doc.program.RenderLocalized(CameoConfig.Load(schema, input), locale);
+    }
+
+    internal static string SchemaPath(string file) => file.EndsWith(".csharp.cameot", StringComparison.OrdinalIgnoreCase)
+        ? file[..^".csharp.cameot".Length] + ".schema.json" : Path.ChangeExtension(file, ".schema.json");
+
+    internal static void CheckTarget(string file, string schema, string text)
+    {
+        if (file.EndsWith(".csharp.cameot", StringComparison.OrdinalIgnoreCase))
+        {
+            var snapshot = TemplateCache.ReadInputs(file, schema, text);
+            _ = TemplateCSharp.Emit(text, snapshot.Schema, file, snapshot.Layouts, snapshot.Parts);
+        }
+        else Load(file, schema, text);
+    }
+
     /// <summary>Render the checked template, encoding inserted text when HTML is requested.</summary>
     public string Render(CameoConfig model, bool html = false) => program != null
         ? program.Render(model, html)

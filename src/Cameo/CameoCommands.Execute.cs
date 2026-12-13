@@ -80,6 +80,8 @@ public static partial class CameoCommands
                     return new(0, [], JsonSerializer.Serialize(CameoConfig.Load(request.Schema, request.Input, request.Layers).Explain(request.Pointer), JsonOptions) + "\n");
                 case CameoConfigDiffCommand request:
                     return new(0, [], JsonSerializer.Serialize(CameoConfig.Load(request.Schema, request.First).Diff(CameoConfig.Load(request.Schema, request.Second)), JsonOptions) + "\n");
+                case CameoTemplatePreviewCommand request:
+                    return new(0, [], Templates.TemplateDocument.Preview(request.Template, request.Schema, request.Input, request.Locale));
                 case CameoTemplateRenderCommand request:
                     return new(0, [], CameoTemplate.RenderFile(request.Template, request.Schema, request.Input, request.Html));
                 case CameoTemplateEmitCSharpCommand request:

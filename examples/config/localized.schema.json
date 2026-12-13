@@ -1,0 +1,4 @@
+{
+  "type":"object", "required":["count","rate"],
+  "properties":{"count":{"type":"integer"},"rate":{"type":"number"}}
+}

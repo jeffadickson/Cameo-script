@@ -68,3 +68,39 @@ assert(new RegExp(native.begin).test('{sample.hz:.3si}'));
 assert(native.patterns.some(x => new RegExp(x.match).test(':.3si')));
 const snippets = JSON.parse(fs.readFileSync(path.join(__dirname, 'cameot.code-snippets'), 'utf8'));
 assert(snippets.Conditional.body.includes('{end}'));
+
+const { previewArgs } = require('./extension.js');
+assert(pkg.contributes.commands.some(x => x.command === 'cameo.previewTemplate'));
+assert.deepStrictEqual(previewArgs('my file.csharp.cameot', 'fr-FR'),
+  ['template', 'preview', 'my file.csharp.cameot', 'my file.schema.json', 'my file.config.json', '--locale', 'fr-FR']);
+
+// Exercise the preview command with a real saved fixture and CLI, replacing
+// only VS Code's picker and text editor with a recording adapter.
+async function checkPreview(executable) {
+  let command, displayed;
+  const doc = {
+    languageId: 'cameot', isDirty: false,
+    uri: { scheme: 'file', fsPath: path.resolve(__dirname, '../../examples/config/localized.cameot') }
+  };
+  const api = {
+    ViewColumn: { Beside: 2 },
+    commands: { registerCommand(name, fn) { assert.equal(name, 'cameo.previewTemplate'); command = fn; } },
+    workspace: {
+      isTrusted: true,
+      getConfiguration: () => ({ get: () => executable }),
+      openTextDocument: async options => options
+    },
+    window: {
+      activeTextEditor: { document: doc },
+      showErrorMessage: message => { throw new Error(message); },
+      showQuickPick: async choices => choices.find(x => x === 'de-DE'),
+      showTextDocument: async (item, options) => { displayed = item; assert.equal(options.viewColumn, 2); }
+    }
+  };
+  require('./extension.js').registerPreview({ subscriptions: [] }, api);
+  await command();
+  assert.equal(displayed.language, 'plaintext');
+  assert.match(displayed.content, /2 channels at 1\.234,50 Hz/);
+  console.log('ok: saved sample preview through CLI');
+}
+if (process.argv[2]) checkPreview(process.argv[2]).catch(error => { console.error(error); process.exitCode = 1; });

@@ -20,7 +20,7 @@ public static partial class TemplateSyntax
                 var tag = tokens[index];
                 if (tag.Kind is "end" or "else" or "between") break;
                 index++;
-                if (tag.Kind is not ("for" or "if" or "block" or "component"))
+                if (tag.Kind is not ("for" or "if" or "block" or "component" or "plural"))
                 {
                     nodes.Add(new(tag, [], []));
                     continue;
@@ -38,7 +38,7 @@ public static partial class TemplateSyntax
                 while (index < tokens.Length && tokens[index].Kind == "else")
                 {
                     var branch = tokens[index++];
-                    if (final || (tag.Kind != "if" && (tag.Kind != "for" || branch.Text.Length != 0))) throw branch.Error("Unexpected else");
+                    if (final || (tag.Kind != "if" && (tag.Kind is not ("for" or "plural") || branch.Text.Length != 0))) throw branch.Error("Unexpected else");
                     final = branch.Text.Length == 0;
                     if (!final && !branch.Text.StartsWith("if ", StringComparison.Ordinal))
                         throw branch.Error("Expected else or else if");

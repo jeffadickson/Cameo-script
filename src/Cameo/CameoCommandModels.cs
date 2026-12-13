@@ -189,6 +189,9 @@ public sealed record CameoConfigExplainCommand(string Schema, string Input, stri
 /// <summary>Typed request for <c>cameo config diff</c>.</summary>
 public sealed record CameoConfigDiffCommand(string Schema, string First, string Second) : CameoCommand;
 
+/// <summary>Preview a native file with a validated sample and explicit presentation locale.</summary>
+public sealed record CameoTemplatePreviewCommand(string Template, string Schema, string Input, string Locale) : CameoCommand;
+
 /// <summary>Typed request for <c>cameo template render</c>.</summary>
 public sealed record CameoTemplateRenderCommand(string Template, string Schema, string Input, bool Html) : CameoCommand;
 

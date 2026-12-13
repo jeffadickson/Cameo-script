@@ -322,3 +322,21 @@ output budget. This works with the VM and the standalone C# view.
 
 See the [incremental workflow](cameo-config.md#preview-and-incremental-rendering)
 for dependency manifests and read-only output previews.
+
+## Preview local data and choose a locale
+
+Use `template preview file.cameot file.schema.json file.config.json --locale de-DE`.
+The preview uses the native runtime and never writes output files. The
+.NET entry point is `TemplateProgram.RenderLocalized`. Ordinary rendering
+and omitted locales default to invariant culture. Use n0 through n9 for
+localized grouped numbers with that many decimals. The existing f, e, si,
+eng and % formats remain invariant. The locale never changes static text.
+
+The supported choices are invariant, en-US, de-DE and fr-FR. Numeric
+separators follow .NET culture data. The plural directive requires a
+Cameo integer. One means an absolute value of one, plus zero in French.
+Other counts select the optional else arm. This is the integer one/other
+subset of [CLDR rules](https://unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html).
+Fractional, ordinal and multi-category rules are outside this subset.
+Localized directives require the VM. A file named name.csharp.cameot
+requests C# target diagnostics against name.schema.json on edits.

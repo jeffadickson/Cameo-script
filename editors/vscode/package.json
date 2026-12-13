@@ -10,6 +10,7 @@
   "main": "./extension.js",
   "activationEvents": ["onLanguage:cameo", "onLanguage:cameot", "workspaceContains:**/*.config.json"],
   "contributes": {
+    "commands": [{ "command": "cameo.previewTemplate", "title": "Cameo: Preview Template", "enablement": "editorLangId == cameot" }],
     "languages": [
       { "id": "cameot", "aliases": ["Cameo Template"], "extensions": [".cameot"] },
       { "id": "cameo", "aliases": ["Cameo", "cameo"], "extensions": [".cameo"], "configuration": "./language-configuration.json" }

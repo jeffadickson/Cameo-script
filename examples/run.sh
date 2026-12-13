@@ -189,3 +189,7 @@ echo 'Cameo component example passed'
     grep -Fq '"reused":true' "$output"
     echo 'Cameo incremental generation passed'
 )
+
+dotnet "$cli" template preview "$cfg/localized.cameot" "$cfg/localized.schema.json" "$cfg/localized.config.json" --locale de-DE > "$output"
+grep -Fq '2 channels at 1.234,50 Hz' "$output"
+echo 'Cameo locale preview passed'

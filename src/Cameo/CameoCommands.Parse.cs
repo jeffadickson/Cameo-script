@@ -26,6 +26,7 @@ public static partial class CameoCommands
         new("cameo.config.export", "config export <schema.json> <input> [--with file] [--override file] [--policy schema]", nameof(CameoConfigExportCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.config.explain", "config explain <schema> <input> </pointer> [layers]", nameof(CameoConfigExplainCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.config.diff", "config diff <schema> <first> <second>", nameof(CameoConfigDiffCommand), CameoUndoPolicy.NotApplicable),
+        new("cameo.template.preview", "template preview <template> <schema> <sample> [--locale name]", nameof(CameoTemplatePreviewCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.template.render", "template render <template.cameot> <schema> <input> [--html]", nameof(CameoTemplateRenderCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.template.emit-csharp", "template emit-csharp <template.cameot> <schema>", nameof(CameoTemplateEmitCSharpCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.template.check", "template check <template.cameot> <schema>", nameof(CameoTemplateCheckCommand), CameoUndoPolicy.NotApplicable),
@@ -70,6 +71,8 @@ public static partial class CameoCommands
             return args.Count >= 5 && args.Count % 2 == 1 ? new(new CameoConfigExplainCommand(args[2], args[3], args[4], args.Skip(5).ToArray()),null) : Invalid("Expected config explain <schema> <input> </pointer> [layers]");
         if(args.Count >= 2 && args[0]=="config" && args[1]=="diff")
             return args.Count == 5 ? new(new CameoConfigDiffCommand(args[2], args[3], args[4]),null) : Invalid("Expected config diff <schema> <first> <second>");
+        if(args.Count >= 2 && args[0]=="template" && args[1]=="preview")
+            return args.Count == 5 || (args.Count == 7 && args[5] == "--locale") ? new(new CameoTemplatePreviewCommand(args[2],args[3],args[4],args.Count == 7 ? args[6] : "invariant"), null) : Invalid("Expected template preview <template> <schema> <sample> [--locale name]");
         if(args.Count >= 2 && args[0]=="template" && args[1]=="render")
             return args.Count == 5 || (args.Count == 6 && args[5] == "--html") ? new(new CameoTemplateRenderCommand(args[2], args[3], args[4], args.Count == 6),null) : Invalid("Expected template render <template.cameot> <schema> <input> [--html]");
         if(args.Count >= 2 && args[0]=="template" && args[1]=="emit-csharp")

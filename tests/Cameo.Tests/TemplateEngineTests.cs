@@ -373,6 +373,22 @@ public sealed class TemplateEngineTests
         finally { Directory.Delete(dir, true); }
     }
 
+    [Fact]
+    public void PreviewLocalesAreExplicitAndDoNotLeakAcrossRenders()
+    {
+        const string text = "{hz:n2}|{hz:.1f}|{plural 0}one{else}other{end}|{plural 1}one{else}other{end}";
+        var plan = TemplateProgram.Compile(text, Schema);
+        Assert.Equal("2.000,00|2000.0|other|one", plan.RenderLocalized(Data, "de-DE"));
+        Assert.EndsWith("|2000.0|one|one", plan.RenderLocalized(Data, "fr-FR"));
+        Assert.Equal("2,000.00|2000.0|other|one", plan.Render(Data));
+        Assert.Equal(plan.Render(Data), plan.RenderLocalized(Data, "en-US"));
+        Assert.Throws<ConfigException>(() => plan.RenderLocalized(Data, "unknown"));
+        Assert.Throws<ConfigException>(() => TemplateProgram.Compile("{plural title}x{end}", Schema));
+        Assert.Throws<ConfigException>(() => TemplateProgram.Compile("{title:n1}", Schema));
+        Assert.Throws<ConfigException>(() => TemplateCSharp.Emit(text, Schema));
+        Assert.NotNull(CameoCommands.Parse(["template","preview","x","s","d","--locale"]).Error);
+    }
+
     private static JsonObject Schema => JsonNode.Parse("""
         {"type":"object","properties":{"title":{"type":"string"},"hz":{"type":"number"},"ok":{"type":"boolean"},
          "rows":{"type":"array","items":{"type":"object","properties":{"value":{"type":"integer"}}}}}}

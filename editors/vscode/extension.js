@@ -211,12 +211,40 @@ function completionItem(vscode, entry) {
   return item;
 }
 
+/** A saved template and its adjacent contract and sample form a reproducible preview. */
+function previewArgs(file, locale) {
+  const base = file.replace(/(?:\.(?:csharp|browser))?\.cameot$/i, '');
+  return ['template', 'preview', file, base + '.schema.json', base + '.config.json', '--locale', locale];
+}
+
+function registerPreview(context, vscode, run = execFile) {
+  context.subscriptions.push(vscode.commands.registerCommand('cameo.previewTemplate', async () => {
+    const doc = vscode.window.activeTextEditor?.document;
+    if (!vscode.workspace.isTrusted || doc?.languageId !== 'cameot' || doc.uri.scheme !== 'file' || doc.isDirty)
+      return vscode.window.showErrorMessage('Open a saved .cameot file in a trusted workspace.');
+    const locale = await vscode.window.showQuickPick(['invariant', 'en-US', 'de-DE', 'fr-FR'], { title: 'Preview locale' });
+    if (!locale) return;
+    const cli = vscode.workspace.getConfiguration('cameo').get('path') || 'cameo';
+    try {
+      const content = await new Promise((resolve, reject) =>
+        run(cli, previewArgs(doc.uri.fsPath, locale), { windowsHide: true, maxBuffer: 16777216 },
+          (error, stdout, stderr) => error ? reject(new Error(stderr || error.message)) : resolve(stdout)));
+      // Show raw output. Rendering author-supplied HTML in a webview is unnecessary here.
+      const view = await vscode.workspace.openTextDocument({ content, language: 'plaintext' });
+      await vscode.window.showTextDocument(view, { viewColumn: vscode.ViewColumn.Beside, preview: true });
+    } catch (error) {
+      vscode.window.showErrorMessage(String(error.message));
+    }
+  }));
+}
+
 function activate(context) {
   const vscode = require('vscode');
   registerCameoDiagnostics(context, vscode);
   registerCameoLsp(context, vscode);
+  registerPreview(context, vscode);
 }
 
 function deactivate() {}
 
-module.exports = { activate, deactivate, registerCameoDiagnostics, registerCameoLsp, utf16Column, completionItem };
+module.exports = { activate, deactivate, previewArgs, registerPreview, registerCameoDiagnostics, registerCameoLsp, utf16Column, completionItem };

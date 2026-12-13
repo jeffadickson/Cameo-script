@@ -33,3 +33,8 @@ Git tree 5816d6b4a572888660e925049445baaf4390de1f. The full gate passed 1556 .NE
 The ConfigGeneration and GenerationState files additionally measured 136/140 lines and 93/120 branches. A scratch copy of incremental.json returned both outputs on first generation, then an empty list. Appending a line to line.partial.cameot regenerated only clocks.txt. The report hash remained unchanged. A cancellation after the first rename restored both files and the dependency sidecar and a retry passed.
 
 The first 1,555-test run preceded a backup namespace correction. On the revised source an HTTP failure classification test failed once and passed in isolation. A subsequent build ended without results. A fresh gate then passed on the revised source. Remote push CI for step 1 had one Windows network policy test failure, and steps 2 and 3 passed on all three platforms.
+
+## 5. preview localized reports with editor target diagnostics
+
+Git tree 61171073cd8550e6ec807d7a8edfc0e9759af047. The full gate passed 1557 .NET tests and the coverage selection passed 115, with zero failures and skips. Template lines 843/895 and branch outcomes 839/1042.
+Saved-sample preview passed via the CLI and Node editor adapter. VS Code 1.145.2 in a separate extension host also opened the actual saved localized.cameot and displayed "2 channels at 1.234,50 Hz" as plain text in editor column 2. The test selected de-DE programmatically, used a separate command ID, and redirected the CLI call to the WSL build. Unsaved target diagnostics were tested with JSON-RPC. Step 4 CI passed on Windows, macOS and Ubuntu.

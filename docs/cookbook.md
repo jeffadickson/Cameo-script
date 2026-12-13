@@ -365,3 +365,18 @@ cameo config plan "$plan" "$out"
 Both outputs should show reuse in the second plan. In a scratch copy
 of the example directory, edit line.partial.cameot and check that only
 clocks.txt needs rendering.
+
+## 22. Preview local data and choose a locale
+
+Open [localized.cameot](../examples/config/localized.cameot) in VS Code
+and choose **Cameo: Preview Template**. Save first. The adjacent sample
+and schema supply data. Compare the same data from a terminal.
+
+```sh
+test -d examples/config || exit 1
+p=examples/config/localized
+cameo template preview "$p.cameot" "$p.schema.json" "$p.config.json" --locale en-US
+cameo template preview "$p.cameot" "$p.schema.json" "$p.config.json" --locale de-DE
+```
+
+The rate displays as 1,234.50 and 1.234,50 respectively.
