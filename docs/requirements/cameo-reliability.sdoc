@@ -843,3 +843,26 @@ RELATIONS:
   VALUE: tests/Cameo.Tests/CameoCommandTests.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/ConfigTests.cs
+
+[REQUIREMENT]
+UID: CCFG-011
+STATUS: Draft
+TITLE: Portable documents and static export
+STATEMENT: >>>
+Configuration shall accept JSON-shaped YAML and TOML inputs, verify document export round trips, project standard schema constraints and emit static C integer constants.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigFormats.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/CameoConfig.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Parse.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Execute.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommandModels.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoCommandTests.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/ConfigTests.cs

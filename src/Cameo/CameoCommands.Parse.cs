@@ -29,6 +29,8 @@ public static partial class CameoCommands
         new("cameo.template.render", "template render <template.cameot> <schema> <input> [--html]", nameof(CameoTemplateRenderCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.template.check", "template check <template.cameot> <schema>", nameof(CameoTemplateCheckCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.config.generate", "config generate <manifest.json> <output-dir>", nameof(CameoConfigGenerateCommand), CameoUndoPolicy.ScriptOwned),
+        new("cameo.config.convert", "config convert <schema> <input> <json|yaml|toml|header>", nameof(CameoConfigConvertCommand), CameoUndoPolicy.NotApplicable),
+        new("cameo.config.schema", "config schema <schema>", nameof(CameoConfigSchemaCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.lsp", "lsp", nameof(CameoLspCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.test", "test [--json] [--timeout <seconds>] <file.cameo>...", nameof(CameoTestCommand), CameoUndoPolicy.ScriptOwned),
         new("cameo.help", "--help", nameof(CameoHelpCommand), CameoUndoPolicy.NotApplicable),
@@ -72,6 +74,10 @@ public static partial class CameoCommands
             return args.Count == 4 ? new(new CameoTemplateCheckCommand(args[2], args[3]),null) : Invalid("Expected template check <template.cameot> <schema>");
         if(args.Count >= 2 && args[0]=="config" && args[1]=="generate")
             return args.Count == 4 ? new(new CameoConfigGenerateCommand(args[2], args[3]),null) : Invalid("Expected config generate <manifest.json> <output-dir>");
+        if(args.Count >= 2 && args[0]=="config" && args[1]=="convert")
+            return args.Count == 5 ? new(new CameoConfigConvertCommand(args[2], args[3], args[4]),null) : Invalid("Expected config convert <schema> <input> <json|yaml|toml|header>");
+        if(args.Count >= 2 && args[0]=="config" && args[1]=="schema")
+            return args.Count == 3 ? new(new CameoConfigSchemaCommand(args[2]),null) : Invalid("Expected config schema <schema>");
         if(args[0]=="lsp") return args.Count==1 ? new(new CameoLspCommand(),null) : Invalid("lsp takes no arguments");
         if(args[0]=="test") return ParseTest(args);
         if(args[0]=="dump") return ParseDump(args);

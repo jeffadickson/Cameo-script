@@ -86,6 +86,10 @@ public static partial class CameoCommands
                     return CheckTemplate(request);
                 case CameoConfigGenerateCommand request:
                     return new(0, [], JsonSerializer.Serialize(ConfigGeneration.Generate(request.Manifest, request.Directory)) + "\n");
+                case CameoConfigConvertCommand request:
+                    return new(0, [], ConfigFormats.Export(CameoConfig.Load(request.Schema, request.Input), request.Format));
+                case CameoConfigSchemaCommand request:
+                    return new(0, [], ConfigSchema.Standard(ConfigSource.Parse(CameoConfig.Read(request.Schema), request.Schema).Root).ToJsonString() + "\n");
                 case CameoLspCommand:
                 {
                     using Stream stdin = Console.OpenStandardInput();

@@ -11,6 +11,8 @@
   <ItemGroup>
     <PackageReference Include="JsonSchema.Net" Version="9.5.0" />
     <PackageReference Include="Fluid.Core" Version="3.0.1" />
+    <PackageReference Include="YamlDotNet" Version="18.1.1" />
+    <PackageReference Include="Tomlyn" Version="2.11.2" />
     <ProjectReference Include="../Cameo.Runtime/Cameo.Runtime.csproj" />
     <ProjectReference Include="../Cameo.Jit/Cameo.Jit.csproj" />
     <ProjectReference Include="../Cameo.Units/Cameo.Units.csproj" />

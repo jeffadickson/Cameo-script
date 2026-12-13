@@ -29,8 +29,30 @@ public static class ConfigSchema
             if (node.ContainsKey("x-unit") && (kind is not ("number" or "integer") ||
                 node["x-unit"] is not JsonValue unit || !unit.TryGetValue<string>(out string? symbol) || string.IsNullOrWhiteSpace(symbol)))
                 throw Invalid("x-unit needs a numeric field and a unit symbol");
+            if (node.Any(pair => pair.Value is null && pair.Key is not ("default" or "const")))
+                throw Invalid("Expected a non-null constraint");
+            if (kind != "object" && node.Any(p => p.Key is "properties" or "required" or "additionalProperties" or "x-checks"))
+                throw Invalid("Object keyword on a non-object field");
+            if (kind != "array" && node.ContainsKey("items")) throw Invalid("items requires an array");
+            if (node["x-derived"] is JsonObject expression &&
+                (kind is not ("integer" or "number") ||
+                 expression.Any(p => p.Key is not ("left" or "right" or "op" or "scale")) ||
+                 expression["left"]?.GetValueKind() != JsonValueKind.String ||
+                 expression["right"]?.GetValueKind() != JsonValueKind.String ||
+                 expression["op"]?.GetValueKind() != JsonValueKind.String ||
+                 expression.ContainsKey("scale") && expression["scale"]?.GetValueKind() != JsonValueKind.Number))
+                throw Invalid("Invalid derived numeric expression");
             if (kind == "object")
             {
+                if (node.ContainsKey("properties") && node["properties"] is not JsonObject ||
+                    node.ContainsKey("required") && (node["required"] is not JsonArray names ||
+                        names.Any(n => n?.GetValueKind() != JsonValueKind.String)))
+                    throw Invalid("Expected a property map and an array of required names");
+                if (node.ContainsKey("x-checks") && (node["x-checks"] is not JsonArray checks ||
+                    checks.Any(check => check is not JsonObject rule ||
+                        rule.Any(p => p.Key is not ("left" or "right" or "id") || p.Value?.GetValueKind() != JsonValueKind.String) ||
+                        !rule.ContainsKey("left") || !rule.ContainsKey("right"))))
+                    throw Invalid("Expected named numeric comparisons");
                 if (node["additionalProperties"] is not null && node["additionalProperties"]!.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False))
                     throw Invalid("additionalProperties must be a boolean");
                 node["additionalProperties"] ??= false;
@@ -81,6 +103,8 @@ public static class ConfigSchema
                 {
                     var field = child!.AsObject();
                     string pointer = ConfigSource.Child(path, key);
+                    if (field.ContainsKey("x-derived") && obj.ContainsKey(key))
+                        throw new ConfigException(data.Problem("CC033", pointer, "Cannot assign a derived field"));
                     if (!obj.ContainsKey(key) && field.ContainsKey("default"))
                     {
                         obj[key] = field["default"]?.DeepClone();
@@ -99,10 +123,12 @@ public static class ConfigSchema
                         string left = (string?)rule?["left"] ?? throw Invalid("Missing left field");
                         string right = (string?)rule?["right"] ?? throw Invalid("Missing right field");
                         if (!fields.ContainsKey(left) || !fields.ContainsKey(right)) throw Invalid("Unknown check field");
-                        if (obj[left] is JsonValue a && obj[right] is JsonValue b &&
-                            decimal.TryParse(a.ToJsonString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) &&
-                            decimal.TryParse(b.ToJsonString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var y) &&
-                            x > y) errors.Add(data.Problem("CC012", ConfigSource.Child(path, left),
+                        if (!obj.ContainsKey(left) || !obj.ContainsKey(right)) continue;
+                        if (obj[left] is not JsonValue a || obj[right] is not JsonValue b ||
+                            !decimal.TryParse(a.ToJsonString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) ||
+                            !decimal.TryParse(b.ToJsonString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var y))
+                            throw Invalid("Comparison needs decimal operands");
+                        if (x > y) errors.Add(data.Problem("CC012", ConfigSource.Child(path, left),
                                 $"{(string?)rule?["id"] ?? "range"} requires {left} <= {right}"));
                     }
             }

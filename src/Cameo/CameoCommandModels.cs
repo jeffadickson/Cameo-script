@@ -197,3 +197,9 @@ public sealed record CameoTemplateCheckCommand(string Template, string Schema) :
 
 /// <summary>Typed request for <c>cameo config generate</c>.</summary>
 public sealed record CameoConfigGenerateCommand(string Manifest, string Directory) : CameoCommand;
+
+/// <summary>Typed request for <c>cameo config convert</c>.</summary>
+public sealed record CameoConfigConvertCommand(string Schema, string Input, string Format) : CameoCommand;
+
+/// <summary>Typed request for <c>cameo config schema</c>.</summary>
+public sealed record CameoConfigSchemaCommand(string Schema) : CameoCommand;

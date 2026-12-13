@@ -68,8 +68,7 @@ public sealed partial class CameoConfig
     internal static ConfigSource Layer(string file) => Path.GetExtension(file) switch
     {
         ".cameo" => Evaluate(Read(file), file),
-        ".json" => ConfigSource.Parse(Read(file), file),
-        _ => throw ConfigSchema.Invalid("Expected a .json or .cameo input")
+        _ => ConfigFormats.Parse(Read(file), file)
     };
 
     /// <summary>Resolve one explicitly named schema and configuration source.</summary>

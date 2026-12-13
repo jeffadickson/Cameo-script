@@ -160,6 +160,41 @@ public sealed class ConfigTests
         finally { Directory.Delete(dir, true); }
     }
 
+    [Theory]
+    [InlineData("yaml")]
+    [InlineData("toml")]
+    public void DocumentsRoundTripWithoutLosingTypes(string format)
+    {
+        var schema = JsonNode.Parse("""{"type":"object","additionalProperties":true}""")!.AsObject();
+        var data = CameoConfig.Resolve(schema, ConfigSource.Parse("""{"rate":2,"label":"12","child":{"enabled":true},"list":[1,2]}"""));
+        var output = ConfigFormats.Export(data, format);
+        var again = ConfigFormats.Parse(output, "settings." + format);
+        Assert.Equal(data.Json, CameoConfig.Resolve(schema, again).Json);
+        Assert.Throws<ConfigException>(() => ConfigFormats.Parse(format == "yaml" ? "x: 1\nx: 2" : "x=1\nx=2", "bad." + format));
+        Assert.Throws<ConfigException>(() => ConfigFormats.Export(data, "header"));
+    }
+
+    [Fact]
+    public void StaticHeaderPreservesPrecision()
+    {
+        var data = CameoConfig.Resolve(Schema, ConfigSource.Parse("""{"hz":48000,"samples":9007199254740993}"""));
+        Assert.Contains("CAMEO_samples UINT64_C(9007199254740993)", ConfigFormats.Export(data, "header"));
+        Assert.Throws<ConfigException>(() => ConfigFormats.Parse("x: &a 1\ny: *a", "alias.yaml"));
+    }
+
+    [Fact]
+    public void MalformedSchemasAndDerivedAssignmentsInListsFailClosed()
+    {
+        foreach (string invalid in new[] { """{"type":"object","properties":false}""",
+            """{"type":"object","required":[null]}""", """{"type":"object","x-checks":[null]}""" })
+            Assert.Throws<ConfigException>(() => ConfigSchema.Closed(JsonNode.Parse(invalid)!.AsObject()));
+        var spec = JsonNode.Parse("""
+            {"type":"object","properties":{"items":{"type":"array","items":{"type":"object","properties":{
+            "a":{"type":"integer"},"b":{"type":"integer","x-derived":{"op":"+","left":"a","right":"a"}}}}}}}
+            """)!.AsObject();
+        Assert.Throws<ConfigException>(() => CameoConfig.Resolve(spec, ConfigSource.Parse("""{"items":[{"a":2,"b":7}]}""")));
+    }
+
     // Shared acquisition schema.
     private static JsonObject Schema => JsonNode.Parse("""
         {"type":"object","properties":{"samples":{"type":"integer","minimum":1},"hz":{"type":"integer","minimum":1}},"required":["samples","hz"]}
