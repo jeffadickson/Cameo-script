@@ -86,6 +86,8 @@ public static partial class CameoCommands
                     return new(0, [], Templates.TemplateCSharp.EmitFile(request.Template, request.Schema));
                 case CameoTemplateCheckCommand request:
                     return CheckTemplate(request);
+                case CameoConfigPlanCommand request:
+                    return new(0, [], JsonSerializer.Serialize(ConfigGeneration.Plan(request.Manifest, request.Directory), JsonOptions) + "\n");
                 case CameoConfigGenerateCommand request:
                     return new(0, [], JsonSerializer.Serialize(ConfigGeneration.Generate(request.Manifest, request.Directory)) + "\n");
                 case CameoConfigConvertCommand request:

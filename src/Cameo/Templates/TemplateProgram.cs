@@ -80,11 +80,17 @@ public sealed partial class TemplateProgram
         if (maxCharacters < 0 || maxSteps < 1) throw sites[0].Error("Invalid template budget");
         cancellation.ThrowIfCancellationRequested();
         ConfigSchema.Validate(ConfigSource.Parse(model.Json), contract);
-        int remaining = maxCharacters;
+        int remaining = maxCharacters, padding = 0;
+        bool lineStart = true;
         Exception? failure = null;
         void Emit(long id, string value)
         {
             var token = sites[checked((int)id)];
+            if (token.Kind is "push" or "pop")
+            {
+                padding += (token.Kind == "push" ? 1 : -1) * TemplateSyntax.Indented(token).Width;
+                return;
+            }
             // Encode a single field before applying the enclosing HTML text policy.
             string chunk = token.Kind switch
             {
@@ -101,7 +107,29 @@ public sealed partial class TemplateProgram
                 cancellation.ThrowIfCancellationRequested();
                 if (chunk.Length > remaining) throw token.Error("Output limit exceeded");
                 remaining -= chunk.Length;
-                output.Write(chunk);
+                if (padding == 0)
+                {
+                    if (chunk.Length > 0) lineStart = chunk[^1] is '\n' or '\r';
+                    output.Write(chunk);
+                    return;
+                }
+                // A logical line can span many callbacks. Charge actual prefix
+                // bytes as UTF-16 spaces and leave blank lines untouched.
+                int from = 0;
+                while (from < chunk.Length)
+                {
+                    if (lineStart && chunk[from] is not ('\r' or '\n'))
+                    {
+                        if (padding > remaining) throw token.Error("Output limit exceeded");
+                        remaining -= padding;
+                        output.Write(new string(' ', padding));
+                    }
+                    int end = chunk.AsSpan(from).IndexOfAny('\r', '\n');
+                    lineStart = end >= 0;
+                    int size = lineStart ? end + 1 : chunk.Length - from;
+                    output.Write(chunk.AsSpan(from, size));
+                    from += size;
+                }
             }
             catch (Exception ex)
             {
@@ -306,6 +334,11 @@ public sealed partial class TemplateProgram
                         Line("if true {", tag);
                         Emit(node.Body);
                         Line("}", tag);
+                        break;
+                    case "indent":
+                        Line($"__ctOut({Map.Count}, \"\")", tag with { Kind = "push" });
+                        Include(node with { Token = TemplateSyntax.Indented(tag).Call });
+                        Line($"__ctOut({Map.Count}, \"\")", tag with { Kind = "pop" });
                         break;
                     case "component":
                     case "include": Include(node); break;

@@ -312,3 +312,13 @@ so keep integer operands within the exact range when mixing types.
 {end ~}
 {end}
 ```
+
+## Preview incremental generation
+
+Use `{indent 4 "line" with label = c.name}` at the start of a line
+to add four spaces to every nonempty line of a partial. Nested widths
+add together. Each width must be 1 through 64. Spaces count against the
+output budget. This works with the VM and the standalone C# view.
+
+See the [incremental workflow](cameo-config.md#preview-and-incremental-rendering)
+for dependency manifests and read-only output previews.

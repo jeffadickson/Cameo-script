@@ -200,3 +200,25 @@ the consuming design. The example tests map generation and design rules only.
   Retain applicable third-party notices when packaging dependencies.
 
 See the [verification record](cameo-config-verification.md) for scope, results and remaining gaps.
+
+## Preview and incremental rendering
+
+Use `cameo config plan manifest.json output` to compute a JSON list
+without publishing files. A true changed flag means generation will write
+the named output. A true reused flag means the engine skipped rendering.
+Set `"incremental": true` in a trusted manifest to persist a managed
+`.cameo-dependencies.json` beside the outputs. Keep that name reserved.
+The internal sidecar joins the staged publication transaction. It is absent
+from the list of changed user files. Removing it requests a fresh render.
+Unrecognized sidecars are rejected. Outputs removed from the manifest
+are left in place.
+
+Only enable reuse for deterministic native templates on stable inputs.
+The key includes the entry, reachable static template dependencies,
+schema, raw and normalized input, encoding policy and engine module ID.
+Output content must still match its recorded digest. Liquid entries always
+render. Plan paths are relative to the manifest. Serialize writers for a
+given destination. Rollback handles ordinary publication failures while
+the process is alive. The .NET Generate overload accepts a cancellation token
+and an optional synchronous callback for provisional writes. Cancellation
+after a rename rolls back the batch. There is no crash journal or concurrent-edit lock.

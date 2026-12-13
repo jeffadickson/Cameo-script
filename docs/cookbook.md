@@ -346,3 +346,22 @@ cameo template emit-csharp "$cfg/math-view.cameot" "$cfg/channels.schema.json"
 
 Expect 800.00 ns for the reference clock. The example suite also compares
 zero, fractional, high-frequency and rounding cases against the VM.
+
+## 21. Preview incremental generation
+
+The [sample manifest](../examples/config/incremental.json) generates an
+[indented list](../examples/config/indented.cameot) and a separate report.
+
+```sh
+test -d examples/config || exit 1
+out=$(mktemp -d) || exit 1
+test -d "$out" || exit 1
+plan=examples/config/incremental.json
+cameo config plan "$plan" "$out"
+cameo config generate "$plan" "$out"
+cameo config plan "$plan" "$out"
+```
+
+Both outputs should show reuse in the second plan. In a scratch copy
+of the example directory, edit line.partial.cameot and check that only
+clocks.txt needs rendering.

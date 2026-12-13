@@ -1,0 +1,9 @@
+{
+  "schema": "channels.schema.json",
+  "input": "channels.config.json",
+  "incremental": true,
+  "outputs": [
+    { "template": "indented.cameot", "file": "clocks.txt" },
+    { "template": "timing.cameot", "file": "report.html", "html": true }
+  ]
+}

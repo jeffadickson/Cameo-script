@@ -1279,3 +1279,38 @@ RELATIONS:
   VALUE: examples/config/math-view.cameot
 - TYPE: File
   VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+
+[REQUIREMENT]
+UID: CTPL-019
+STATUS: Draft
+TITLE: Preview incremental generation
+STATEMENT: >>>
+Config plan shall identify changes without publishing. Deterministic incremental builds shall verify dependency and output hashes before skipping native rendering. Indented includes shall preserve line boundaries and charge emitted spaces to output limits.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigGeneration.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommandModels.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Parse.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Execute.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/GenerationState.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateSyntax.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateProgram.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateCSharp.cs
+- TYPE: File
+  VALUE: examples/config/incremental.json
+- TYPE: File
+  VALUE: examples/config/line.partial.cameot
+- TYPE: File
+  VALUE: examples/run.sh
+- TYPE: File
+  VALUE: examples/config/indented.cameot
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs

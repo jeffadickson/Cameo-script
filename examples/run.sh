@@ -113,6 +113,8 @@ echo 'Cameo Templates VM example passed'
     trap 'rm -rf -- "$view"' EXIT
     # Project the same fields as HTML and as separate string encodings.
     { printf '%s\n' '#!cameo' '{title:csv}|{title:jsonstr}|{title:url}'; tail -n +2 "$cfg/portable.cameot"; } > "$view/compare.cameot"
+    cp "$cfg/line.partial.cameot" "$view/"
+    tail -n +2 "$cfg/indented.cameot" >> "$view/compare.cameot"
     cp "$cfg/measure.partial.cameot" "$view/"
     tail -n +2 "$cfg/math-view.cameot" >> "$view/compare.cameot"
     template="$view/compare.cameot"
@@ -137,7 +139,7 @@ using System.Text.Json;
 using var model = JsonDocument.Parse(Console.In.ReadToEnd());
 var root = model.RootElement;
 var rows = root.GetProperty("channels").GetArrayLength();
-CameoView.Write(root, Console.Out, html: true, maxIterations: 2 * rows);
+CameoView.Write(root, Console.Out, html: true, maxIterations: 3 * rows);
 try
 {
     CameoView.Write(root, TextWriter.Null, maxCharacters: 0);
@@ -173,3 +175,17 @@ dotnet "$cli" template render "$cfg/component.cameot" "$cfg/channels.schema.json
 grep -Fq '<h1>Clock &amp; acquisition overview</h1>' "$output"
 grep -Fq '<p>Clock &amp; acquisition</p>' "$output"
 echo 'Cameo component example passed'
+
+# Exercise the incremental workflow without modifying the sample tree.
+(
+    work=$(mktemp -d)
+    test -d "$work" || exit 1
+    trap 'rm -f "$work"/{clocks.txt,report.html,.cameo-dependencies.json}; rmdir "$work"' EXIT
+    dotnet "$cli" config plan "$cfg/incremental.json" "$work" > "$output"
+    test ! -f "$work/clocks.txt"
+    dotnet "$cli" config generate "$cfg/incremental.json" "$work" > "$output"
+    grep -Fq '    - Reference' "$work/clocks.txt"
+    dotnet "$cli" config plan "$cfg/incremental.json" "$work" > "$output"
+    grep -Fq '"reused":true' "$output"
+    echo 'Cameo incremental generation passed'
+)

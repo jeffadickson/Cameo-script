@@ -12,6 +12,15 @@ public sealed record TemplateToken(string Kind, string Text, string File, int Li
 /// <summary>Native template front end. Expression syntax belongs to the Cameo parser.</summary>
 public static partial class TemplateSyntax
 {
+    internal static (int Width, TemplateToken Call) Indented(TemplateToken site)
+    {
+        int split = site.Text.IndexOf(' ');
+        if (split < 1 || !int.TryParse(site.Text[..split], System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out int width) || width is < 1 or > 64)
+            throw site.Error("Expected indent width 1 through 64 and a named partial");
+        return (width, site with { Kind = "include", Text = site.Text[(split + 1)..].Trim() });
+    }
+
     /// <summary>Scan bounded input, keeping quoted and nested braces inside expressions.</summary>
     public static ImmutableArray<TemplateToken> Scan(string source, string file = "template.cameot")
     {
@@ -98,7 +107,7 @@ public static partial class TemplateSyntax
             int space = body.AsSpan().IndexOfAny(' ', '\t');
             string keyword = space < 0 ? body : body[..space];
             if (body == "#parent") result.Add(token with { Kind = "parent" });
-            else if (space > 0 && keyword is "component" or "slot")
+            else if (space > 0 && keyword is "component" or "slot" or "indent")
                 result.Add(token with { Kind = keyword, Text = body[keyword.Length..].Trim() });
             else if (body == "#between") result.Add(token with { Kind = "between" });
             else if (keyword is "for" or "if" or "else" or "end" or "let" or "include" or "block" or "extends" or "param")

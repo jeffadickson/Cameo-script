@@ -65,12 +65,30 @@ public static class TemplateCSharp
                             text.Append('\\').Append(rune.Value.ToString("x", System.Globalization.CultureInfo.InvariantCulture)).Append(' ');
                         return text.Append('"').ToString();
                     }
+                    int padding = 0;
+                    bool lineStart = true;
                     void Put(string value, bool dynamicValue)
                     {
                         if (dynamicValue && html) value = System.Text.Encodings.Web.HtmlEncoder.Default.Encode(value);
                         if (value.Length > maxCharacters) throw new System.IO.InvalidDataException("Output limit exceeded");
                         maxCharacters -= value.Length;
-                        output.Write(value);
+                        if (padding == 0)
+                        {
+                            if (value.Length > 0) lineStart = value[^1] is '\n' or '\r';
+                            output.Write(value);
+                            return;
+                        }
+                        foreach (char ch in value)
+                        {
+                            if (lineStart && ch is not ('\n' or '\r'))
+                            {
+                                if (padding > maxCharacters) throw new System.IO.InvalidDataException("Output limit exceeded");
+                                maxCharacters -= padding;
+                                output.Write(new string(' ', padding));
+                            }
+                            lineStart = ch is '\n' or '\r';
+                            output.Write(ch);
+                        }
                     }
 
 
@@ -287,6 +305,14 @@ public static class TemplateCSharp
                         bool raw = TemplateProgram.SplitDisplay(tag.Text).Format is "cssstr" or "jsstr";
                         Line("Put(" + Display(tag) + (raw ? ", false);" : ", true);"), tag);
                         break;
+                    case "indent":
+                    {
+                        var (width, call) = TemplateSyntax.Indented(tag);
+                        Line("padding += " + width + ";", tag);
+                        Include(node with { Token = call });
+                        Line("padding -= " + width + ";", tag);
+                        break;
+                    }
                     case "component":
                     case "include":
                         Include(node);

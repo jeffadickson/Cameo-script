@@ -198,6 +198,9 @@ public sealed record CameoTemplateEmitCSharpCommand(string Template, string Sche
 /// <summary>Typed request for <c>cameo template check</c>.</summary>
 public sealed record CameoTemplateCheckCommand(string Template, string Schema) : CameoCommand;
 
+/// <summary>Read-only comparison of the manifest against an output directory.</summary>
+public sealed record CameoConfigPlanCommand(string Manifest, string Directory) : CameoCommand;
+
 /// <summary>Typed request for <c>cameo config generate</c>.</summary>
 public sealed record CameoConfigGenerateCommand(string Manifest, string Directory) : CameoCommand;
 

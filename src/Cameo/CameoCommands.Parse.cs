@@ -29,6 +29,7 @@ public static partial class CameoCommands
         new("cameo.template.render", "template render <template.cameot> <schema> <input> [--html]", nameof(CameoTemplateRenderCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.template.emit-csharp", "template emit-csharp <template.cameot> <schema>", nameof(CameoTemplateEmitCSharpCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.template.check", "template check <template.cameot> <schema>", nameof(CameoTemplateCheckCommand), CameoUndoPolicy.NotApplicable),
+        new("cameo.config.plan", "config plan <manifest.json> <output-dir>", nameof(CameoConfigPlanCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.config.generate", "config generate <manifest.json> <output-dir>", nameof(CameoConfigGenerateCommand), CameoUndoPolicy.ScriptOwned),
         new("cameo.config.convert", "config convert <schema> <input> <json|yaml|toml|header>", nameof(CameoConfigConvertCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.config.schema", "config schema <schema>", nameof(CameoConfigSchemaCommand), CameoUndoPolicy.NotApplicable),
@@ -75,6 +76,8 @@ public static partial class CameoCommands
             return args.Count == 4 ? new(new CameoTemplateEmitCSharpCommand(args[2], args[3]),null) : Invalid("Expected template emit-csharp <template.cameot> <schema>");
         if(args.Count >= 2 && args[0]=="template" && args[1]=="check")
             return args.Count == 4 ? new(new CameoTemplateCheckCommand(args[2], args[3]),null) : Invalid("Expected template check <template.cameot> <schema>");
+        if(args.Count >= 2 && args[0]=="config" && args[1]=="plan")
+            return args.Count == 4 ? new(new CameoConfigPlanCommand(args[2], args[3]),null) : Invalid("Expected config plan <manifest.json> <output-dir>");
         if(args.Count >= 2 && args[0]=="config" && args[1]=="generate")
             return args.Count == 4 ? new(new CameoConfigGenerateCommand(args[2], args[3]),null) : Invalid("Expected config generate <manifest.json> <output-dir>");
         if(args.Count >= 2 && args[0]=="config" && args[1]=="convert")

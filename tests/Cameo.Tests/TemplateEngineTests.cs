@@ -256,6 +256,12 @@ public sealed class TemplateEngineTests
             "<div><p></div>", "<p>{title:jsstr}</p>", "<input title='{if ok}x{end}'>", "<a href='/{title:url}'>x</a>" })
             Assert.Throws<ConfigException>(() => TemplateProgram.Compile(header + bad, Schema));
         Assert.Throws<ConfigException>(() => TemplateProgram.Compile("{title:cssstr}", Schema));
+        // Distinguish structural directives from data fields even in a dead arm.
+        Assert.Equal("Directives require HTML text context", Assert.Throws<ConfigException>(() =>
+            TemplateProgram.Compile(header + "<input title='{if ok}x{end}'>", Schema)).Issues.Single().Message);
+        Assert.Equal("Invalid insertion for url context", Assert.Throws<ConfigException>(() =>
+            TemplateProgram.Compile(header + "<a href='/x/{title}'>go</a>", Schema)).Issues.Single().Message);
+        Assert.Equal("<p>on</p>", TemplateProgram.Compile(header + "<p>{if ok}on{end}</p>", Schema).Render(Data));
     }
 
     [Fact]
@@ -292,6 +298,79 @@ public sealed class TemplateEngineTests
         Assert.Throws<ConfigException>(() => TemplateCSharp.Emit(source, Schema));
         Assert.Throws<ConfigException>(() => TemplateCSharp.Emit("{math.sqrt(hz):.2f}", Schema));
         Assert.Throws<ConfigException>(() => TemplateCSharp.Emit("{if ok}{let z = hz}{end}{z:.1f}", Schema));
+    }
+
+    [Fact]
+    public void PlanTracksDependenciesAndOutputDriftWithoutWriting()
+    {
+        string dir = Directory.CreateTempSubdirectory("view-plan-").FullName;
+        string FileAt(string name) => Path.Combine(dir, name);
+        try
+        {
+            var manifest = FileAt("plan.json");
+            string dest = FileAt("out");
+            File.WriteAllText(FileAt("schema.json"), Schema.ToJsonString());
+            File.WriteAllText(FileAt("input.json"), Data.Json);
+            File.WriteAllText(manifest, """{"schema":"schema.json","input":"input.json","incremental":true,"outputs":[{"file":"a","template":"one.cameot"},{"file":"b","template":"two.cameot"}]}""");
+            File.WriteAllText(FileAt("one.cameot"), "{indent 2 \"piece\"}");
+            File.WriteAllText(FileAt("two.cameot"), "{title}");
+            string dep = FileAt("piece.partial.cameot");
+            File.WriteAllText(dep, "a{title}\r\n\nb");
+            Assert.All(ConfigGeneration.Plan(manifest, dest), x => Assert.True(x.Changed));
+            Assert.False(Directory.Exists(dest));
+            Assert.Equal(2, ConfigGeneration.Generate(manifest, dest).Count);
+            Assert.Equal("  acafé & tea\r\n\n  b", File.ReadAllText(Path.Combine(dest, "a")));
+            Assert.All(ConfigGeneration.Plan(manifest, dest), x => Assert.True(x.Reused));
+            File.WriteAllText(dep, "c");
+            var plan = ConfigGeneration.Plan(manifest, dest);
+            Assert.True(plan[0].Changed && plan[1].Reused);
+            Assert.Contains("piece.partial.cameot", plan[0].Dependencies);
+            Assert.Equal("a", Assert.Single(ConfigGeneration.Generate(manifest, dest)));
+            File.WriteAllText(Path.Combine(dest, "b"), "edited");
+            Assert.True(ConfigGeneration.Plan(manifest, dest)[1].Changed);
+            File.WriteAllText(dep, "{bad}");
+            Assert.Throws<ConfigException>(() => ConfigGeneration.Generate(manifest, dest));
+            Assert.Equal("  c", File.ReadAllText(Path.Combine(dest, "a")));
+            Assert.Equal("edited", File.ReadAllText(Path.Combine(dest, "b")));
+            File.WriteAllText(Path.Combine(dest, ".cameo-dependencies.json"), "unrelated");
+            Assert.Throws<ConfigException>(() => ConfigGeneration.Generate(manifest, dest));
+            Assert.Throws<ConfigException>(() => TemplateProgram.Compile("{indent 0 \"x\"}", Schema));
+            var partial = TemplateProgram.Compile("{indent 4 \"x\"}", Schema, partials: new Dictionary<string,string> { ["x"] = "a" });
+            Assert.Throws<ConfigException>(() => partial.Write(Data, TextWriter.Null, maxCharacters: 4));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void CancelAfterFirstRenameRestoresOutputsAndOriginalManifest()
+    {
+        string dir = Directory.CreateTempSubdirectory("view-rollback-").FullName;
+        string At(string name) => Path.Combine(dir, name);
+        try
+        {
+            File.WriteAllText(At("schema.json"), Schema.ToJsonString());
+            File.WriteAllText(At("input.json"), Data.Json);
+            string plan = At("plan.json");
+            File.WriteAllText(plan, """{"schema":"schema.json","input":"input.json","incremental":true,"outputs":[{"file":"cameo-dependencies.json","template":"first"},{"file":"b","template":"second"}]}""");
+            File.WriteAllText(At("first"), "old");
+            File.WriteAllText(At("second"), "before");
+            ConfigGeneration.Generate(plan, dir);
+            var sidecar = File.ReadAllBytes(At(".cameo-dependencies.json"));
+            File.WriteAllText(At("first"), "new");
+            File.WriteAllText(At("second"), "after");
+            using var stop = new CancellationTokenSource();
+            Assert.Throws<OperationCanceledException>(() => ConfigGeneration.Generate(plan, dir, stop.Token, name =>
+            {
+                Assert.Equal("new", File.ReadAllText(At(name)));
+                stop.Cancel();
+            }));
+            Assert.Equal("old", File.ReadAllText(At("cameo-dependencies.json")));
+            Assert.Equal("before", File.ReadAllText(At("b")));
+            Assert.Equal(sidecar, File.ReadAllBytes(At(".cameo-dependencies.json")));
+            Assert.Equal(2, ConfigGeneration.Generate(plan, dir).Count);
+            Assert.All(ConfigGeneration.Plan(plan, dir), item => Assert.True(item.Reused));
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     private static JsonObject Schema => JsonNode.Parse("""

@@ -283,7 +283,7 @@ public class CameoCommandTests
     [Fact]
     public void Every_declared_operation_has_a_typed_handler()
     {
-        Assert.Equal(new[]{"cameo.check","cameo.run","cameo.eval","cameo.dump","cameo.ast","cameo.repl","cameo.fmt","cameo.embed","cameo.lib.list","cameo.lib.exports","cameo.lib.manifest","cameo.lib.check","cameo.lib.docs","cameo.lib.pack","cameo.lib.install","cameo.config.check","cameo.config.export","cameo.config.explain","cameo.config.diff","cameo.template.render","cameo.template.emit-csharp","cameo.template.check","cameo.config.generate","cameo.config.convert","cameo.config.schema","cameo.lsp","cameo.test","cameo.help","cameo.describe"},CameoCommands.Descriptions.Select(d=>d.Id));
+        Assert.Equal(new[]{"cameo.check","cameo.run","cameo.eval","cameo.dump","cameo.ast","cameo.repl","cameo.fmt","cameo.embed","cameo.lib.list","cameo.lib.exports","cameo.lib.manifest","cameo.lib.check","cameo.lib.docs","cameo.lib.pack","cameo.lib.install","cameo.config.check","cameo.config.export","cameo.config.explain","cameo.config.diff","cameo.template.render","cameo.template.emit-csharp","cameo.template.check","cameo.config.plan","cameo.config.generate","cameo.config.convert","cameo.config.schema","cameo.lsp","cameo.test","cameo.help","cameo.describe"},CameoCommands.Descriptions.Select(d=>d.Id));
         foreach(CameoCommand command in new CameoCommand[]{new CameoHelpCommand(),new CameoDescribeCommand(),new CameoCheckCommand([]),new CameoRunCommand("missing.cameo",[]),new CameoEvalCommand("return 1",[]),new CameoTestCommand([])})
         {
             var result=CameoCommands.Execute(command,TextWriter.Null,TextWriter.Null);

@@ -26,3 +26,10 @@ Git tree 0a4b6bf371cd05526391204564d2040b45e57fc4. The full gate passed 1554 .NE
 The isolated C# consumer matched VM output on four fixtures including zero and fractional Hz and the rounding case. An abbreviated shell run omitted the output variable required by a later check. The complete example script passed.
 
 Stryker.NET 5.2.0 on Windows tested the Field routine in TemplateHtml at b72822d. The isolated archive used the [previous procedure](template-targets-verification.md#mutation-experiment) with 18 tests and the fixed seed literal. Command from Checks was `dotnet stryker -p Cameo.csproj -m '**/TemplateHtml.cs{1942..2502}' -c 2 --configuration Release -r Json -r ClearText`. The simulated build retried with restore. Stryker discarded uncompilable changes outside the selected scope. Of 22 selected mutants 17 were killed and five survived (77.27%). Four changed strings at lines 53 and 58 and one deleted the early return at line 54. This is a scoped result, not a whole-engine score. Step 4 adds diagnostic assertions without claiming a new score.
+
+## 4. preview and reuse generation outputs with tracked dependencies
+
+Git tree 5816d6b4a572888660e925049445baaf4390de1f. The full gate passed 1556 .NET tests and the coverage selection passed 114, with zero failures and skips. Template lines 807/855 and branch outcomes 787/982.
+The ConfigGeneration and GenerationState files additionally measured 136/140 lines and 93/120 branches. A scratch copy of incremental.json returned both outputs on first generation, then an empty list. Appending a line to line.partial.cameot regenerated only clocks.txt. The report hash remained unchanged. A cancellation after the first rename restored both files and the dependency sidecar and a retry passed.
+
+The first 1,555-test run preceded a backup namespace correction. On the revised source an HTTP failure classification test failed once and passed in isolation. A subsequent build ended without results. A fresh gate then passed on the revised source. Remote push CI for step 1 had one Windows network policy test failure, and steps 2 and 3 passed on all three platforms.

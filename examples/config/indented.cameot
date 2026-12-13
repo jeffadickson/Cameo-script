@@ -1,0 +1,5 @@
+#!cameo
+Clocks
+{for c in channels ~}
+{indent 4 "line" with label = c.name ~}
+{end ~}
