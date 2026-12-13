@@ -17,7 +17,7 @@ public sealed partial class CameoConfig
         var data = new ConfigSource("configuration", root, origins);
         foreach (var layer in layers.OrderBy(x => x.Override))
         {
-            var source = layer.Source;
+            var source = ConfigUnits.Normalize(layer.Source, spec);
             var missing = source.CheckKeys(spec);
             if (missing.Count != 0) throw new ConfigException(missing.ToArray());
             void Merge(JsonObject target, JsonObject incoming, JsonObject node, string parent)

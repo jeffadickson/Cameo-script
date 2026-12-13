@@ -17,7 +17,7 @@ public static class ConfigSchema
                 if (key is not ("type" or "properties" or "items" or "additionalProperties" or "required"
                     or "default" or "enum" or "const" or "minimum" or "maximum" or "exclusiveMinimum"
                     or "exclusiveMaximum" or "multipleOf" or "minLength" or "maxLength" or "minItems"
-                    or "maxItems" or "uniqueItems" or "description" or "title" or "x-checks" or "x-derived" or "x-override"))
+                    or "maxItems" or "uniqueItems" or "description" or "title" or "x-checks" or "x-derived" or "x-override" or "x-unit"))
                     throw Invalid($"Unknown schema keyword '{key}'");
             if (node["type"] is not JsonValue type || !type.TryGetValue<string>(out var kind) ||
                 kind is not ("object" or "array" or "string" or "integer" or "number" or "boolean" or "null"))
@@ -26,6 +26,9 @@ public static class ConfigSchema
                 throw Invalid("Derived fields need an expression and cannot have defaults");
             if (node.ContainsKey("x-override") && node["x-override"]?.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False))
                 throw Invalid("Expected a boolean override policy");
+            if (node.ContainsKey("x-unit") && (kind is not ("number" or "integer") ||
+                node["x-unit"] is not JsonValue unit || !unit.TryGetValue<string>(out string? symbol) || string.IsNullOrWhiteSpace(symbol)))
+                throw Invalid("x-unit needs a numeric field and a unit symbol");
             if (kind == "object")
             {
                 if (node["additionalProperties"] is not null && node["additionalProperties"]!.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False))

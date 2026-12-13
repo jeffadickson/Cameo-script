@@ -723,3 +723,20 @@ RELATIONS:
   VALUE: src/Cameo/CameoCommandModels.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/ConfigTests.cs
+
+[REQUIREMENT]
+UID: CCFG-005
+STATUS: Draft
+TITLE: Canonical engineering units
+STATEMENT: >>>
+Quantity strings shall use SharpUnits conversion before composition and reject incompatible dimensions, nonfinite values and unsafe integer conversions.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigUnits.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigLayers.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigSchema.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/ConfigTests.cs

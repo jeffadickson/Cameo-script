@@ -1,0 +1,61 @@
+using System.Text.Json.Nodes;
+using SharpUnits.Interop.Lua;
+
+namespace Cameo;
+
+/// <summary>Normalize explicit quantities before comparing independent facts.</summary>
+internal static class ConfigUnits
+{
+    internal static ConfigSource Normalize(ConfigSource input, JsonObject schema)
+    {
+        var bridge = new LuaUnitsBridge();
+        var root = input.Root.DeepClone().AsObject();
+        void Walk(JsonNode? data, JsonObject spec, string pointer)
+        {
+            if (data is JsonArray list && spec["items"] is JsonObject item)
+                for (int i = 0; i < list.Count; i++)
+                {
+                    string index = ConfigSource.Child(pointer, i.ToString());
+                    if (item.ContainsKey("x-unit")) list[i] = Convert(list[i], item, index);
+                    else Walk(list[i], item, index);
+                }
+            if (data is not JsonObject obj || spec["properties"] is not JsonObject fields) return;
+            foreach (var (key, child) in fields)
+            {
+                if (!obj.TryGetPropertyValue(key, out var value)) continue;
+                string path = ConfigSource.Child(pointer, key);
+                if (child!.AsObject().ContainsKey("x-unit")) obj[key] = Convert(value, child.AsObject(), path);
+                else Walk(value, child.AsObject(), path);
+            }
+        }
+
+        JsonNode? Convert(JsonNode? value, JsonObject field, string path)
+        {
+            string unit = field["x-unit"]!.GetValue<string>();
+            try
+            {
+                var target = bridge.Unit(unit);
+                if (value is not JsonValue scalar || !scalar.TryGetValue<string>(out string? text))
+                    return value?.DeepClone(); // Bare numbers are in the declared canonical unit.
+                var quantity = bridge.Parse(text);
+                if (quantity.Unit.Dimension != target.Dimension) throw new ArgumentException();
+                double number = quantity.In(target).Value;
+                if (!double.IsFinite(number)) throw new OverflowException();
+                if ((string?)field["type"] == "integer")
+                {
+                    // SharpUnits uses binary64. Reject fractional conversions and unsafe integer magnitudes.
+                    if (Math.Truncate(number) != number || Math.Abs(number) > 9007199254740991d)
+                        throw new OverflowException();
+                    return JsonValue.Create((long)number);
+                }
+                return JsonValue.Create(number);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                throw new ConfigException(input.Problem("CC040", path, $"Expected a finite quantity convertible to {unit}"));
+            }
+        }
+        Walk(root, schema, "");
+        return input with { Root = root };
+    }
+}

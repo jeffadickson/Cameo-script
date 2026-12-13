@@ -58,6 +58,21 @@ public sealed class ConfigTests
         Assert.Throws<ConfigException>(() => CameoConfig.Compose(s, [first]));
     }
 
+    [Fact]
+    public void UnitsUnifyBeforeFactComparisonAndRejectIncompatibleDimensions()
+    {
+        var spec = Schema;
+        spec["properties"]!["hz"]!["x-unit"] = "Hz";
+        var a = new ConfigLayer(ConfigSource.Parse("""{"hz":"48 kHz","samples":960}"""));
+        var b = new ConfigLayer(ConfigSource.Parse("""{"hz":48000}"""));
+        Assert.Equal("""{"hz":48000,"samples":960}""", CameoConfig.Compose(spec, [a, b]).Json);
+        foreach (string text in new[] { "3 V", "0.5 Hz", "invalid" })
+        {
+            var bad = ConfigSource.Parse("{\"hz\":\"" + text + "\",\"samples\":960}");
+            Assert.Throws<ConfigException>(() => CameoConfig.Resolve(spec, bad));
+        }
+    }
+
     // Shared acquisition schema.
     private static JsonObject Schema => JsonNode.Parse("""
         {"type":"object","properties":{"samples":{"type":"integer","minimum":1},"hz":{"type":"integer","minimum":1}},"required":["samples","hz"]}
