@@ -1016,3 +1016,18 @@ RELATIONS:
   VALUE: src/Cameo/Templates/TemplateProgram.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+
+[REQUIREMENT]
+UID: CTPL-006
+STATUS: Draft
+TITLE: Whitespace and escaping
+STATEMENT: >>>
+Explicit trim markers shall preserve source coordinates. HTML rendering shall encode only dynamic values, including partial output.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateSyntax.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateProgram.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs

@@ -69,6 +69,18 @@ public static partial class TemplateSyntax
             }
             if (depth != -1) throw token.Error("Unclosed template expression");
             string body = source[start..(at - 1)].Trim();
+            // Explicit trim markers affect adjacent output, never source coordinates.
+            if (body.StartsWith('~'))
+            {
+                if (result.Count > 0 && result[^1].Kind == "text")
+                    result[^1] = result[^1] with { Text = result[^1].Text.TrimEnd() };
+                body = body[1..].TrimStart();
+            }
+            if (body.EndsWith('~'))
+            {
+                while (at < source.Length && char.IsWhiteSpace(source[at])) Next();
+                body = body[..^1].TrimEnd();
+            }
             if (body.Length == 0) throw token.Error("Empty expression");
             int space = body.AsSpan().IndexOfAny(' ', '\t');
             string keyword = space < 0 ? body : body[..space];

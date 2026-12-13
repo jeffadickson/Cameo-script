@@ -7,6 +7,16 @@ namespace Cameo.Tests;
 public sealed class TemplateEngineTests
 {
     [Fact]
+    public void EscapeOnlyDynamicValuesAndTrimWithoutLosingCoordinates()
+    {
+        var program = TemplateProgram.Compile("<p>\n  {~ title ~}\r\n</p>", Schema);
+        Assert.Equal("<p>café & tea</p>", program.Render(Data));
+        Assert.Contains("&amp; tea</p>", program.Render(Data, html: true));
+        Assert.Equal(3, TemplateSyntax.Scan("{title ~}\n\n{hz}")[1].Line);
+        Assert.Equal("{café & tea}", TemplateProgram.Compile("{{{title}}}", Schema).Render(Data));
+    }
+
+    [Fact]
     public void TypedPartialsBindNamedArgumentsAndRetainCallerScope()
     {
         var parts = new Dictionary<string,string> { ["label"] = "{param n: integer}{param lead: string}{lead}{n + 1}" };

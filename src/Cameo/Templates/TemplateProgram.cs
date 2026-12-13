@@ -61,14 +61,15 @@ public sealed partial class TemplateProgram
     }
 
     /// <summary>Render an already validated configuration with fresh per-call bindings.</summary>
-    public string Render(CameoConfig model)
+    public string Render(CameoConfig model, bool html = false)
     {
         ConfigSchema.Validate(ConfigSource.Parse(model.Json), contract);
         var result = new StringBuilder();
         void Emit(long id, string value)
         {
             var token = sites[checked((int)id)];
-            string chunk = token.Kind == "text" ? token.Text : value;
+            string chunk = token.Kind == "text" ? token.Text :
+                html ? System.Text.Encodings.Web.HtmlEncoder.Default.Encode(value) : value;
             if (chunk.Length > 4_194_304 - result.Length) throw token.Error("Output limit exceeded");
             result.Append(chunk);
         }
