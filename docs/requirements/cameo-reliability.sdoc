@@ -786,3 +786,26 @@ RELATIONS:
   VALUE: tests/Cameo.Tests/CameoCommandTests.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/ConfigTests.cs
+
+[REQUIREMENT]
+UID: CCFG-008
+STATUS: Draft
+TITLE: Typed template contracts
+STATEMENT: >>>
+Template checking shall validate paths in every branch, enforce typed iteration and conditions and support bounded named partials with cycle detection.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Config/TemplateContract.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/CameoTemplate.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Parse.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Execute.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommandModels.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoCommandTests.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/ConfigTests.cs

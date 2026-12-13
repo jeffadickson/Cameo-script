@@ -40,5 +40,5 @@ public static partial class CameoTemplate
 
     /// <summary>Validate the input before rendering any text.</summary>
     public static string RenderFile(string template, string schema, string input, bool html = false) =>
-        Render(CameoConfig.Read(template), CameoConfig.Load(schema, input), html, template);
+        Render(CheckFile(template, schema), CameoConfig.Load(schema, input), html, template);
 }

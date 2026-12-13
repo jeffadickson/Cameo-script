@@ -100,6 +100,19 @@ public sealed class ConfigTests
         Assert.Throws<ConfigException>(() => CameoTemplate.Render("{% if show %}", data));
     }
 
+    [Fact]
+    public void TypedPartialsCheckUnreachedBranchesAndRejectCycles()
+    {
+        var schema = Schema;
+        schema["properties"]!["enabled"] = JsonNode.Parse("""{"type":"boolean"}""");
+        var parts = new Dictionary<string,string> { ["freq"] = "{{ hz }}" };
+        Assert.Equal("Rate {{ hz }}", CameoTemplate.Check("Rate {% include 'freq' %}", schema, parts));
+        Assert.Throws<ConfigException>(() => CameoTemplate.Check("{% if enabled %}{{ typo }}{% endif %}", schema));
+        Assert.Throws<ConfigException>(() => CameoTemplate.Check("{% for f in hz %}{{ f }}{% endfor %}", schema));
+        parts["freq"] = "{% include 'freq' %}";
+        Assert.Throws<ConfigException>(() => CameoTemplate.Check("{% include 'freq' %}", schema, parts));
+    }
+
     // Shared acquisition schema.
     private static JsonObject Schema => JsonNode.Parse("""
         {"type":"object","properties":{"samples":{"type":"integer","minimum":1},"hz":{"type":"integer","minimum":1}},"required":["samples","hz"]}

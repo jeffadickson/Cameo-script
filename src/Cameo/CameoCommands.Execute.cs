@@ -15,6 +15,12 @@ public static partial class CameoCommands
         Converters={new JsonStringEnumConverter()}
     };
 
+    private static CameoCommandResult CheckTemplate(CameoTemplateCheckCommand request)
+    {
+        _ = CameoTemplate.CheckFile(request.Template, request.Schema);
+        return new(0, [], "Template valid\n");
+    }
+
     private static CameoCommandResult CheckConfig(CameoConfigCheckCommand request)
     {
         _ = CameoConfig.Load(request.Schema, request.Input, request.Layers);
@@ -76,6 +82,8 @@ public static partial class CameoCommands
                     return new(0, [], JsonSerializer.Serialize(CameoConfig.Load(request.Schema, request.First).Diff(CameoConfig.Load(request.Schema, request.Second)), JsonOptions) + "\n");
                 case CameoTemplateRenderCommand request:
                     return new(0, [], CameoTemplate.RenderFile(request.Template, request.Schema, request.Input, request.Html));
+                case CameoTemplateCheckCommand request:
+                    return CheckTemplate(request);
                 case CameoLspCommand:
                 {
                     using Stream stdin = Console.OpenStandardInput();
