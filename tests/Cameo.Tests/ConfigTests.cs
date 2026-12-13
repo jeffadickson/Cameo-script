@@ -88,6 +88,18 @@ public sealed class ConfigTests
         Assert.Throws<ConfigException>(() => changed.Explain("/typo"));
     }
 
+    [Fact]
+    public void LiquidLoopsEscapeHtmlAndFailOnUnboundNames()
+    {
+        var data = CameoConfig.Resolve(JsonNode.Parse("""{"type":"object","additionalProperties":true}""")!.AsObject(),
+            ConfigSource.Parse("""{"rows":[{"name":"<one>"},{"name":"two"}],"show":true}"""));
+        const string template = "{% if show %}{% for row in rows %}{{ row.name }};{% endfor %}{% endif %}";
+        Assert.Equal("<one>;two;", CameoTemplate.Render(template, data));
+        Assert.Equal("&lt;one&gt;;two;", CameoTemplate.Render(template, data, html: true));
+        Assert.Throws<ConfigException>(() => CameoTemplate.Render("{{ missing }}", data));
+        Assert.Throws<ConfigException>(() => CameoTemplate.Render("{% if show %}", data));
+    }
+
     // Shared acquisition schema.
     private static JsonObject Schema => JsonNode.Parse("""
         {"type":"object","properties":{"samples":{"type":"integer","minimum":1},"hz":{"type":"integer","minimum":1}},"required":["samples","hz"]}

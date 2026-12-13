@@ -188,3 +188,6 @@ public sealed record CameoConfigExplainCommand(string Schema, string Input, stri
 
 /// <summary>Typed request for <c>cameo config diff</c>.</summary>
 public sealed record CameoConfigDiffCommand(string Schema, string First, string Second) : CameoCommand;
+
+/// <summary>Typed request for <c>cameo template render</c>.</summary>
+public sealed record CameoTemplateRenderCommand(string Template, string Schema, string Input, bool Html) : CameoCommand;

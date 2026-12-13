@@ -765,3 +765,24 @@ RELATIONS:
   VALUE: tests/Cameo.Tests/CameoCommandTests.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/ConfigTests.cs
+
+[REQUIREMENT]
+UID: CCFG-007
+STATUS: Draft
+TITLE: Text templates
+STATEMENT: >>>
+Fluid Liquid templates shall render checked JSON data with bounded iteration, strict names, conditionals, loops and optional HTML encoding.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Config/CameoTemplate.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Parse.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Execute.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommandModels.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoCommandTests.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/ConfigTests.cs
