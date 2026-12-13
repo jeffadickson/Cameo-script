@@ -392,3 +392,20 @@ or `TemplateProgram.Write` for a caller-owned writer where a prefix is
 acceptable on failure. The synchronous [StreamWriter](https://learn.microsoft.com/en-us/dotnet/api/system.io.streamwriter)
 applies backpressure at the file boundary. Input, VM state and individual
 formatted fields still consume memory.
+
+## Repeated rendering
+
+Keep the compiled program and resolved `CameoConfig` snapshot when printing
+the same data several times. Each program remembers successful contract checks
+by snapshot identity using a weak key. A new object with identical JSON goes
+through validation again. An incompatible program still rejects the original
+object. Concurrent first calls can repeat validation. Failed validation is
+never cached.
+
+Each call runs its bytecode in fresh hermetic state, decodes the data again
+and applies its own output policy. Only the validation verdict is reused.
+Compilation still checks the private host signatures. At execution, native
+VM callbacks read the checked arguments directly and convert VM byte strings
+at the host boundary. This avoids reflective calls on each emitted fragment.
+See the [render profile](../benchmarks/templates/README.md#render-profile)
+for the workloads and limits.

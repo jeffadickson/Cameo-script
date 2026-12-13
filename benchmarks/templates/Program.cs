@@ -5,6 +5,12 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
+if (args is ["profile"])
+{
+    RenderProfile.Run();
+    return;
+}
+
 // Every engine receives the same prebuilt data and must match an independent oracle.
 var rows = Enumerable.Range(0, 512).Select(i => "reg_" + i).ToArray();
 var expected = string.Concat(rows.Select(row => row + "=0;\n"));

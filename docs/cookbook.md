@@ -424,3 +424,20 @@ Run `cameo template preview examples/config/plurals.cameot examples/config/local
 The sample prints **2 kanały**. Compare 1 (kanał), 12 (kanałów)
 and 22 (kanały). Locale selects grammatical categories and number formatting.
 Supply the words for each language in your template.
+
+### Print two views of one snapshot
+
+With `Cameo` and `Cameo.Templates` imported, run from the repository root
+with the sample directory present. Keep both objects for repeated rendering.
+Load a new snapshot when the input changes.
+
+```csharp
+const string dir = "examples/config/";
+var program = new TemplateCache().GetFile(dir + "localized.cameot", dir + "localized.schema.json");
+var snapshot = CameoConfig.Load(dir + "localized.schema.json", dir + "localized.config.json");
+string english = program.RenderLocalized(snapshot, "en-US");
+string german = program.RenderLocalized(snapshot, "de-DE");
+```
+
+The two calls share the successful input check. They separately format
+the rate as **1,234.50** and **1.234,50**. Text labels stay as authored.

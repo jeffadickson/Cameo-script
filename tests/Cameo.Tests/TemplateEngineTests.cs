@@ -8,6 +8,99 @@ namespace Cameo.Tests;
 public sealed class TemplateEngineTests
 {
     [Fact]
+    public async Task RepeatedRenderingKeepsChecksLocalToTheSnapshotAndProgram()
+    {
+        var schema = Schema;
+        var normal = TemplateProgram.Compile("{title}|{hz:n1}", schema);
+        var source = ConfigSource.Parse(Data.Json);
+        var first = CameoConfig.Resolve(schema, source);
+        source.Root["title"] = "next";
+        source.Root["hz"] = 12;
+        var second = CameoConfig.Resolve(schema, source);
+        schema["properties"]!["hz"]!["maximum"] = 20;
+        var strict = TemplateProgram.Compile("prefix {title}", schema);
+        Assert.Equal("café & tea|2,000.0", normal.Render(first));
+        Assert.Equal("next|12.0", normal.Render(second));
+        Assert.Equal("café & tea|2.000,0", normal.RenderLocalized(first, "de-DE"));
+        Assert.Equal("prefix next", strict.Render(second));
+        for (int i = 0; i < 2; i++)
+        {
+            using var output = new StringWriter();
+            var ex = Assert.Throws<ConfigException>(() => strict.Write(first, output));
+            Assert.Contains(ex.Issues, issue => issue.Path == "/hz");
+            Assert.Empty(output.ToString());
+        }
+        var shared = TemplateProgram.Compile("{title}", Schema);
+        var jobs = Enumerable.Range(0, 8).Select(i => Task.Run(() =>
+            shared.Render(i % 2 == 0 ? first : second)));
+        Assert.Equal(Enumerable.Range(0, 8).Select(i => i % 2 == 0 ? "café & tea" : "next"), await Task.WhenAll(jobs));
+    }
+
+    [Fact]
+    public void SharedProgramDoesNotRootDiscardedInputs()
+    {
+        var program = TemplateProgram.Compile("{title}", Schema);
+        var weak = RenderOnce(program);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.False(weak.TryGetTarget(out _));
+        GC.KeepAlive(program);
+
+        // A separate frame prevents a JIT-extended local lifetime from affecting the test.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static WeakReference<CameoConfig> RenderOnce(TemplateProgram program)
+        {
+            var snapshot = Data;
+            Assert.Equal("café & tea", program.Render(snapshot));
+            return new(snapshot);
+        }
+    }
+
+    [Fact]
+    public void SeededUnicodeAndBudgetChecksUseTheActualWriter()
+    {
+        var p = TemplateProgram.Compile("{title}|{title}", Schema);
+        Gen.Int[0, 0x10ffff].Sample(code =>
+        {
+            if (!System.Text.Rune.IsValid(code)) return;
+            string value = "<&" + char.ConvertFromUtf32(code) + ">";
+            var source = ConfigSource.Parse(Data.Json);
+            source.Root["title"] = value;
+            var snapshot = CameoConfig.Resolve(Schema, source);
+            Assert.Equal(value + "|" + value, p.Render(snapshot));
+            string escaped = System.Text.Encodings.Web.HtmlEncoder.Default.Encode(value);
+            string expected = escaped + "|" + escaped;
+            using var writer = new StringWriter();
+            p.Write(snapshot, writer, html: true, maxCharacters: expected.Length);
+            Assert.Equal(expected, writer.ToString());
+            Assert.Throws<ConfigException>(() =>
+                p.Write(snapshot, TextWriter.Null, html: true, maxCharacters: expected.Length - 1));
+        }, iter: 48, threads: 1, seed: Properties.Prop.Seeds.CsCheckSeed);
+    }
+
+    [Fact]
+    public void WarmCallsStillRunWritersLimitsAndUtf8Conversion()
+    {
+        var source = ConfigSource.Parse(Data.Json);
+        source.Root["title"] = "α🙂 & 中";
+        var model = CameoConfig.Resolve(Schema, source);
+        var p = TemplateProgram.Compile("x{title}", Schema);
+        string text = p.Render(model);
+        Assert.Equal("xα🙂 & 中", text);
+        Assert.Contains("&amp;", p.Render(model, html: true));
+        using var output = new StringWriter();
+        Assert.Throws<ConfigException>(() => p.Write(model, output, maxCharacters: text.Length - 1));
+        Assert.Equal("x", output.ToString());
+        Assert.Throws<ConfigException>(() => p.Write(model, TextWriter.Null, maxSteps: 1));
+        Assert.Throws<OperationCanceledException>(() => p.Write(model, TextWriter.Null, cancellation: new(true)));
+        using var closed = new StringWriter();
+        closed.Close();
+        Assert.Throws<ObjectDisposedException>(() => p.Write(model, closed));
+        Assert.Equal(text, p.Render(model));
+    }
+
+    [Fact]
     public async Task SharedProgramsKeepParallelRendersIndependent()
     {
         var cache = new TemplateCache();

@@ -17,6 +17,16 @@ public sealed partial class TemplateProgram
     private readonly JsonObject contract;
     private readonly object gate = new();
 
+    // Both the compiled contract and snapshot JSON are immutable. A successful
+    // check belongs to this pair only. Weak keys let discarded inputs be collected.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<CameoConfig, object> validated = new();
+
+    private object ValidateSnapshot(CameoConfig model)
+    {
+        ConfigSchema.Validate(ConfigSource.Parse(model.Json), contract);
+        return gate; // A marker only. Never retain the parsed tree, output or VM.
+    }
+
     private TemplateProgram(Proto code, TemplateToken[] sites, JsonObject contract, bool checkedHtml)
     {
         this.checkedHtml = checkedHtml;
@@ -25,17 +35,38 @@ public sealed partial class TemplateProgram
         this.contract = contract;
     }
 
-    private static CameoEngine Engine(string data, Action<long, string> emit, long steps = 100_000, string locale = "invariant")
+    private static CameoEngine Engine(string data, Action<long, string>? emit, long steps = 100_000, string locale = "invariant")
     {
         var policy = new TemplateLocale(locale);
         var engine = CameoEngine.CreateHermetic(maxSteps: steps);
         engine.State.Stdout = engine.State.Stderr = TextWriter.Null;
         engine.State.StdoutBytes = engine.State.StderrBytes = Stream.Null;
         engine.State.Stdin = TextReader.Null;
-        engine.DefineValue("__ctData", data);
-        engine.Register("__ctOut", emit);
-        engine.Register("__ctLocal", new Func<double,long,string>(policy.Number));
-        engine.Register("__ctPlural", new Func<long,string>(policy.Category));
+        if (emit == null)
+        {
+            // Only compilation needs host type declarations. The bytecode below
+            // always calls these private functions with the same checked signatures.
+            engine.DefineValue("__ctData", data);
+            engine.Register("__ctOut", new Action<long,string>(static (_, _) => { }));
+            engine.Register("__ctLocal", new Func<double,long,string>(policy.Number));
+            engine.Register("__ctPlural", new Func<long,string>(policy.Category));
+        }
+        else
+        {
+            // Avoid reflective calls and boxed argument arrays for each emitted fragment.
+            // CheckText decodes VM byte strings using the same UTF-8 convention as interop.
+            var state = engine.State;
+            state.Globals.SetStr("__ctData", LuaText.Encode(data));
+            state.Register(state.Globals, "__ctOut", (ref CallContext call) =>
+            {
+                emit(call.CheckInt(0), call.CheckText(1));
+                return 0;
+            });
+            state.Register(state.Globals, "__ctLocal", (ref CallContext call) =>
+                call.Return(LuaText.Encode(policy.Number(call.CheckNumber(0), call.CheckInt(1)))));
+            state.Register(state.Globals, "__ctPlural", (ref CallContext call) =>
+                call.Return(policy.Category(call.CheckInt(0))));
+        }
         return engine;
     }
 
@@ -52,7 +83,7 @@ public sealed partial class TemplateProgram
         foreach (var field in spec["properties"]!.AsObject())
             builder.Line($"let {field.Key} = __ctRoot.{field.Key}", origin);
         builder.Emit(tree);
-        using var engine = Engine("{}", (_, _) => { });
+        using var engine = Engine("{}", null);
         try
         {
             return new(engine.Compile(builder.Source.ToString(), file), builder.Map.ToArray(), ConfigSchema.Standard(spec), TemplateHtml.Enabled(text));
@@ -89,7 +120,7 @@ public sealed partial class TemplateProgram
         html |= checkedHtml;
         if (maxCharacters < 0 || maxSteps < 1) throw sites[0].Error("Invalid template budget");
         cancellation.ThrowIfCancellationRequested();
-        ConfigSchema.Validate(ConfigSource.Parse(model.Json), contract);
+        if (!validated.TryGetValue(model, out _)) validated.GetValue(model, ValidateSnapshot);
         int remaining = maxCharacters, padding = 0;
         bool lineStart = true;
         Exception? failure = null;

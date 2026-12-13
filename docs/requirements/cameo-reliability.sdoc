@@ -1506,3 +1506,26 @@ RELATIONS:
   VALUE: src/Cameo/Templates/TemplateTree.cs
 - TYPE: File
   VALUE: examples/run.sh
+
+[REQUIREMENT]
+UID: CTPL-028
+STATUS: Draft
+TITLE: Reuse successful checks without sharing execution state
+STATEMENT: >>>
+A compiled program may reuse successful standard validation only for the same immutable input snapshot and its own private contract. It shall not keep discarded input snapshots alive. Each render shall execute in fresh hermetic state with its requested locale, writer, cancellation and limits. Failure shall retain field diagnostics. Verify text against independent oracles and compare elapsed time and current-thread allocations for fresh and reused inputs.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateProgram.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigSchema.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/ConfigTests.cs
+- TYPE: File
+  VALUE: benchmarks/templates/RenderProfile.cs
+- TYPE: File
+  VALUE: benchmarks/templates/Program.cs
+- TYPE: File
+  VALUE: benchmarks/templates/README.md
