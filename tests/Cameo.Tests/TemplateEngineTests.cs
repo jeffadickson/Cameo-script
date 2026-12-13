@@ -7,6 +7,30 @@ namespace Cameo.Tests;
 public sealed class TemplateEngineTests
 {
     [Fact]
+    public void CacheTracksDependenciesAndEvictsLeastRecentPrograms()
+    {
+        var cache = new TemplateCache(2);
+        var parts = new Dictionary<string,string> { ["p"] = "{title}" };
+        TemplateProgram Fetch() => cache.Get("{include \"p\"}", Schema, partials: parts);
+        var first = Fetch();
+        Assert.Same(first, Fetch());
+        var changed = CameoConfig.Resolve(Schema, ConfigSource.Parse(Data.Json.Replace("tea", "milk")));
+        Assert.Equal("café & milk", first.Render(changed));
+        Assert.Equal("café & tea", first.Render(Data));
+        parts["p"] = "new";
+        Assert.Equal("new", Fetch().Render(Data));
+        parts["p"] = "{title}";
+        Assert.Same(first, Fetch());
+        cache.Get("other", Schema);
+        Assert.Same(first, Fetch());
+        cache.Get("third", Schema);
+        cache.Get("fourth", Schema);
+        Assert.NotSame(first, Fetch());
+        Assert.Throws<ConfigException>(() => cache.Get("{noSuchField}", Schema));
+        Assert.Equal("café & tea", Fetch().Render(Data));
+    }
+
+    [Fact]
     public void LayoutsPreserveDefaultsAndRejectOrphanOverrides()
     {
         var layouts = new Dictionary<string,string> { ["page"] = "<{block heading}{title}{end}>{block body}empty{end}" };

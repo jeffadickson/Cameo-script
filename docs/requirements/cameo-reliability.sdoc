@@ -1059,3 +1059,16 @@ RELATIONS:
   VALUE: src/Cameo/Templates/TemplateLayouts.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+
+[REQUIREMENT]
+UID: CTPL-009
+STATUS: Draft
+TITLE: Compiled program reuse
+STATEMENT: >>>
+The bounded cache shall key compiled programs by source, schema, filename and dependencies and discard failed entries without retaining render data.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateCache.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
