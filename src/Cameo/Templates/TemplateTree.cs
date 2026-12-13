@@ -38,6 +38,14 @@ public static partial class TemplateSyntax
                 while (index < tokens.Length && tokens[index].Kind == "else")
                 {
                     var branch = tokens[index++];
+                    if (tag.Kind == "plural" && branch.Text.Length != 0)
+                    {
+                        if (final || branch.Text is not ("zero" or "two" or "few" or "many") ||
+                            branches.Any(b => b.Token.Text == branch.Text))
+                            throw branch.Error("Unexpected or duplicate plural category");
+                        branches.Add(new(branch, Read(depth + 1), []));
+                        continue;
+                    }
                     if (final || (tag.Kind != "if" && (tag.Kind is not ("for" or "plural") || branch.Text.Length != 0))) throw branch.Error("Unexpected else");
                     final = branch.Text.Length == 0;
                     if (!final && !branch.Text.StartsWith("if ", StringComparison.Ordinal))

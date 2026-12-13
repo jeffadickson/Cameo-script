@@ -1462,3 +1462,28 @@ RELATIONS:
   VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/CameoCommandTests.cs
+
+[REQUIREMENT]
+UID: CTPL-026
+STATUS: Draft
+TITLE: Select localized integer cardinal categories
+STATEMENT: >>>
+The VM shall evaluate counts once and choose integer plural alternatives by explicit locale. Reject duplicate categories and preserve the unnamed fallback. Standalone emitters shall reject named categories.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateLocale.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateTree.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateProgram.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateJavaScript.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateCSharp.cs
+- TYPE: File
+  VALUE: editors/vscode/extension.js
+- TYPE: File
+  VALUE: examples/config/plurals.cameot

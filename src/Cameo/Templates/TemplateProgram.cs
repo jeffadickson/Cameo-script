@@ -35,7 +35,7 @@ public sealed partial class TemplateProgram
         engine.DefineValue("__ctData", data);
         engine.Register("__ctOut", emit);
         engine.Register("__ctLocal", new Func<double,long,string>(policy.Number));
-        engine.Register("__ctOne", new Func<long,bool>(policy.One));
+        engine.Register("__ctPlural", new Func<long,string>(policy.Category));
         return engine;
     }
 
@@ -408,11 +408,14 @@ public sealed partial class TemplateProgram
                     case "plural":
                         Line("if true {", tag);
                         Line($"let __ctCardinal: integer = {Expression(tag.Text, tag)}", tag);
-                        Line("if __ctOne(__ctCardinal) {", tag);
+                        Line("let __ctCategory = __ctPlural(__ctCardinal)", tag);
+                        Line("if __ctCategory == \"one\" {", tag);
                         Emit(node.Body);
                         foreach (var alt in node.Alternatives)
                         {
-                            Line("} else {", alt.Token);
+                            // Category names are restricted to fixed tokens by the tree parser.
+                            Line(alt.Token.Text.Length == 0 ? "} else {" :
+                                "} else if __ctCategory == \"" + alt.Token.Text + "\" {", alt.Token);
                             Emit(alt.Body);
                         }
                         Line("}", tag);

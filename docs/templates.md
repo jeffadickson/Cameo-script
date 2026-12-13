@@ -333,12 +333,16 @@ and omitted locales default to invariant culture. Use n0 through n9 for
 localized grouped numbers with that many decimals. The existing f, e, si,
 eng and % formats remain invariant. The locale never changes static text.
 
-The supported choices are invariant, en-US, de-DE and fr-FR. Numeric
-separators follow .NET culture data. The plural directive requires a
-Cameo integer. One means an absolute value of one, plus zero in French.
-Other counts select the optional else arm. This is the integer one/other
-subset of [CLDR rules](https://unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html).
-Fractional, ordinal and multi-category rules are outside this subset.
+Choose invariant, en-US, de-DE, fr-FR, es-ES, it-IT, ja-JP, ar-EG,
+pl-PL or ru-RU. Numeric separators follow host .NET culture data.
+Plural blocks use [CLDR integer cardinals](https://unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html).
+The first arm is one. Add optional `{else zero}`, `{else two}`,
+`{else few}` and `{else many}` once each in any order. The final
+`{else}` handles other and all omitted categories. Without a final
+fallback unmatched counts print nothing. Categories use the absolute
+value. For example, 21 selects one in Russian and many in Polish.
+Japanese always selects other. Static labels require your translations.
+Named categories are VM-only. Fractional and ordinal rules are unsupported.
 Both standalone targets accept invariant one/other plural blocks.
 The browser count must be an integer field or loop index. C# accepts
 supported integer expressions. Non-invariant formatting requires the VM. A file named name.csharp.cameot

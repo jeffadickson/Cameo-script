@@ -438,6 +438,28 @@ public sealed class TemplateEngineTests
     }
 
     [Fact]
+    public void IntegerCardinalsUseExplicitLocaleAndFallback()
+    {
+        const string all = "{plural r.value}one{else zero}zero{else two}two{else few}few{else many}many{else}other{end}";
+        const string view = "{for r in rows}" + all + "{#between},{end}";
+        var plan = TemplateProgram.Compile(view, Schema);
+        var counts = new long[] { 0, 1, -2, 3, 10, 11, 12, 14, 21, 22, 100, 101, 1000000 };
+        var model = CameoConfig.Resolve(Schema, ConfigSource.Parse(System.Text.Json.JsonSerializer.Serialize(
+            new { title = "A", hz = 1, ok = true, rows = counts.Select(value => new { value }) })));
+        Assert.Equal("zero,one,two,few,few,many,many,many,many,many,other,other,other", plan.RenderLocalized(model, "ar-EG"));
+        Assert.Equal("many,one,few,few,many,many,many,many,one,few,many,one,many", plan.RenderLocalized(model, "ru-RU"));
+        Assert.Equal("many,one,few,few,many,many,many,many,many,few,many,many,many", plan.RenderLocalized(model, "pl-PL"));
+        Assert.All(plan.RenderLocalized(model, "ja-JP").Split(','), word => Assert.Equal("other", word));
+        foreach (string locale in new[] { "fr-FR", "es-ES", "it-IT" })
+            Assert.EndsWith(",many", plan.RenderLocalized(model, locale));
+        Assert.Equal("fallback", TemplateProgram.Compile("{plural 2}a{else}fallback{end}", Schema).RenderLocalized(model, "ar-EG"));
+        Assert.Throws<ConfigException>(() => TemplateCSharp.Emit(view, Schema));
+        Assert.Throws<ConfigException>(() => TemplateJavaScript.Emit(view, Schema));
+        foreach (var bad in new[] { "{else few}{else few}", "{else one}", "{else}{else two}", "{else typo}" })
+            Assert.Throws<ConfigException>(() => TemplateSyntax.Parse("{plural 1}x" + bad + "{end}"));
+    }
+
+    [Fact]
     public void BrowserTargetRestrictsTheProjectionAndNeverSplicesData()
     {
         const string source = "{title}{for i, r in rows}{i}={r.value}{#between}, {else}empty{end}";

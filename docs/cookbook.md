@@ -417,3 +417,10 @@ From the repository root choose a fresh output filename and run
 `cameo template stream examples/config/browser.cameot examples/config/browser.schema.json examples/config/browser.config.json clocks.txt --limit 10000000`.
 Repeating the command leaves the first file intact and returns an error.
 Use `template render` when you need the result on standard output.
+
+### Choose a translated label by count
+
+Run `cameo template preview examples/config/plurals.cameot examples/config/localized.schema.json examples/config/localized.config.json --locale pl-PL`.
+The sample prints **2 kanały**. Compare 1 (kanał), 12 (kanałów)
+and 22 (kanały). Locale selects grammatical categories and number formatting.
+Supply the words for each language in your template.

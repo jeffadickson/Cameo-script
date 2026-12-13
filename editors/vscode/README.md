@@ -50,3 +50,7 @@ on edits. The preview runs on the VM and does not execute generated code.
 
 Use name.browser.cameot with name.schema.json for JavaScript target
 diagnostics. Use the browser example to inspect the emitted view.
+
+The preview picker supports invariant, en-US, de-DE, fr-FR, es-ES,
+it-IT, pl-PL, ru-RU, ja-JP and ar-EG. Use native preview for named
+integer categories such as `{else few}`.

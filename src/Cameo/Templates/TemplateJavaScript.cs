@@ -119,6 +119,8 @@ public static class TemplateJavaScript
                         break;
                     }
                     case "plural":
+                        if (node.Alternatives.Any(a => a.Token.Text.Length != 0))
+                            throw tag.Error("Named plural categories require the VM");
                         Scope("if (Math.abs(" + Read(tag.Text, tag, "integer") + ") === 1)", tag, () => Visit(node.Body));
                         foreach (var alt in node.Alternatives)
                             Scope("else", alt.Token, () => Visit(alt.Body));

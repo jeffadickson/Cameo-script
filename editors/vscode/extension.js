@@ -222,7 +222,7 @@ function registerPreview(context, vscode, run = execFile) {
     const doc = vscode.window.activeTextEditor?.document;
     if (!vscode.workspace.isTrusted || doc?.languageId !== 'cameot' || doc.uri.scheme !== 'file' || doc.isDirty)
       return vscode.window.showErrorMessage('Open a saved .cameot file in a trusted workspace.');
-    const locale = await vscode.window.showQuickPick(['invariant', 'en-US', 'de-DE', 'fr-FR'], { title: 'Preview locale' });
+    const locale = await vscode.window.showQuickPick(['invariant', 'en-US', 'de-DE', 'fr-FR', 'es-ES', 'it-IT', 'pl-PL', 'ru-RU', 'ja-JP', 'ar-EG'], { title: 'Preview locale' });
     if (!locale) return;
     const cli = vscode.workspace.getConfiguration('cameo').get('path') || 'cameo';
     try {

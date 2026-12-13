@@ -329,6 +329,8 @@ public static class TemplateCSharp
                         Visit(node.Body);
                         break;
                     case "plural":
+                        if (node.Alternatives.Any(a => a.Token.Text.Length != 0))
+                            throw tag.Error("Named plural categories require the VM");
                         // Avoid Math.Abs(long.MinValue), which overflows.
                         Scope("if ((" + Numeric(Evaluate(tag.Text, tag), tag) + ") is 1 or -1)", tag, () => Visit(node.Body));
                         foreach (var alt in node.Alternatives)
