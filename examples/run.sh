@@ -111,7 +111,9 @@ echo 'Cameo Templates VM example passed'
     view=$(mktemp -d ./cameo-view.XXXXXXXX)
     test -d "$view" && [[ "$view" == ./cameo-view.???????? ]] || exit 1
     trap 'rm -rf -- "$view"' EXIT
-    template="$cfg/portable.cameot"
+    # Project the same fields as HTML and as separate string encodings.
+    { printf '%s\n' '#!cameo' '{title:csv}|{title:jsonstr}|{title:url}'; tail -n +2 "$cfg/portable.cameot"; } > "$view/compare.cameot"
+    template="$view/compare.cameot"
     contract="$cfg/channels.schema.json"
     dotnet "$cli" template emit-csharp "$template" "$contract" > "$view/CameoView.g.cs"
     cat > "$view/Standalone.csproj" <<'PROJECT'

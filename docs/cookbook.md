@@ -258,3 +258,48 @@ The reference clock has an 800.0 ns period. The auxiliary channel is inactive.
 Run the same generation command again to see an empty list of changed files.
 For a .NET host, keep a [TemplateCache](templates.md) and stream each checked
 model to a TextWriter.
+
+## 16. Ship a .NET view without a template runtime
+
+A build that knows the data can publish the rendered text directly.
+For a desktop application receiving new clock data, start with
+[portable.cameot](../examples/config/portable.cameot). It renders an
+indexed list, preserves CSS verbatim and supplies an empty state.
+
+```sh
+test -d examples/config || exit 1
+cfg=examples/config
+out=$(mktemp -d) || exit 1
+test -d "$out" || exit 1
+cameo template emit-csharp "$cfg/portable.cameot" "$cfg/channels.schema.json" > "$out/CameoView.g.cs" || exit 1
+cameo config export "$cfg/channels.schema.json" "$cfg/channels.config.json" > "$out/data.json" || exit 1
+```
+
+Compile the generated file into the application. Call
+`CameoView.Write(model.RootElement, writer, html: true)` with a JsonDocument
+containing normalized data. The reference and auxiliary clocks are numbered
+0 and 1. An empty array produces “No clocks”. The
+[portable profile](templates.md#deploy-a-standalone-c-view) explains the
+limits. The [example suite](../examples/run.sh) builds a separate .NET
+project with no Cameo dependency and compares all three input shapes.
+
+## 17. Quote fields for their destination
+
+Given a string field called `title` with the value `Clock & acquisition`,
+these plain-text insertions produce different representations.
+
+| Template | Output |
+| --- | --- |
+| `{title:csv}` | `"Clock & acquisition"` |
+| `{title:url}` | `Clock%20%26%20acquisition` |
+
+For a list of names, this compact example quotes each name once and
+leaves no trailing comma. An empty collection writes no fields.
+
+```text
+#!cameo
+{for clock in channels}{clock.name:csv}{#between},{end}
+```
+
+For JSON string values use `{title:jsonstr}`. Use the config export
+command to serialize an entire document.

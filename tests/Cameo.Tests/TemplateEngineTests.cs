@@ -187,8 +187,12 @@ public sealed class TemplateEngineTests
         const string source = "{#-- {bad}\n--#}{#raw}a {x} {{y}}\n{/raw}{title}";
         Assert.Equal("a {x} {{y}}\ncaf&#xE9; &amp; tea", TemplateProgram.Compile(source, Schema).Render(Data, true));
         Assert.Equal(3, TemplateSyntax.Scan(source)[^1].Line);
-        foreach (string bad in new[] { "{#raw}", "{#--", "{/raw}" })
-            Assert.Throws<ConfigException>(() => TemplateProgram.Compile(bad, Schema));
+        foreach (var (open, close) in new[] { ("{#raw}", "{/raw}"), ("{#--", "--#}") })
+        {
+            var error = Assert.Throws<ConfigException>(() => TemplateProgram.Compile(open, Schema));
+            Assert.Equal("Missing " + close, error.Issues.Single().Message);
+        }
+        Assert.Throws<ConfigException>(() => TemplateProgram.Compile("{/raw}", Schema));
     }
 
     [Fact]
@@ -209,6 +213,31 @@ public sealed class TemplateEngineTests
             Assert.Throws<ConfigException>(() => TemplateCSharp.Emit(bad, Schema));
         Assert.IsType<CameoTemplateEmitCSharpCommand>(CameoCommands.Parse(["template","emit-csharp","a","b"]).Command);
         Assert.NotNull(CameoCommands.Parse(["template","emit-csharp","a"]).Error);
+    }
+
+    [Fact]
+    public void ContextFormatsApplyToStringsBeforeHtmlEncoding()
+    {
+        var model = JsonNode.Parse(Data.Json)!.AsObject();
+        model["title"] = "a,\"b\"/\ncafé";
+        var data = CameoConfig.Resolve(Schema, ConfigSource.Parse(model.ToJsonString()));
+        const string text = "{title:csv}|{title:url}|{title:jsonstr}";
+        var fields = TemplateProgram.Compile(text, Schema).Render(data).Split('|');
+        Assert.Equal("\"a,\"\"b\"\"/\ncafé\"", fields[0]);
+        Assert.Equal("a%2C%22b%22%2F%0Acaf%C3%A9", fields[1]);
+        Assert.Equal((string?)model["title"], JsonNode.Parse(fields[2])!.GetValue<string>());
+        Assert.Equal("&quot;caf&#xE9; &amp; tea&quot;", TemplateProgram.Compile("{title:csv}", Schema).Render(Data, true));
+        Assert.Equal(" 2000.00", TemplateProgram.Compile("{hz:8.2f}", Schema).Render(Data));
+        Assert.Contains("PadLeft(8)", TemplateCSharp.Emit("{hz:8.2f}", Schema));
+        Assert.Contains("N0", TemplateCSharp.Emit("{for r in rows}{r.value:,}{end}", Schema));
+        Assert.Contains("JsonSerializer.Serialize", TemplateCSharp.Emit(text, Schema));
+        foreach (var bad in new[] { "{hz:url}", "{ok:csv}", "{rows:jsonstr}" })
+        {
+            Assert.Throws<ConfigException>(() => TemplateProgram.Compile(bad, Schema));
+            Assert.Throws<ConfigException>(() => TemplateCSharp.Emit(bad, Schema));
+        }
+        Assert.Throws<ConfigException>(() => TemplateCSharp.Emit("{hz:.2si}", Schema));
+        Assert.Throws<ConfigException>(() => TemplateCSharp.Emit("{hz:,}", Schema));
     }
 
     private static JsonObject Schema => JsonNode.Parse("""

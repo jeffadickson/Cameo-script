@@ -100,6 +100,44 @@ public static class TemplateCSharp
             Line("}", token);
         }
 
+        private string Display(TemplateToken tag)
+        {
+            var (body, format) = TemplateProgram.SplitDisplay(tag.Text);
+            var v = Path(body, tag);
+            string? type = (string?)v.Schema?["type"];
+            string code = v.Code;
+            const string invariant = "System.Globalization.CultureInfo.InvariantCulture";
+            if (type == "string")
+            {
+                string text = "(" + code + ".GetString() ?? throw new System.Text.Json.JsonException())";
+                return format switch
+                {
+                    "" => text,
+                    "url" => "System.Uri.EscapeDataString(" + text + ")",
+                    "jsonstr" => "System.Text.Json.JsonSerializer.Serialize(" + text + ")",
+                    "csv" => "\"\\\"\" + " + text + ".Replace(\"\\\"\", \"\\\"\\\"\") + \"\\\"\"",
+                    _ => throw tag.Error("Invalid string format for C#")
+                };
+            }
+            if (type == "boolean" && format == "") return code + ".GetBoolean() ? \"true\" : \"false\"";
+            if (type is null or "integer" && format is "" or ",")
+            {
+                string spec = format == "," ? "N0" : "D";
+                return code + (type == null ? "" : ".GetInt64()") + ".ToString(\"" + spec + "\", " + invariant + ")";
+            }
+            // Cameo's finite fixed-point format uses the same invariant .NET F conversion.
+            if (type is "number" or "integer" or null && format.EndsWith('f'))
+            {
+                var parts = format[..^1].Split('.');
+                string width = parts[0].TrimStart('0');
+                string places = parts.Length > 1 ? parts[1] : "6";
+                string number = type == null ? "((double)" + code + ")" : code + ".GetDouble()";
+                string result = number + ".ToString(\"F" + places + "\", " + invariant + ")";
+                return width == "" ? result : result + ".PadLeft(" + width + ")";
+            }
+            throw tag.Error("C# target requires a supported scalar and format");
+        }
+
         internal void Visit(IEnumerable<TemplateNode> nodes)
         {
             foreach (var node in nodes)
@@ -111,16 +149,7 @@ public static class TemplateCSharp
                         Line("Put(" + JsonSerializer.Serialize(tag.Text) + ", false);", tag);
                         break;
                     case "print":
-                        var v = Path(tag.Text, tag);
-                        var display = ((string?)v.Schema?["type"]) switch
-                        {
-                            null => v.Code + ".ToString(System.Globalization.CultureInfo.InvariantCulture)",
-                            "string" => v.Code + ".GetString() ?? throw new System.Text.Json.JsonException()",
-                            "boolean" => v.Code + ".GetBoolean() ? \"true\" : \"false\"",
-                            "integer" => v.Code + ".GetInt64().ToString(System.Globalization.CultureInfo.InvariantCulture)",
-                            _ => throw tag.Error("C# output supports strings, booleans, integers and indexes")
-                        };
-                        Line("Put(" + display + ", true);", tag);
+                        Line("Put(" + Display(tag) + ", true);", tag);
                         break;
                     case "block":
                         Visit(node.Body);

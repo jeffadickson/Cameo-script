@@ -1187,3 +1187,22 @@ RELATIONS:
   VALUE: tests/Cameo.Tests/CameoCommandTests.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+
+[REQUIREMENT]
+UID: CTPL-015
+STATUS: Draft
+TITLE: Portable field encoding and numeric presentation
+STATEMENT: >>>
+Both native and C# templates shall accept checked string insertions for a quoted CSV field, a JSON string and an escaped URI component. HTML encoding shall follow field encoding. The C# target shall support fixed-point presentation of finite numeric fields and integer grouping with invariant culture.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateCSharp.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateProgram.cs
+- TYPE: File
+  VALUE: examples/config/portable.cameot
+- TYPE: File
+  VALUE: examples/run.sh
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs

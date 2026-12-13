@@ -203,7 +203,7 @@ files itself. MCP transport remains outside the current command registry.
 | Property access | Cameo expressions | Simple dotted paths, up to 64 names |
 | Lists, indexes, separators and empty branches | Yes | JSON arrays |
 | Conditions | Boolean expressions | Boolean paths |
-| Output fields | Cameo values | Strings, booleans and signed 64-bit integers |
+| Output fields | Cameo values | Strings, booleans, signed 64-bit integers and fixed-point numbers |
 | Typed partials, locals, function calls, arithmetic | Yes | Rejected |
 | Input | Validated CameoConfig | Already validated and normalized JsonElement |
 | Limits | Output, VM steps and cancellation | Output and total loop visits |
@@ -218,4 +218,29 @@ on failure. Provide validated, complete input with integral JSON tokens for
 integer fields. The view reads only accessed fields. It does not load schemas,
 apply defaults, convert units, or perform full input validation.
 
-See [the comparison and roadmap](template-survey.md).
+See [the comparison and roadmap](template-survey.md) and the
+[standalone verification record](template-targets-verification.md).
+
+## Choose a field encoding
+
+| Insertion | Meaning |
+| --- | --- |
+| `{name:csv}` | One quoted CSV field with each embedded quote doubled |
+| `{name:jsonstr}` | One JSON string including its surrounding quotes |
+| `{name:url}` | One percent-encoded UTF-8 URI component |
+| `{count:,}` | Invariant integer grouping |
+| `{frequency:10.2f}` | Invariant fixed-point value with two decimal places and minimum width ten |
+
+All three string encoders require a string. HTML mode then encodes the
+result for HTML text. Use plain output to generate a CSV or JSON file.
+CSV quoting preserves commas, quotes and newlines. It does not prevent
+a spreadsheet from interpreting formulas. For a URL, leave the fixed
+scheme and path syntax in the template and encode only each value.
+There is no automatic analysis of HTML, script, CSS or URL contexts.
+Use the config serializer for complete structured documents.
+
+The portable target accepts `,` for integer fields and indexes and
+`f` for finite numeric fields and indexes. Floating-point fields need an
+explicit fixed-point format. Prefer grouped or plain integer formatting
+for exact large integers, since fixed-point presentation converts to
+binary64. Use the VM for SI, engineering, scientific and percent formats.

@@ -82,8 +82,16 @@ public sealed partial class TemplateProgram
         void Emit(long id, string value)
         {
             var token = sites[checked((int)id)];
-            string chunk = token.Kind == "text" ? token.Text :
-                html ? System.Text.Encodings.Web.HtmlEncoder.Default.Encode(value) : value;
+            // Encode a single field before applying the enclosing HTML text policy.
+            string chunk = token.Kind switch
+            {
+                "text" => token.Text,
+                "csv" => "\"" + value.Replace("\"", "\"\"") + "\"",
+                "jsonstr" => System.Text.Json.JsonSerializer.Serialize(value),
+                "url" => Uri.EscapeDataString(value),
+                _ => value
+            };
+            if (html && token.Kind != "text") chunk = System.Text.Encodings.Web.HtmlEncoder.Default.Encode(chunk);
             try
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -118,6 +126,20 @@ public sealed partial class TemplateProgram
             cancellation.ThrowIfCancellationRequested();
             throw sites[0].Error("Template execution failed: " + ex.Message);
         }
+    }
+
+    // These suffixes only apply to a checked string. Quoted colons and ordinary
+    // expression syntax are left to the Cameo expression parser.
+    internal static (string Body, string Format) SplitDisplay(string text)
+    {
+        int colon = text.LastIndexOf(':');
+        if (colon >= 0)
+        {
+            string suffix = text[(colon + 1)..];
+            if (suffix is "url" or "csv" or "jsonstr" || NumberPresentation.Valid(suffix))
+                return (text[..colon].TrimEnd(), suffix);
+        }
+        return (text, "");
     }
 
     // The index counts visits, independent of the collection's underlying keys.
@@ -243,13 +265,22 @@ public sealed partial class TemplateProgram
             return "(" + source + ")";
         }
 
-        private static string Display(TemplateToken site)
+        private void Display(TemplateToken site)
         {
-            string body = site.Text;
-            int colon = body.LastIndexOf(':');
-            if (colon >= 0 && NumberPresentation.Valid(body[(colon + 1)..]))
-                return "string.formatNumber(\"" + body[(colon + 1)..] + "\", " + Expression(body[..colon], site) + ")";
-            return "tostring(" + Expression(body, site) + ")";
+            var (body, format) = SplitDisplay(site.Text);
+            string value = Expression(body, site);
+            if (format is "url" or "csv" or "jsonstr")
+            {
+                // Scope the typed temporary so repeated insertions do not consume locals.
+                Line("if true {", site);
+                Line("let __ctField: string = " + value, site);
+                Line($"__ctOut({Map.Count}, __ctField)", site with { Kind = format });
+                Line("}", site);
+                return;
+            }
+            string display = format.Length == 0 ? "tostring(" + value + ")" :
+                "string.formatNumber(\"" + format + "\", " + value + ")";
+            Line($"__ctOut({Map.Count}, {display})", site);
         }
 
         internal void Emit(IEnumerable<TemplateNode> nodes)
@@ -260,7 +291,7 @@ public sealed partial class TemplateProgram
                 switch (tag.Kind)
                 {
                     case "text": Line($"__ctOut({Map.Count}, \"\")", tag); break;
-                    case "print": Line($"__ctOut({Map.Count}, {Display(tag)})", tag); break;
+                    case "print": Display(tag); break;
                     case "block":
                         Line("if true {", tag);
                         Emit(node.Body);

@@ -1,4 +1,4 @@
 #!cameo
 {#-- Copy CSS literally and HTML-encode only data. --#}{#raw}<style>p { color: navy; }</style>{/raw}
 <h1>{title}</h1>
-<p>{for i, clock in channels}{i}. {clock.name}{if clock.enabled} on{else} off{end}{#between}, {else}No clocks{end}</p>
+<p>{for i, clock in channels}{i:,}. <a href="/clock/{clock.name:url}">{clock.name}</a>{if clock.enabled} {clock.hz:.1f} Hz{else} off{end}{#between}, {else}No clocks{end}</p>

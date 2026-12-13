@@ -2,7 +2,7 @@
 
 Reviewed 2026-12-12. The comparison covers 42 engines, template libraries
 and generation tools across multiple ecosystems. It is a representative
-survey of published designs. There is no closed registry of every program.
+survey of published designs. See [execution evidence](template-targets-verification.md). There is no closed registry of every program.
 Rows identify one relevant idea per source. They do not certify dialect
 compatibility, performance, safety or feature parity. The last column is
 a Cameo assessment. Only the Cameo examples in the verification record
