@@ -7,6 +7,21 @@ namespace Cameo.Tests;
 public sealed class TemplateEngineTests
 {
     [Fact]
+    public void StreamingEnforcesLimitsAndAllowsRecovery()
+    {
+        using var writer = new StringWriter();
+        var program = TemplateProgram.Compile("A{title}", Schema);
+        Assert.Throws<ConfigException>(() => program.Write(Data, writer, maxCharacters: 1));
+        Assert.Equal("A", writer.ToString());
+        Assert.Throws<OperationCanceledException>(() => program.Write(Data, writer, cancellation: new CancellationToken(true)));
+        Assert.Throws<ConfigException>(() => program.Write(Data, writer, maxSteps: 1));
+        Assert.Equal("Acafé & tea", program.Render(Data));
+        using var closed = new StringWriter();
+        closed.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => program.Write(Data, closed));
+    }
+
+    [Fact]
     public void EscapeOnlyDynamicValuesAndTrimWithoutLosingCoordinates()
     {
         var program = TemplateProgram.Compile("<p>\n  {~ title ~}\r\n</p>", Schema);

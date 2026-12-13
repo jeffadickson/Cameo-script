@@ -1031,3 +1031,16 @@ RELATIONS:
   VALUE: src/Cameo/Templates/TemplateProgram.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+
+[REQUIREMENT]
+UID: CTPL-007
+STATUS: Draft
+TITLE: Bounded streaming
+STATEMENT: >>>
+A caller-owned writer shall receive bounded output incrementally. Rendering shall enforce VM step limits, preserve cancellation and allow reuse after failure.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateProgram.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs

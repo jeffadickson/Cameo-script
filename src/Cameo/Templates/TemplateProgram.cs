@@ -23,9 +23,9 @@ public sealed partial class TemplateProgram
         this.contract = contract;
     }
 
-    private static CameoEngine Engine(string data, Action<long, string> emit)
+    private static CameoEngine Engine(string data, Action<long, string> emit, long steps = 100_000)
     {
-        var engine = CameoEngine.CreateHermetic(maxSteps: 100_000);
+        var engine = CameoEngine.CreateHermetic(maxSteps: steps);
         engine.State.Stdout = engine.State.Stderr = TextWriter.Null;
         engine.State.StdoutBytes = engine.State.StderrBytes = Stream.Null;
         engine.State.Stdin = TextReader.Null;
@@ -63,25 +63,59 @@ public sealed partial class TemplateProgram
     /// <summary>Render an already validated configuration with fresh per-call bindings.</summary>
     public string Render(CameoConfig model, bool html = false)
     {
+        using var buffer = new StringWriter(System.Globalization.CultureInfo.InvariantCulture);
+        Write(model, buffer, html);
+        return buffer.ToString();
+    }
+
+    /// <summary>Stream to a caller-owned writer. Failure can leave a prefix in the writer.
+    /// The output budget counts UTF-16 units after escaping, and VM steps count calls and loop back edges.</summary>
+    public void Write(CameoConfig model, TextWriter output, bool html = false, int maxCharacters = 4_194_304,
+        long maxSteps = 100_000, CancellationToken cancellation = default)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        if (maxCharacters < 0 || maxSteps < 1) throw sites[0].Error("Invalid template budget");
+        cancellation.ThrowIfCancellationRequested();
         ConfigSchema.Validate(ConfigSource.Parse(model.Json), contract);
-        var result = new StringBuilder();
+        int remaining = maxCharacters;
+        Exception? failure = null;
         void Emit(long id, string value)
         {
             var token = sites[checked((int)id)];
             string chunk = token.Kind == "text" ? token.Text :
                 html ? System.Text.Encodings.Web.HtmlEncoder.Default.Encode(value) : value;
-            if (chunk.Length > 4_194_304 - result.Length) throw token.Error("Output limit exceeded");
-            result.Append(chunk);
+            try
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (chunk.Length > remaining) throw token.Error("Output limit exceeded");
+                remaining -= chunk.Length;
+                output.Write(chunk);
+            }
+            catch (Exception ex)
+            {
+                // Host interop may convert delegate errors into LuaException. Retain the writer's original failure.
+                failure = ex;
+                throw;
+            }
         }
-        using var engine = Engine(model.Json, Emit);
+        using var engine = Engine(model.Json, Emit, maxSteps);
+        using var registration = cancellation.Register(engine.Runtime.Cancel);
         try
         {
             // Prototypes may acquire VM execution metadata. Never run one concurrently.
-            lock (gate) engine.Runtime.RunWatched(code, []);
-            return result.ToString();
+            lock (gate)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                engine.Runtime.RunWatched(code, []);
+            }
+        }
+        catch (Exception) when (failure != null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
         }
         catch (Exception ex) when (ex is LuaAbortException or LuaException or LuaExitException)
         {
+            cancellation.ThrowIfCancellationRequested();
             throw sites[0].Error("Template execution failed: " + ex.Message);
         }
     }
