@@ -1,0 +1,16 @@
+# Template roadmap verification
+
+Local Linux Release checks under Ubuntu 24.04 on WSL, .NET 11.0.100.
+The numbered entries refer to the Git tree before adding each evidence
+entry. CTPL-016 through CTPL-021 are draft requirements. Each step used
+the full gate and focused coverage command in the [target record](template-targets-verification.md#reproduce).
+NexRT was available with NEXRT_CXX=g++-14. Coverage counts Cobertura class
+entries in src/Cameo/Templates only. It excludes generated renderers, CLI
+processes and ConfigGeneration. Full-suite coverage was not collected.
+The input tests use CsCheck seed 0000KOIPe0C6, 128 cases.
+No native Windows or macOS full suite was run.
+
+## 1. check HTML fragments and encode script and CSS strings
+
+Git tree 06ffb909c2052006c9ace1a88b2e08d481f6430d. The full gate passed 1552 .NET tests and the coverage selection passed 110, with zero failures and skips. Template lines 646/675 and branch outcomes 628/770.
+The checked contexts example rendered identical HTML via CLI and a fresh standalone .NET project with html set to false. The SHA-256 digest was 5a27981c35e1a9bc67e3e4a85d790399438e0ac6f14fd93e364911045789f447. This is a constrained grammar, not a general HTML sanitizer.

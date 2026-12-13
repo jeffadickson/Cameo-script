@@ -24,7 +24,7 @@ public static partial class TemplateSyntax
             if (c == '\n') { row++; col = 1; } else col++;
             return c;
         }
-        if (source.StartsWith("#!cameo\n", StringComparison.Ordinal) || source.StartsWith("#!cameo\r\n", StringComparison.Ordinal))
+        if (TemplateHtml.Enabled(source) || source.StartsWith("#!cameo\n", StringComparison.Ordinal) || source.StartsWith("#!cameo\r\n", StringComparison.Ordinal))
             while (Next() != '\n') { }
         while (at < source.Length)
         {

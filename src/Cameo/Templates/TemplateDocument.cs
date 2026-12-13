@@ -25,7 +25,7 @@ public sealed class TemplateDocument
 
     internal static bool Native(string text)
     {
-        bool native = text.StartsWith("#!cameo\n", StringComparison.Ordinal) || text.StartsWith("#!cameo\r\n", StringComparison.Ordinal);
+        bool native = TemplateHtml.Enabled(text) || text.StartsWith("#!cameo\n", StringComparison.Ordinal) || text.StartsWith("#!cameo\r\n", StringComparison.Ordinal);
         bool legacy = text.StartsWith("#!liquid\n", StringComparison.Ordinal) || text.StartsWith("#!liquid\r\n", StringComparison.Ordinal);
         return native || !(legacy || text.Contains("{{") || text.Contains("{%"));
     }

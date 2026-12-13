@@ -1206,3 +1206,26 @@ RELATIONS:
   VALUE: examples/run.sh
 - TYPE: File
   VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+
+[REQUIREMENT]
+UID: CTPL-016
+STATUS: Draft
+TITLE: Check HTML contexts
+STATEMENT: >>>
+Native #!cameo-html templates shall check balanced fragments in every branch, encode text and quoted attributes, require URL component formats on local URL paths, and use quoted JS or CSS strings in restricted code contexts. Invalid placements shall fail compilation.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateHtml.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateProgram.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateCSharp.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateSyntax.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateDocument.cs
+- TYPE: File
+  VALUE: examples/config/contexts.cameot
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs

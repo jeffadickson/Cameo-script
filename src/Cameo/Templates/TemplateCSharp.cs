@@ -24,6 +24,7 @@ public static class TemplateCSharp
         // Resolve the portable subset first for target-specific diagnostics, then
         // require the ordinary compiler to accept the same source before publishing.
         var writer = new Writer(ConfigSchema.Closed(schema));
+        if (TemplateHtml.Enabled(source)) writer.ForceHtml();
         writer.Visit(nodes);
         _ = TemplateProgram.Compile(source, schema, file, layouts: layouts);
         return writer.Finish();
@@ -50,6 +51,13 @@ public static class TemplateCSharp
                     System.ArgumentNullException.ThrowIfNull(output);
                     System.ArgumentOutOfRangeException.ThrowIfNegative(maxCharacters);
                     System.ArgumentOutOfRangeException.ThrowIfNegative(maxIterations);
+                    static string Css(string value)
+                    {
+                        var text = new System.Text.StringBuilder("\"");
+                        foreach (var rune in value.EnumerateRunes())
+                            text.Append('\\').Append(rune.Value.ToString("x", System.Globalization.CultureInfo.InvariantCulture)).Append(' ');
+                        return text.Append('"').ToString();
+                    }
                     void Put(string value, bool dynamicValue)
                     {
                         if (dynamicValue && html) value = System.Text.Encodings.Web.HtmlEncoder.Default.Encode(value);
@@ -60,6 +68,8 @@ public static class TemplateCSharp
 
 
             """.Replace("\r\n", "\n"));
+
+        internal void ForceHtml() => output.Append("        html = true;\n");
 
         internal string Finish() => output.Append("    }\n}\n").ToString();
 
@@ -114,7 +124,8 @@ public static class TemplateCSharp
                 {
                     "" => text,
                     "url" => "System.Uri.EscapeDataString(" + text + ")",
-                    "jsonstr" => "System.Text.Json.JsonSerializer.Serialize(" + text + ")",
+                    "cssstr" => "Css(" + text + ")",
+                    "jsstr" or "jsonstr" => "System.Text.Json.JsonSerializer.Serialize(" + text + ")",
                     "csv" => "\"\\\"\" + " + text + ".Replace(\"\\\"\", \"\\\"\\\"\") + \"\\\"\"",
                     _ => throw tag.Error("Invalid string format for C#")
                 };
@@ -149,7 +160,8 @@ public static class TemplateCSharp
                         Line("Put(" + JsonSerializer.Serialize(tag.Text) + ", false);", tag);
                         break;
                     case "print":
-                        Line("Put(" + Display(tag) + ", true);", tag);
+                        bool raw = TemplateProgram.SplitDisplay(tag.Text).Format is "cssstr" or "jsstr";
+                        Line("Put(" + Display(tag) + (raw ? ", false);" : ", true);"), tag);
                         break;
                     case "block":
                         Visit(node.Body);

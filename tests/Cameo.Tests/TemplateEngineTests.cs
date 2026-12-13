@@ -240,6 +240,24 @@ public sealed class TemplateEngineTests
         Assert.Throws<ConfigException>(() => TemplateCSharp.Emit("{hz:,}", Schema));
     }
 
+    [Fact]
+    public void CheckedHtmlRequiresBalancedTypedFragments()
+    {
+        const string header = "#!cameo-html\n";
+        const string source = header + "<p title='{title}'>{title}</p><a href=\"/clock/{title:url}\">link</a><script>const x = {title:jsstr};</script><style>:root {{ --x: {title:cssstr}; }}</style>";
+        string result = TemplateProgram.Compile(source, Schema).Render(Data);
+        Assert.Contains("title='caf&#xE9; &amp; tea'", result);
+        Assert.Contains("caf%C3%A9%20%26%20tea", result);
+        Assert.Contains("const x = \"caf\\u00E9 \\u0026 tea\";", result);
+        Assert.Contains("--x: \"\\63 \\61 ", result);
+        Assert.Contains("html = true;", TemplateCSharp.Emit(source, Schema));
+        foreach (string bad in new[] { "<{title}>", "<p id={title}>x</p>", "<img src='{title:url}'>", "<a href='/x/{title}'>x</a>",
+            "<script>{title}</script>", "<p onclick='{title}'>x</p>", "<style>{title}</style>", "{if ok}<p>{else}</p>{end}",
+            "<div><p></div>", "<p>{title:jsstr}</p>", "<input title='{if ok}x{end}'>", "<a href='/{title:url}'>x</a>" })
+            Assert.Throws<ConfigException>(() => TemplateProgram.Compile(header + bad, Schema));
+        Assert.Throws<ConfigException>(() => TemplateProgram.Compile("{title:cssstr}", Schema));
+    }
+
     private static JsonObject Schema => JsonNode.Parse("""
         {"type":"object","properties":{"title":{"type":"string"},"hz":{"type":"number"},"ok":{"type":"boolean"},
          "rows":{"type":"array","items":{"type":"object","properties":{"value":{"type":"integer"}}}}}}

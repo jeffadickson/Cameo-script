@@ -11,13 +11,15 @@ namespace Cameo.Templates;
 /// <summary>A checked Cameo bytecode program. Each render gets its own hermetic state.</summary>
 public sealed partial class TemplateProgram
 {
+    private readonly bool checkedHtml;
     private readonly Proto code;
     private readonly TemplateToken[] sites;
     private readonly JsonObject contract;
     private readonly object gate = new();
 
-    private TemplateProgram(Proto code, TemplateToken[] sites, JsonObject contract)
+    private TemplateProgram(Proto code, TemplateToken[] sites, JsonObject contract, bool checkedHtml)
     {
+        this.checkedHtml = checkedHtml;
         this.code = code;
         this.sites = sites;
         this.contract = contract;
@@ -40,7 +42,7 @@ public sealed partial class TemplateProgram
     {
         var tree = TemplateSyntax.Compose(text, file, layouts);
         var spec = ConfigSchema.Closed(schema);
-        var builder = new Generator(partials);
+        var builder = new Generator(partials, TemplateHtml.Enabled(text));
         var origin = new TemplateToken("schema", "", file, 1, 1);
         string type = builder.Type(spec, origin);
         builder.Line($"let __ctRoot = json.decodeAs<{type}>(__ctData).value()", origin);
@@ -50,7 +52,7 @@ public sealed partial class TemplateProgram
         using var engine = Engine("{}", (_, _) => { });
         try
         {
-            return new(engine.Compile(builder.Source.ToString(), file), builder.Map.ToArray(), ConfigSchema.Standard(spec));
+            return new(engine.Compile(builder.Source.ToString(), file), builder.Map.ToArray(), ConfigSchema.Standard(spec), TemplateHtml.Enabled(text));
         }
         catch (CameoCompileException ex)
         {
@@ -74,6 +76,7 @@ public sealed partial class TemplateProgram
         long maxSteps = 100_000, CancellationToken cancellation = default)
     {
         ArgumentNullException.ThrowIfNull(output);
+        html |= checkedHtml;
         if (maxCharacters < 0 || maxSteps < 1) throw sites[0].Error("Invalid template budget");
         cancellation.ThrowIfCancellationRequested();
         ConfigSchema.Validate(ConfigSource.Parse(model.Json), contract);
@@ -87,11 +90,12 @@ public sealed partial class TemplateProgram
             {
                 "text" => token.Text,
                 "csv" => "\"" + value.Replace("\"", "\"\"") + "\"",
-                "jsonstr" => System.Text.Json.JsonSerializer.Serialize(value),
+                "jsstr" or "jsonstr" => System.Text.Json.JsonSerializer.Serialize(value),
+                "cssstr" => TemplateHtml.Css(value),
                 "url" => Uri.EscapeDataString(value),
                 _ => value
             };
-            if (html && token.Kind != "text") chunk = System.Text.Encodings.Web.HtmlEncoder.Default.Encode(chunk);
+            if (html && token.Kind is not ("text" or "jsstr" or "cssstr")) chunk = System.Text.Encodings.Web.HtmlEncoder.Default.Encode(chunk);
             try
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -136,7 +140,7 @@ public sealed partial class TemplateProgram
         if (colon >= 0)
         {
             string suffix = text[(colon + 1)..];
-            if (suffix is "url" or "csv" or "jsonstr" || NumberPresentation.Valid(suffix))
+            if (suffix is "url" or "csv" or "jsonstr" or "cssstr" or "jsstr" || NumberPresentation.Valid(suffix))
                 return (text[..colon].TrimEnd(), suffix);
         }
         return (text, "");
@@ -153,7 +157,7 @@ public sealed partial class TemplateProgram
         return (index, item, m.Groups[3].Value);
     }
 
-    private sealed partial class Generator(IReadOnlyDictionary<string, string>? partials)
+    private sealed partial class Generator(IReadOnlyDictionary<string, string>? partials, bool checkedHtml)
     {
         private readonly HashSet<string> active = new(StringComparer.Ordinal);
         private readonly Dictionary<string, System.Collections.Immutable.ImmutableArray<TemplateNode>> parsed = new(StringComparer.Ordinal);
@@ -268,8 +272,9 @@ public sealed partial class TemplateProgram
         private void Display(TemplateToken site)
         {
             var (body, format) = SplitDisplay(site.Text);
+            if (!checkedHtml && format is "jsstr" or "cssstr") throw site.Error("Script and CSS fields require #!cameo-html");
             string value = Expression(body, site);
-            if (format is "url" or "csv" or "jsonstr")
+            if (format is "url" or "csv" or "jsonstr" or "cssstr" or "jsstr")
             {
                 // Scope the typed temporary so repeated insertions do not consume locals.
                 Line("if true {", site);
@@ -285,6 +290,7 @@ public sealed partial class TemplateProgram
 
         internal void Emit(IEnumerable<TemplateNode> nodes)
         {
+            if (checkedHtml) TemplateHtml.Check(nodes);
             foreach (var node in nodes)
             {
                 var tag = node.Token;

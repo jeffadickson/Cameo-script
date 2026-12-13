@@ -1,0 +1,5 @@
+#!cameo-html
+<h1 title="{title}">{title}</h1>
+{for c in channels}<a href="/clock/{c.name:url}">{c.name}</a>{end}
+<script>const heading = {title:jsstr};</script>
+<style>:root {{ --heading: {title:cssstr}; }}</style>

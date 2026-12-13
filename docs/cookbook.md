@@ -303,3 +303,16 @@ leaves no trailing comma. An empty collection writes no fields.
 
 For JSON string values use `{title:jsonstr}`. Use the config export
 command to serialize an entire document.
+
+## 18. Check HTML contexts
+
+Render the [context example](../examples/config/contexts.cameot) without a flag.
+
+```sh
+test -d examples/config || exit 1
+cfg=examples/config
+cameo template render "$cfg/contexts.cameot" "$cfg/channels.schema.json" "$cfg/channels.config.json"
+```
+
+Notice the encoded ampersand in the heading. Remove `:url` from a copy
+of the link and run `template check` to see the context diagnostic.

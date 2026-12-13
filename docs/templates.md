@@ -244,3 +244,28 @@ The portable target accepts `,` for integer fields and indexes and
 explicit fixed-point format. Prefer grouped or plain integer formatting
 for exact large integers, since fixed-point presentation converts to
 binary64. Use the VM for SI, engineering, scientific and percent formats.
+
+## Check HTML contexts
+
+Start a native file with `#!cameo-html`. The compiler checks every arm,
+layout block and partial as a balanced fragment. This mode always escapes
+data in text and quoted attributes, even without `--html`. Existing
+`#!cameo` and Liquid behavior is unchanged. Use trusted static markup.
+
+```text
+#!cameo-html
+<h1 title="{title}">{title}</h1>
+{for c in channels}<a href="/clock/{c.name:url}">{c.name}</a>{end}
+<script>const heading = {title:jsstr};</script>
+<style>:root {{ --heading: {title:cssstr}; }}</style>
+```
+
+This conservative grammar accepts lower-case report markup and simple
+quoted attributes. Dynamic href, src and action require a fixed local path
+such as `/clock/` before a `:url` component. A script accepts one constant
+string assignment, or one string in a script of type application/json.
+A style insertion must be one quoted CSS custom-property value on :root.
+The compiler rejects event attributes, markup split across branches,
+unknown tags, dynamic tag names, unquoted attributes and ambiguous code.
+It does not parse arbitrary HTML or sanitize author-provided static code.
+Use config export for whole structured documents.
