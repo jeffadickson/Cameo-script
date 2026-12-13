@@ -36,6 +36,20 @@ public sealed class CameoLspTests
             });
             Send("textDocument/completion", Position(), 2);
             Send("textDocument/definition", Position(), 3);
+            Send("textDocument/didChange", new()
+            {
+                ["textDocument"] = new JsonObject { ["uri"] = uri },
+                ["contentChanges"] = new JsonArray { new JsonObject { ["text"] = "{let period = 1.0 / hz}\n{period:.2f}" } }
+            });
+            var cursor = Position();
+            cursor["position"]!["line"] = 1;
+            Send("textDocument/completion", cursor, 5);
+            Send("textDocument/definition", PositionAtBinding(), 6);
+            JsonObject PositionAtBinding() => new()
+            {
+                ["textDocument"] = new JsonObject { ["uri"] = uri },
+                ["position"] = new JsonObject { ["line"] = 1, ["character"] = 3 }
+            };
             Send("textDocument/didOpen", new()
             {
                 ["textDocument"] = new JsonObject { ["uri"] = new Uri(Path.Combine(dir, "capture.config.json")).AbsoluteUri,
@@ -50,6 +64,8 @@ public sealed class CameoLspTests
             Assert.Contains(Result(2).AsArray(), item => item!["label"]!.GetValue<string>() == "hz");
             Assert.Equal(new Uri(file).AbsoluteUri, Result(3)["uri"]!.GetValue<string>());
             Assert.Equal(1, Result(3)["range"]!["start"]!["line"]!.GetValue<int>());
+            Assert.Contains(Result(5).AsArray(), item => item!["label"]!.GetValue<string>() == "period");
+            Assert.Equal(uri, Result(6)["uri"]!.GetValue<string>());
             Assert.Contains(frames, frame => frame.ToJsonString().Contains("Undeclared path"));
             Assert.Contains(frames, frame => frame.ToJsonString().Contains("Unknown field"));
         }

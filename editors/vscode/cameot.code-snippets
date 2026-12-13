@@ -1,4 +1,7 @@
 {
+  "Binding": { "prefix": "let", "body": "{let ${1:name} = ${2:expression}}" },
+  "Block": { "prefix": "block", "body": ["{block ${1:body}}", "    $0", "{end}"] },
+  "Parameter": { "prefix": "param", "body": "{param ${1:name}: ${2:string}}" },
   "Cameo template": {
     "prefix": "template",
     "body": [

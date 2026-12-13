@@ -8,7 +8,7 @@
       "patterns": [
         {
           "name": "keyword.control.cameot",
-          "match": "\\b(for|in|if|else|end|include)\\b"
+          "match": "\\b(for|in|if|else|end|include|with|let|param|extends|block)\\b"
         },
         {
           "name": "string.quoted.double.cameot",

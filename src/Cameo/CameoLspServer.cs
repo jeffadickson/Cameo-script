@@ -201,7 +201,7 @@ public sealed class CameoLspServer
             {
                 doc.Contract = ConfigSource.Parse(CameoConfig.Read(path), path);
                 if (config) CameoConfig.Resolve(doc.Contract.Root, ConfigSource.Parse(text, file));
-                else CameoTemplate.CheckFile(file, path, text);
+                else Templates.TemplateDocument.Load(file, path, text);
             }
         }
         catch (Exception ex) when (ex is ConfigException or IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -210,7 +210,7 @@ public sealed class CameoLspServer
             int row = Math.Clamp(ex is ConfigException problem ? problem.Issues[0].Line - 1 : 0, 0, lines.Length - 1);
             // Native template positions already count UTF-16 code units, as LSP requires.
             int first = 0, last = lines[row].Length;
-            if (ex is ConfigException native && native.Issues[0] is { Code: "CCT002" } issue && issue.File == file)
+            if (ex is ConfigException native && native.Issues[0] is { Code: "CCT002" or "CTPL001" } issue && issue.File == file)
             {
                 first = Math.Clamp(issue.Column - 1, 0, last);
                 int closing = lines[row].IndexOf('}', first);
@@ -587,6 +587,12 @@ public sealed class CameoLspServer
             var rows = SplitLines(template.Text);
             if (row < 0 || row >= rows.Length) return null;
             if (!TryExtractIdent(rows[row], column, out string field, out _, out _)) return null;
+            var bindings = Templates.TemplateBindings.Visible(template.Text, schema.Root, row, column);
+            if (bindings.TryGetValue(field, out var symbol))
+            {
+                int r = symbol.Site.Line - 1, c = symbol.Site.Column - 1;
+                return new JsonObject { ["uri"] = template.Uri, ["range"] = LibraryRange(r, c, c + 1) };
+            }
             if (!schema.Origins.TryGetValue(ConfigSource.Child("/properties", field), out var at)) return null;
             return new JsonObject { ["uri"] = new Uri(schema.File).AbsoluteUri,
                 ["range"] = LibraryRange(at.Line - 1, 0, 0) };
@@ -633,10 +639,20 @@ public sealed class CameoLspServer
 
     private JsonNode? HandleCompletion(JsonObject? p)
     {
-        if (TryGetDocPos(p, out var template, out _, out _) && template?.Contract is { } schema)
+        if (TryGetDocPos(p, out var template, out int row, out int column) && template?.Contract is { } schema)
         {
             var fields = new JsonArray();
-            if (schema.Root["properties"] is JsonObject props)
+            var bindings = Templates.TemplateBindings.Visible(template.Text, schema.Root, row, column);
+            var rows = SplitLines(template.Text);
+            string templatePrefix = row >= 0 && row < rows.Length ? rows[row][..Math.Clamp(column, 0, rows[row].Length)] : "";
+            var member = System.Text.RegularExpressions.Regex.Match(templatePrefix, @"(\w+)\.\w*$");
+            var scope = schema.Root;
+            if (member.Success && bindings.TryGetValue(member.Groups[1].Value, out var binding) && binding.Schema != null)
+                scope = binding.Schema;
+            else
+                foreach (var local in bindings.Values)
+                    fields.Add(new JsonObject { ["label"] = local.Name, ["kind"] = 6, ["detail"] = local.Site.Kind });
+            if (scope["properties"] is JsonObject props)
                 foreach (var field in props)
                     if (field.Value is JsonObject def)
                         fields.Add(new JsonObject { ["label"] = field.Key, ["kind"] = 10,

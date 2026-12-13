@@ -1072,3 +1072,22 @@ RELATIONS:
   VALUE: src/Cameo/Templates/TemplateCache.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+
+[REQUIREMENT]
+UID: CTPL-010
+STATUS: Draft
+TITLE: Template authoring tools
+STATEMENT: >>>
+Editor checks shall compile unsaved native templates and provide lexical completion and definition navigation for locals and loop variables.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/CameoLspServer.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoLspTests.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateBindings.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateDocument.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
