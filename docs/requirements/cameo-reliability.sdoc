@@ -1441,3 +1441,24 @@ RELATIONS:
   VALUE: examples/config/port.schema.json
 - TYPE: File
   VALUE: examples/config/port.config.json
+
+[REQUIREMENT]
+UID: CTPL-025
+STATUS: Draft
+TITLE: Publish streamed native files
+STATEMENT: >>>
+The native stream command shall write bounded UTF-8 output to a new file without retaining the complete rendered string. Failure or cancellation before publication shall preserve existing files. MCP transport remains open.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateDocument.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Parse.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommandModels.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Execute.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoCommandTests.cs

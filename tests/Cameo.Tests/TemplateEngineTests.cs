@@ -397,6 +397,47 @@ public sealed class TemplateEngineTests
     }
 
     [Fact]
+    public void LargeStreamPublishesOnlyCompleteNewFiles()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        string At(string name) => Path.Combine(dir.FullName, name);
+        try
+        {
+            File.WriteAllText(At("schema.json"), Schema.ToJsonString());
+            File.WriteAllText(At("data.json"), Data.Json);
+            // Nested loops exceed the normal four Mi character buffer with tiny input.
+            var chunk = new string('x', 70000) + "µ";
+            var body = string.Concat(Enumerable.Range(0, 6).Select(i => "{for r" + i + " in rows}")) +
+                chunk + string.Concat(Enumerable.Repeat("{end}", 6));
+            File.WriteAllText(At("large.cameot"), body);
+            var doc = TemplateDocument.Load(At("large.cameot"), At("schema.json"));
+            var path = At("report.txt");
+            Assert.Throws<ConfigException>(() => doc.WriteNewFile(Data, path, chunk.Length * 64 - 1));
+            Assert.False(File.Exists(path));
+            Assert.Empty(dir.GetFiles("*.tmp"));
+            Assert.Throws<OperationCanceledException>(() => doc.WriteNewFile(Data, path, cancellation: new(true)));
+            Assert.False(File.Exists(path));
+            string[] args = ["template","stream",At("large.cameot"),At("schema.json"),At("data.json"),path,"--limit",
+                (chunk.Length * 64).ToString(System.Globalization.CultureInfo.InvariantCulture)];
+            Assert.NotNull(CameoCommands.Parse([.. args.Take(7), "-1"]).Error);
+            var command = Assert.IsType<CameoTemplateStreamCommand>(CameoCommands.Parse(args).Command);
+            var result = CameoCommands.Execute(command, TextWriter.Null, TextWriter.Null);
+            Assert.Equal(0, result.ExitCode);
+            Assert.Equal(70002L * 64, new FileInfo(path).Length);
+            Assert.Throws<IOException>(() => doc.WriteNewFile(Data, path));
+            using var reader = File.OpenText(path);
+            var buffer = new char[chunk.Length];
+            for (int i = 0; i < 64; i++)
+            {
+                Assert.Equal(buffer.Length, reader.ReadBlock(buffer));
+                Assert.Equal(chunk, new string(buffer));
+            }
+            Assert.Equal(-1, reader.Read());
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
     public void BrowserTargetRestrictsTheProjectionAndNeverSplicesData()
     {
         const string source = "{title}{for i, r in rows}{i}={r.value}{#between}, {else}empty{end}";

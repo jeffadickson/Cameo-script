@@ -195,6 +195,9 @@ public sealed record CameoTemplatePreviewCommand(string Template, string Schema,
 /// <summary>Typed request for <c>cameo template render</c>.</summary>
 public sealed record CameoTemplateRenderCommand(string Template, string Schema, string Input, bool Html) : CameoCommand;
 
+/// <summary>Stream a native report to a new destination with an explicit character limit.</summary>
+public sealed record CameoTemplateStreamCommand(string Template, string Schema, string Input, string Destination, int Limit) : CameoCommand;
+
 /// <summary>Emit a standalone JavaScript plain-text view for a browser.</summary>
 public sealed record CameoTemplateEmitJsCommand(string Template, string Schema) : CameoCommand;
 

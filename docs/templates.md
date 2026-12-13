@@ -369,3 +369,22 @@ with live channel controls. [The comparison](../examples/config/browser.test.cjs
 measures CLI invocation, source bytes, script load, first render and
 10,000 repeated renders including output equality checks. Node timings
 are specific to that host. No change to Cameo.Embed is required.
+
+## Stream a large native document
+
+`cameo template stream <template> <schema> <input> <new-file> [--limit characters]`
+writes UTF-8 without a BOM to a sibling temporary file and publishes after
+close. The output directory must exist and the destination must be new.
+On an ordinary failure the temporary file is removed. A crash may leave it
+behind. The caller owns the new file and any later removal. There is no
+automatic undo. The command registry exposes `cameo.template.stream`.
+MCP transport remains a separate project gap.
+
+The default output ceiling is 67,108,864 UTF-16 code units after escaping,
+with 1,000,000 VM steps. Choose a nonnegative Int32 limit. Native templates
+including checked HTML use the same renderer as preview. Liquid is excluded.
+Use `TemplateDocument.WriteNewFile` for cancellation and step control,
+or `TemplateProgram.Write` for a caller-owned writer where a prefix is
+acceptable on failure. The synchronous [StreamWriter](https://learn.microsoft.com/en-us/dotnet/api/system.io.streamwriter)
+applies backpressure at the file boundary. Input, VM state and individual
+formatted fields still consume memory.

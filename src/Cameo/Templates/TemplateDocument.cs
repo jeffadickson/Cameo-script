@@ -38,6 +38,38 @@ public sealed class TemplateDocument
         return doc.program.RenderLocalized(CameoConfig.Load(schema, input), locale);
     }
 
+    /// <summary>Stream a native document to a new UTF-8 file. The destination appears only
+    /// after successful evaluation and close. The input model is still materialized.</summary>
+    public void WriteNewFile(CameoConfig model, string destination, int maxCharacters = 67_108_864,
+        long maxSteps = 1_000_000, CancellationToken cancellation = default)
+    {
+        if (program == null) throw ConfigSchema.Invalid("Streaming requires a native template");
+        if (maxCharacters < 0 || maxSteps < 1) throw ConfigSchema.Invalid("Invalid stream budget");
+        if (string.IsNullOrWhiteSpace(destination) || destination.Contains('\0'))
+            throw ConfigSchema.Invalid("Expected an output file");
+        cancellation.ThrowIfCancellationRequested();
+        string path = Path.GetFullPath(destination);
+        string parent = Path.GetDirectoryName(path) ?? throw ConfigSchema.Invalid("Expected a file path");
+        if (!Directory.Exists(parent)) throw new DirectoryNotFoundException(parent);
+        if (File.Exists(path) || Directory.Exists(path)) throw new IOException("Output already exists");
+        string staging = Path.Combine(parent, ".cameo-" + Guid.NewGuid().ToString("N") + ".tmp");
+        // CreateNew establishes ownership before cleanup. Never remove another writer's file.
+        var stream = new FileStream(staging, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        try
+        {
+            using (stream)
+            using (var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false, true), 32768))
+                program.Write(model, writer, maxCharacters: maxCharacters, maxSteps: maxSteps, cancellation: cancellation);
+            cancellation.ThrowIfCancellationRequested();
+            File.Move(staging, path, overwrite: false);
+        }
+        catch
+        {
+            File.Delete(staging);
+            throw;
+        }
+    }
+
     internal static string SchemaPath(string file)
     {
         foreach (var suffix in new[] { ".csharp.cameot", ".browser.cameot" })

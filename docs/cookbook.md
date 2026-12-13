@@ -410,3 +410,10 @@ Run `cameo config export examples/config/port.schema.json examples/config/port.c
 The address 0 is present. Remove the address to see a dependency failure.
 Replace the entire input with `{"pin":0}` for the direct connection. Supplying
 both alternatives fails even if they came from different layers.
+
+### Write a report without buffering its complete output
+
+From the repository root choose a fresh output filename and run
+`cameo template stream examples/config/browser.cameot examples/config/browser.schema.json examples/config/browser.config.json clocks.txt --limit 10000000`.
+Repeating the command leaves the first file intact and returns an error.
+Use `template render` when you need the result on standard output.

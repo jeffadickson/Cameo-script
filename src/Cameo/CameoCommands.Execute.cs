@@ -84,6 +84,10 @@ public static partial class CameoCommands
                     return new(0, [], Templates.TemplateDocument.Preview(request.Template, request.Schema, request.Input, request.Locale));
                 case CameoTemplateRenderCommand request:
                     return new(0, [], CameoTemplate.RenderFile(request.Template, request.Schema, request.Input, request.Html));
+                case CameoTemplateStreamCommand request:
+                    Templates.TemplateDocument.Load(request.Template, request.Schema).WriteNewFile(
+                        CameoConfig.Load(request.Schema, request.Input), request.Destination, request.Limit);
+                    return new(0, [], "");
                 case CameoTemplateEmitJsCommand request:
                     return new(0, [], Templates.TemplateJavaScript.EmitFile(request.Template, request.Schema));
                 case CameoTemplateEmitCSharpCommand request:

@@ -28,6 +28,7 @@ public static partial class CameoCommands
         new("cameo.config.diff", "config diff <schema> <first> <second>", nameof(CameoConfigDiffCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.template.preview", "template preview <template> <schema> <sample> [--locale name]", nameof(CameoTemplatePreviewCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.template.render", "template render <template.cameot> <schema> <input> [--html]", nameof(CameoTemplateRenderCommand), CameoUndoPolicy.NotApplicable),
+        new("cameo.template.stream", "template stream <template> <schema> <input> <new-file> [--limit characters]", nameof(CameoTemplateStreamCommand), CameoUndoPolicy.ScriptOwned),
         new("cameo.template.emit-js", "template emit-js <template.cameot> <schema>", nameof(CameoTemplateEmitJsCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.template.emit-csharp", "template emit-csharp <template.cameot> <schema>", nameof(CameoTemplateEmitCSharpCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.template.check", "template check <template.cameot> <schema>", nameof(CameoTemplateCheckCommand), CameoUndoPolicy.NotApplicable),
@@ -76,6 +77,14 @@ public static partial class CameoCommands
             return args.Count == 5 || (args.Count == 7 && args[5] == "--locale") ? new(new CameoTemplatePreviewCommand(args[2],args[3],args[4],args.Count == 7 ? args[6] : "invariant"), null) : Invalid("Expected template preview <template> <schema> <sample> [--locale name]");
         if(args.Count >= 2 && args[0]=="template" && args[1]=="render")
             return args.Count == 5 || (args.Count == 6 && args[5] == "--html") ? new(new CameoTemplateRenderCommand(args[2], args[3], args[4], args.Count == 6),null) : Invalid("Expected template render <template.cameot> <schema> <input> [--html]");
+        if (args.Count >= 2 && args[0] == "template" && args[1] == "stream")
+        {
+            int limit = 67_108_864;
+            if (args.Count != 6 && (args.Count != 8 || args[6] != "--limit" ||
+                !int.TryParse(args[7], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out limit)))
+                return Invalid("Expected template stream <template> <schema> <input> <new-file> [--limit characters]");
+            return new(new CameoTemplateStreamCommand(args[2], args[3], args[4], args[5], limit), null);
+        }
         if(args.Count >= 2 && args[0]=="template" && args[1]=="emit-js")
             return args.Count == 4 ? new(new CameoTemplateEmitJsCommand(args[2], args[3]),null) : Invalid("Expected template emit-js <template.cameot> <schema>");
         if(args.Count >= 2 && args[0]=="template" && args[1]=="emit-csharp")
