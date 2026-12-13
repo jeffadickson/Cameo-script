@@ -1,0 +1,53 @@
+{
+  "name": "monitor_bank",
+  "clockHz": "50 MHz",
+  "registers": [
+    {
+      "name": "channel_counter",
+      "component": "counter",
+      "offset": 0
+    },
+    {
+      "name": "channel_interrupt",
+      "component": "interrupt",
+      "offset": 32
+    },
+    {
+      "name": "channel_fifo",
+      "component": "fifo",
+      "offset": 64
+    },
+    {
+      "name": "channel_gpio",
+      "component": "gpio",
+      "offset": 96
+    },
+    {
+      "name": "channel_timer",
+      "component": "timer",
+      "offset": 128
+    },
+    {
+      "name": "channel_telemetry",
+      "component": "telemetry",
+      "offset": 160,
+      "count": 2
+    },
+    {
+      "name": "channel_version",
+      "component": "version",
+      "offset": 192,
+      "reset": 65537
+    },
+    {
+      "name": "channel_scratch",
+      "component": "scratch",
+      "offset": 224
+    },
+    {
+      "name": "channel_statistics",
+      "component": "statistics",
+      "offset": 256
+    }
+  ]
+}

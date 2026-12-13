@@ -879,3 +879,22 @@ RELATIONS:
   VALUE: src/Cameo.RegForge/Program.cs
 - TYPE: File
   VALUE: src/Cameo/Config/StructuralTemplate.cs
+
+[REQUIREMENT]
+UID: CCFG-013
+STATUS: Draft
+TITLE: Reusable register layouts
+STATEMENT: >>>
+The bridge shall expand nine named register layouts, check multiword spacing and run native validation over the combined bank.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo.RegForge/Program.cs
+- TYPE: File
+  VALUE: src/Cameo.RegForge/Components.cs
+- TYPE: File
+  VALUE: src/Cameo.RegForge/block.schema.json
+- TYPE: File
+  VALUE: src/Cameo.RegForge/components.json
+- TYPE: File
+  VALUE: src/Cameo.RegForge/verify.sh

@@ -7,7 +7,7 @@ using System.Text.Json;
 namespace Cameo.RegForge;
 
 /// <summary>Typed register input. All offsets and strides are byte counts.</summary>
-public sealed record Register(string Name, ulong Offset, string Access, ulong Reset, int Count, ulong Stride);
+public sealed record Register(string Name, ulong Offset, string Access, ulong Reset, int Count, ulong Stride, string Component);
 
 /// <summary>32-bit register bank on a 12-bit byte-addressed bus.</summary>
 public sealed record Bank(string Name, ulong ClockHz, Register[] Registers);
@@ -40,6 +40,12 @@ public static class Adapter
         var block = new RegisterBlock { Name = bank.Name, BusClockHz = bank.ClockHz, AutoHealth = false };
         foreach (var r in bank.Registers)
         {
+            if (r.Component != "register")
+            {
+                block.Registers.AddRange(Components.Expand(r));
+                if (block.Registers.Count > 1024) throw new InvalidDataException("Bank exceeds 1024 words");
+                continue;
+            }
             if (block.Registers.Count + r.Count > 1024) throw new InvalidDataException("Bank exceeds 1024 words");
             block.Registers.AddRange(Factory.Expand(r, r.Name, r.Offset, r.Count, r.Stride));
         }
