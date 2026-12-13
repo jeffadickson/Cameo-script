@@ -70,6 +70,10 @@ public static partial class CameoCommands
                     return CheckConfig(request);
                 case CameoConfigExportCommand request:
                     return new(0, [], CameoConfig.Load(request.Schema, request.Input, request.Layers).Json + "\n");
+                case CameoConfigExplainCommand request:
+                    return new(0, [], JsonSerializer.Serialize(CameoConfig.Load(request.Schema, request.Input, request.Layers).Explain(request.Pointer), JsonOptions) + "\n");
+                case CameoConfigDiffCommand request:
+                    return new(0, [], JsonSerializer.Serialize(CameoConfig.Load(request.Schema, request.First).Diff(CameoConfig.Load(request.Schema, request.Second)), JsonOptions) + "\n");
                 case CameoLspCommand:
                 {
                     using Stream stdin = Console.OpenStandardInput();

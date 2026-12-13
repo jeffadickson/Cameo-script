@@ -182,3 +182,9 @@ public sealed record CameoConfigCheckCommand(string Schema, string Input, params
 
 /// <summary>Typed request for <c>cameo config export</c>.</summary>
 public sealed record CameoConfigExportCommand(string Schema, string Input, params string[] Layers) : CameoCommand;
+
+/// <summary>Typed request for <c>cameo config explain</c>.</summary>
+public sealed record CameoConfigExplainCommand(string Schema, string Input, string Pointer, params string[] Layers) : CameoCommand;
+
+/// <summary>Typed request for <c>cameo config diff</c>.</summary>
+public sealed record CameoConfigDiffCommand(string Schema, string First, string Second) : CameoCommand;

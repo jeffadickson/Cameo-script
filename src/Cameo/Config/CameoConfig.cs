@@ -14,8 +14,10 @@ public sealed partial class CameoConfig
     /// <summary>Bind the checked result to a host type.</summary>
     public T Bind<T>() => JsonSerializer.Deserialize<T>(Json, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
 
-    private CameoConfig(ConfigSource source)
+    private CameoConfig(ConfigSource source, Dictionary<string, List<ConfigOrigin>> trace)
     {
+        origins = source.Origins;
+        history = trace;
         Json = Canonical(source.Root)!.ToJsonString();
     }
 

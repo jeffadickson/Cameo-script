@@ -24,6 +24,8 @@ public static partial class CameoCommands
         new("cameo.lib.install", "lib install <archive> [project]", nameof(CameoLibInstallCommand), CameoUndoPolicy.ScriptOwned),
         new("cameo.config.check", "config check <schema.json> <input>", nameof(CameoConfigCheckCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.config.export", "config export <schema.json> <input>", nameof(CameoConfigExportCommand), CameoUndoPolicy.NotApplicable),
+        new("cameo.config.explain", "config explain <schema> <input> </pointer> [layers]", nameof(CameoConfigExplainCommand), CameoUndoPolicy.NotApplicable),
+        new("cameo.config.diff", "config diff <schema> <first> <second>", nameof(CameoConfigDiffCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.lsp", "lsp", nameof(CameoLspCommand), CameoUndoPolicy.NotApplicable),
         new("cameo.test", "test [--json] [--timeout <seconds>] <file.cameo>...", nameof(CameoTestCommand), CameoUndoPolicy.ScriptOwned),
         new("cameo.help", "--help", nameof(CameoHelpCommand), CameoUndoPolicy.NotApplicable),
@@ -57,6 +59,10 @@ public static partial class CameoCommands
             return args.Count >= 4 && args.Count % 2 == 0 ? new(new CameoConfigCheckCommand(args[2], args[3], args.Skip(4).ToArray()),null) : Invalid("Expected config check <schema.json> <input>");
         if(args.Count >= 2 && args[0]=="config" && args[1]=="export")
             return args.Count >= 4 && args.Count % 2 == 0 ? new(new CameoConfigExportCommand(args[2], args[3], args.Skip(4).ToArray()),null) : Invalid("Expected config export <schema.json> <input>");
+        if(args.Count >= 2 && args[0]=="config" && args[1]=="explain")
+            return args.Count >= 5 && args.Count % 2 == 1 ? new(new CameoConfigExplainCommand(args[2], args[3], args[4], args.Skip(5).ToArray()),null) : Invalid("Expected config explain <schema> <input> </pointer> [layers]");
+        if(args.Count >= 2 && args[0]=="config" && args[1]=="diff")
+            return args.Count == 5 ? new(new CameoConfigDiffCommand(args[2], args[3], args[4]),null) : Invalid("Expected config diff <schema> <first> <second>");
         if(args[0]=="lsp") return args.Count==1 ? new(new CameoLspCommand(),null) : Invalid("lsp takes no arguments");
         if(args[0]=="test") return ParseTest(args);
         if(args[0]=="dump") return ParseDump(args);

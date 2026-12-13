@@ -14,6 +14,7 @@ public sealed partial class CameoConfig
         var spec = ConfigSchema.Closed(schema);
         var root = new JsonObject();
         var origins = new Dictionary<string, ConfigOrigin>();
+        var trace = new Dictionary<string, List<ConfigOrigin>>();
         var data = new ConfigSource("configuration", root, origins);
         foreach (var layer in layers.OrderBy(x => x.Override))
         {
@@ -47,13 +48,15 @@ public sealed partial class CameoConfig
                     }
                     var origin = source.Origins.GetValueOrDefault(path) ?? new ConfigOrigin(source.File, 1, 1);
                     origins[path] = layer.Override ? origin with { Kind = "override" } : origin;
+                    if (!trace.TryGetValue(path, out var entries)) trace[path] = entries = [];
+                    entries.Add(origins[path]);
                 }
             }
             Merge(root, source.Root, spec, "");
         }
         var resolved = ConfigSchema.Validate(data, spec);
         foreach (var policy in policies ?? []) ConfigSchema.Validate(resolved, policy);
-        return new(resolved);
+        return new(resolved, trace);
     }
 
     // Operands are sibling fields. Resolve dependencies on demand and reject cycles.

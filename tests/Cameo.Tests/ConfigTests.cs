@@ -73,6 +73,21 @@ public sealed class ConfigTests
         }
     }
 
+    [Fact]
+    public void ExplainTracksBothSourcesAndDiffOnlyShowsChangedKeys()
+    {
+        var spec = Schema;
+        spec["properties"]!["hz"]!["x-override"] = true;
+        var a = new ConfigLayer(ConfigSource.Parse("""{"hz":48000,"samples":960}""", "bench.json"));
+        var b = new ConfigLayer(ConfigSource.Parse("""{"hz":96000}""", "lab.json"), true);
+        var old = CameoConfig.Compose(spec, [a]);
+        var changed = CameoConfig.Compose(spec, [a, b]);
+        Assert.Equal(["bench.json", "lab.json"], changed.Explain("/hz").Select(x => x.File));
+        Assert.Equal("/hz", old.Diff(changed).Single().Path);
+        Assert.Empty(old.Diff(old));
+        Assert.Throws<ConfigException>(() => changed.Explain("/typo"));
+    }
+
     // Shared acquisition schema.
     private static JsonObject Schema => JsonNode.Parse("""
         {"type":"object","properties":{"samples":{"type":"integer","minimum":1},"hz":{"type":"integer","minimum":1}},"required":["samples","hz"]}
