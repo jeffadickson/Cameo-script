@@ -81,6 +81,36 @@ public sealed class CompiledConfigTests
     }
 
     [Fact]
+    public void CompiledPoliciesCannotSupplyDefaultsOrChangeOverrideHistory()
+    {
+        var schema = Schema;
+        var plan = ConfigSchema.Compile(schema);
+        var rules = Schema;
+        rules["properties"]!["n"]!["maximum"] = 4;
+        rules["properties"]!["audit"] = JsonNode.Parse("""{"type":"boolean","default":true}""");
+        var policy = ConfigSchema.Compile(rules);
+        var baseline = ConfigSource.Parse("""{"n":2}""", "base.json");
+        var change = ConfigSource.Parse("""{"n":4}""", "override.json");
+        ConfigLayer[] layers = [new(change, true), new(baseline)];
+        var expected = CameoConfig.Compose(schema, layers, [rules]);
+        var actual = plan.Compose(layers, [policy]);
+        Assert.Equal(expected.Json, actual.Json);
+        Assert.DoesNotContain("audit", actual.Json);
+        Assert.Equal(expected.Explain("/n").ToArray(), actual.Explain("/n").ToArray());
+        Assert.Equal("override", actual.Explain("/n").Last().Kind);
+
+        var conflict = Assert.Throws<ConfigException>(() => plan.Compose([new(baseline), new(change)]));
+        Assert.Equal("CC030", Assert.Single(conflict.Issues).Code);
+        var illegal = ConfigSource.Parse("""{"name":"changed"}""");
+        Assert.Equal("CC031", Assert.Single(Assert.Throws<ConfigException>(() =>
+            plan.Compose([new(baseline), new(illegal, true)])).Issues).Code);
+        var over = ConfigSource.Parse("""{"n":5}""", "over.json");
+        var error = Assert.Throws<ConfigException>(() => plan.Compose([new(baseline), new(over, true)], [policy]));
+        Assert.Contains(error.Issues, x => x.File == "over.json" && x.Path == "/n");
+        Assert.Equal(expected.Json, plan.Compose(layers, [policy]).Json);
+    }
+
+    [Fact]
     public void MalformedSchemaFailsAtCompilation()
     {
         var schema = Schema;

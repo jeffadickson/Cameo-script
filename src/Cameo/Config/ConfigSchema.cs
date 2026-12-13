@@ -143,7 +143,7 @@ public static class ConfigSchema
     {
         try
         {
-            JsonObject spec = ownedOrigins is null ? Closed(schema) : schema;
+            JsonObject spec = ownedOrigins is null && plan is null ? Closed(schema) : schema;
             var origins = ownedOrigins ?? source.Origins.ToDictionary(p => p.Key, p => p.Value);
             var data = ownedOrigins is null
                 ? source with { Root = source.Root.DeepClone().AsObject(), Origins = origins }

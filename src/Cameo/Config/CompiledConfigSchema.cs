@@ -29,6 +29,14 @@ public sealed class CompiledConfigSchema
         }
     }
 
+    /// <summary>Merge facts and authorized overrides. Compiled policies check independent
+    /// copies of the resolved data and cannot supply values to the returned snapshot.</summary>
+    public CameoConfig Compose(IEnumerable<ConfigLayer> layers, IEnumerable<CompiledConfigSchema>? policies = null) =>
+        CameoConfig.ComposeCore(spec, layers, null, this, policies);
+
+    internal void CheckPolicy(ConfigSource resolved) =>
+        ConfigSchema.ValidateCore(resolved, spec, null, out _, out _, this);
+
     /// <summary>Resolve one document without retaining it or modifying its values or origins.</summary>
-    public CameoConfig Resolve(ConfigSource input) => CameoConfig.ComposeCore(spec, [new(input)], null, this);
+    public CameoConfig Resolve(ConfigSource input) => Compose([new(input)]);
 }

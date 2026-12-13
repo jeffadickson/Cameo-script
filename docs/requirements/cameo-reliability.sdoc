@@ -1645,3 +1645,20 @@ RELATIONS:
   VALUE: src/Cameo/Config/ConfigUnits.cs
 - TYPE: File
   VALUE: src/Cameo/Config/ConfigSchema.cs
+
+[REQUIREMENT]
+UID: CCFG-PLAN-004
+STATUS: Draft
+TITLE: Compose layers with compiled policies
+STATEMENT: >>>
+Compiled composition shall preserve conflicts, override permissions and origin history. Policies may reject the result but their defaults shall not modify it.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Config/CompiledConfigSchema.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CompiledConfigTests.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigSchema.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigLayers.cs

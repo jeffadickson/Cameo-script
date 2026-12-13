@@ -264,3 +264,10 @@ A plan can be shared by concurrent callers. Keep each input stable until
 resolution finishes. Merging, defaults, derivations and origins are local
 to each call. Unit conversion and validator evaluation each have their own
 short critical section per plan, so throughput need not scale linearly.
+
+For layered inputs, use
+`plan.Compose([new(baseline), new(change, Override: true)], [policy])`,
+where `policy` is another compiled schema. Facts merge before overrides.
+Only fields marked `x-override` can change. Each policy validates an
+independent copy, so its defaults never appear in the result. Use
+`snapshot.Explain("/hz")` to inspect assignment history.

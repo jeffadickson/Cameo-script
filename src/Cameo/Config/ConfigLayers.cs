@@ -14,7 +14,8 @@ public sealed partial class CameoConfig
 
     // Only the one-shot path owns a schema it can strip during validation.
     internal static CameoConfig ComposeCore(JsonObject spec, IEnumerable<ConfigLayer> layers,
-        IEnumerable<JsonObject>? policies, CompiledConfigSchema? plan)
+        IEnumerable<JsonObject>? policies, CompiledConfigSchema? plan,
+        IEnumerable<CompiledConfigSchema>? compiledPolicies = null)
     {
         var units = plan is null ? (ConfigUnits.HasUnits(spec) ? new ConfigUnits() : null) : plan.Units;
         var root = new JsonObject();
@@ -61,6 +62,8 @@ public sealed partial class CameoConfig
         }
         var resolved = ConfigSchema.ValidateCore(data, spec, origins, out var contract, out var instance, plan);
         foreach (var policy in policies ?? []) ConfigSchema.Validate(resolved, policy);
+        if (compiledPolicies is not null)
+            foreach (var policy in compiledPolicies) policy.CheckPolicy(resolved);
         return new(resolved, trace, contract, instance);
     }
 
