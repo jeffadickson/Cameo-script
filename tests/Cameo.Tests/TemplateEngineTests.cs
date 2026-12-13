@@ -7,6 +7,18 @@ namespace Cameo.Tests;
 public sealed class TemplateEngineTests
 {
     [Fact]
+    public void LayoutsPreserveDefaultsAndRejectOrphanOverrides()
+    {
+        var layouts = new Dictionary<string,string> { ["page"] = "<{block heading}{title}{end}>{block body}empty{end}" };
+        TemplateProgram Compile(string body) => TemplateProgram.Compile("{extends \"page\"}" + body, Schema, layouts: layouts);
+        Assert.Equal("<café & tea>5", Compile("{block body}{rows[1].value}{end}").Render(Data));
+        Assert.Throws<ConfigException>(() => Compile("{block typo}X{end}"));
+        Assert.Throws<ConfigException>(() => Compile("{block body}X{end}{block body}Y{end}"));
+        layouts["page"] = "{extends \"page\"}";
+        Assert.Throws<ConfigException>(() => Compile(""));
+    }
+
+    [Fact]
     public void StreamingEnforcesLimitsAndAllowsRecovery()
     {
         using var writer = new StringWriter();

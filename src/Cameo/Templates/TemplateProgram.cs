@@ -36,9 +36,9 @@ public sealed partial class TemplateProgram
 
     /// <summary>Compile a template using Cameo's own expression grammar, type checker and VM.</summary>
     public static TemplateProgram Compile(string text, JsonObject schema, string file = "template.cameot",
-        IReadOnlyDictionary<string, string>? partials = null)
+        IReadOnlyDictionary<string, string>? partials = null, IReadOnlyDictionary<string,string>? layouts = null)
     {
-        var tree = TemplateSyntax.Parse(text, file);
+        var tree = TemplateSyntax.Compose(text, file, layouts);
         var spec = ConfigSchema.Closed(schema);
         var builder = new Generator(partials);
         var origin = new TemplateToken("schema", "", file, 1, 1);
@@ -250,6 +250,11 @@ public sealed partial class TemplateProgram
                 {
                     case "text": Line($"__ctOut({Map.Count}, \"\")", tag); break;
                     case "print": Line($"__ctOut({Map.Count}, {Display(tag)})", tag); break;
+                    case "block":
+                        Line("if true {", tag);
+                        Emit(node.Body);
+                        Line("}", tag);
+                        break;
                     case "include": Include(tag); break;
                     case "let":
                     {

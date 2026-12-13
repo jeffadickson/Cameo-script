@@ -1044,3 +1044,18 @@ RELATIONS:
   VALUE: src/Cameo/Templates/TemplateProgram.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+
+[REQUIREMENT]
+UID: CTPL-008
+STATUS: Draft
+TITLE: Layout inheritance
+STATEMENT: >>>
+Named blocks shall retain parent defaults and accept child overrides while rejecting missing targets, duplicates and cyclic inheritance.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateProgram.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateLayouts.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
