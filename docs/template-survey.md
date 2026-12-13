@@ -149,3 +149,7 @@ or dynamic compilation. None of this establishes universal dialect parity.
 The roadmap deliberately excludes unrestricted host execution, automatic
 dialect translation, and silent missing-value substitution. Those would
 conflict with checked and reproducible configuration generation.
+
+## Executed comparison
+
+See the [five-engine register benchmark](../benchmarks/templates/README.md) for output checks, measured ranges and limitations.

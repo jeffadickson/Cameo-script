@@ -1386,3 +1386,22 @@ RELATIONS:
   VALUE: examples/config/browser.cameot
 - TYPE: File
   VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+
+[REQUIREMENT]
+UID: CTPL-022
+STATUS: Draft
+TITLE: Compare warm public render paths
+STATEMENT: >>>
+The five benchmark drivers shall check each render of the same 512-row fixture against expected text before reporting timings.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: benchmarks/templates/Program.cs
+- TYPE: File
+  VALUE: benchmarks/templates/Compare.csproj
+- TYPE: File
+  VALUE: benchmarks/templates/handlebars.cjs
+- TYPE: File
+  VALUE: benchmarks/templates/jinja.py
+- TYPE: File
+  VALUE: benchmarks/templates/README.md
