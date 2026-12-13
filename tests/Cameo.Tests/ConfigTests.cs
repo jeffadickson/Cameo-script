@@ -7,6 +7,38 @@ namespace Cameo.Tests;
 public sealed class ConfigTests
 {
     [Fact]
+    public void PresenceRulesOperateOnTheComposedSnapshot()
+    {
+        var spec = JsonNode.Parse("""
+            {"type":"object","properties":{"pin":{"type":"integer"},"bus":{"type":"string"},"addr":{"type":"integer"}},
+             "oneOf":[{"required":["pin"]},{"required":["bus"]}],"dependentRequired":{"bus":["addr"]}}
+            """)!.AsObject();
+        var bus = ConfigSource.Parse("""{"bus":"I2C"}""");
+        var address = ConfigSource.Parse("""{"addr":0}""");
+        var pin = ConfigSource.Parse("""{"pin":0}""");
+        Assert.Throws<ConfigException>(() => CameoConfig.Resolve(spec, bus));
+        Assert.Throws<ConfigException>(() => CameoConfig.Resolve(spec, address));
+        Assert.Throws<ConfigException>(() => CameoConfig.Compose(spec, [new(bus), new(address), new(pin)]));
+        Assert.Contains("I2C", CameoConfig.Compose(spec, [new(bus), new(address)]).Json);
+        spec["properties"]!["addr"]!["default"] = 0;
+        Assert.Contains("addr", CameoConfig.Resolve(spec, bus).Json);
+        spec["anyOf"] = spec["oneOf"]!.DeepClone();
+        spec.Remove("oneOf");
+        Assert.Contains("pin", CameoConfig.Compose(spec, [new(pin), new(bus)]).Json);
+        Assert.Throws<ConfigException>(() => CameoConfig.Resolve(spec, address));
+        Assert.True(ConfigSchema.Standard(spec).ContainsKey("dependentRequired"));
+        foreach (var malformed in new[] { "[]", "[{}]", """[{"required":["missing"]}]""",
+            """[{"required":["pin","pin"]}]""", """[{"required":["pin"],"typo":1}]""" })
+        {
+            spec["anyOf"] = JsonNode.Parse(malformed);
+            Assert.Throws<ConfigException>(() => ConfigSchema.Closed(spec));
+        }
+        spec.Remove("anyOf");
+        spec["dependentRequired"]!["typo"] = new JsonArray("pin");
+        Assert.Throws<ConfigException>(() => ConfigSchema.Closed(spec));
+    }
+
+    [Fact]
     public void ValidationCollectsErrorsAndAppliesDefaultsOnlyWhenMissing()
     {
         var spec = Schema;

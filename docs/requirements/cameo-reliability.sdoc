@@ -1424,3 +1424,20 @@ RELATIONS:
   VALUE: examples/run.sh
 - TYPE: File
   VALUE: examples/config/browser.test.cjs
+
+[REQUIREMENT]
+UID: CTPL-024
+STATUS: Draft
+TITLE: Constrain composed configuration records
+STATEMENT: >>>
+Composed objects shall enforce dependentRequired and required-only oneOf and anyOf after defaults. Reject misspelled fields and retain constraints on schema export.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigSchema.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/ConfigTests.cs
+- TYPE: File
+  VALUE: examples/config/port.schema.json
+- TYPE: File
+  VALUE: examples/config/port.config.json

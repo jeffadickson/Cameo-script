@@ -403,3 +403,10 @@ In [the browser view](../examples/config/browser.cameot), try a channel
 with hz set to 1. The expression `{c.hz:,} {plural c.hz}cycle{else}cycles{end}/s`
 prints **1 cycle/s** or **1,250,000 cycles/s**. Use a signed safe integer
 for all three targets. A local `{let label = title}` lasts until its block ends.
+
+### Choose a direct pin or an addressed bus
+
+Run `cameo config export examples/config/port.schema.json examples/config/port.config.json`.
+The address 0 is present. Remove the address to see a dependency failure.
+Replace the entire input with `{"pin":0}` for the direct connection. Supplying
+both alternatives fails even if they came from different layers.

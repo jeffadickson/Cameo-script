@@ -17,6 +17,7 @@ public static class ConfigSchema
                 if (key is not ("type" or "properties" or "items" or "additionalProperties" or "required"
                     or "default" or "enum" or "const" or "minimum" or "maximum" or "exclusiveMinimum"
                     or "exclusiveMaximum" or "multipleOf" or "minLength" or "maxLength" or "minItems"
+                    or "dependentRequired" or "oneOf" or "anyOf"
                     or "maxItems" or "uniqueItems" or "description" or "title" or "x-checks" or "x-derived" or "x-override" or "x-unit"))
                     throw Invalid($"Unknown schema keyword '{key}'");
             if (node["type"] is not JsonValue type || !type.TryGetValue<string>(out var kind) ||
@@ -31,7 +32,8 @@ public static class ConfigSchema
                 throw Invalid("x-unit needs a numeric field and a unit symbol");
             if (node.Any(pair => pair.Value is null && pair.Key is not ("default" or "const")))
                 throw Invalid("Expected a non-null constraint");
-            if (kind != "object" && node.Any(p => p.Key is "properties" or "required" or "additionalProperties" or "x-checks"))
+            if (kind != "object" && node.Any(p => p.Key is "properties" or "required" or "additionalProperties" or "x-checks"
+                or "dependentRequired" or "oneOf" or "anyOf"))
                 throw Invalid("Object keyword on a non-object field");
             if (kind != "array" && node.ContainsKey("items")) throw Invalid("items requires an array");
             if (node["x-derived"] is JsonObject expression &&
@@ -57,6 +59,7 @@ public static class ConfigSchema
                     throw Invalid("additionalProperties must be a boolean");
                 node["additionalProperties"] ??= false;
                 node["properties"] ??= new JsonObject();
+                CheckPresenceRules(node, node["properties"]!.AsObject());
                 foreach (var field in node["properties"]!.AsObject())
                     Visit(field.Value as JsonObject ?? throw Invalid("Invalid property"));
             }
@@ -65,6 +68,45 @@ public static class ConfigSchema
         Visit(copy);
         if ((string?)copy["type"] != "object") throw Invalid("Schema must describe an object");
         return copy;
+    }
+
+    // Presence-only branches keep one unambiguous field type for generated code.
+    // JsonSchema.Net evaluates these after composition, derivation and defaults.
+    private static void CheckPresenceRules(JsonObject node, JsonObject fields)
+    {
+        void Names(JsonNode? value)
+        {
+            if (value is not JsonArray { Count: > 0 } names)
+                throw Invalid("Expected a nonempty property list");
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var name in names)
+                if (name is not JsonValue item || !item.TryGetValue<string>(out var key) ||
+                    !fields.ContainsKey(key) || !seen.Add(key))
+                    throw Invalid("Presence rules require distinct declared property names");
+        }
+
+        if (node.ContainsKey("dependentRequired"))
+        {
+            if (node["dependentRequired"] is not JsonObject map)
+                throw Invalid("Expected a dependentRequired map");
+            foreach (var (trigger, names) in map)
+            {
+                if (!fields.ContainsKey(trigger)) throw Invalid("Unknown dependency trigger " + trigger);
+                Names(names);
+            }
+        }
+        foreach (string keyword in new[] { "oneOf", "anyOf" })
+        {
+            if (!node.ContainsKey(keyword)) continue;
+            if (node[keyword] is not JsonArray { Count: > 0 } branches)
+                throw Invalid("Expected a nonempty " + keyword + " list");
+            foreach (var branch in branches)
+            {
+                if (branch is not JsonObject { Count: 1 } rule || !rule.ContainsKey("required"))
+                    throw Invalid(keyword + " accepts required-only branches");
+                Names(rule["required"]);
+            }
+        }
     }
 
     /// <summary>Project the standard constraints without claiming extension rules are portable.</summary>

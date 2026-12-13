@@ -222,3 +222,19 @@ given destination. Rollback handles ordinary publication failures while
 the process is alive. The .NET Generate overload accepts a cancellation token
 and an optional synchronous callback for provisional writes. Cancellation
 after a rename rolls back the batch. There is no crash journal or concurrent-edit lock.
+
+## Presence constraints on composed records
+
+Use [port.schema.json](../examples/config/port.schema.json) to select
+exactly one of a direct pin and an addressed bus. Standard JSON Schema
+[dependentRequired](https://json-schema.org/understanding-json-schema/reference/conditionals)
+is directional. List both directions to require a pair. A trigger and all
+its dependencies must be declared siblings. Lists are nonempty and unique.
+
+For object fields, `oneOf` accepts exactly one matching branch and
+`anyOf` accepts one or more. Each branch must contain only a nonempty
+`required` array of distinct declared names. A branch containing two names
+matches when both are present. The underlying JsonSchema.Net evaluator
+checks the final object, including defaults. Zero, false and a permitted
+null all count as present. These constraints survive standard schema export.
+They do not alter merge precedence or the types used in templates.
