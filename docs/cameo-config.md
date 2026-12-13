@@ -75,6 +75,11 @@ diagnostics and output like source data.
 
 ## Templates and builds
 
+Choose `template render` for a single text result, `config generate` for
+managed output files or [template emit-csharp](templates.md#deploy-a-standalone-c-view)
+for a reusable .NET view. Generated files require no template runtime.
+The view expects normalized data and supports a subset of native templates.
+
 New `.cameot` files can use Cameo interpolation directly. Run the
 [channels example](../examples/config/channels.cameot) with the command below.
 

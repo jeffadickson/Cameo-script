@@ -104,3 +104,61 @@ grep -Fq '<h1>Clock &amp; acquisition</h1>' "$output"
 grep -Fq '<p>Reference: 1.25 MHz (800.0 ns)</p>' "$output"
 grep -Fq '<p>Auxiliary: inactive</p>' "$output"
 echo 'Cameo Templates VM example passed'
+
+# Compile the emitted renderer in an isolated SDK project with no Cameo reference.
+(
+    test -d "$cfg" && test -d "$(dirname "$cli")" || exit 1
+    view=$(mktemp -d ./cameo-view.XXXXXXXX)
+    test -d "$view" && [[ "$view" == ./cameo-view.???????? ]] || exit 1
+    trap 'rm -rf -- "$view"' EXIT
+    template="$cfg/portable.cameot"
+    contract="$cfg/channels.schema.json"
+    dotnet "$cli" template emit-csharp "$template" "$contract" > "$view/CameoView.g.cs"
+    cat > "$view/Standalone.csproj" <<'PROJECT'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+</Project>
+PROJECT
+    cat > "$view/Program.cs" <<'CS'
+using System;
+using System.IO;
+using System.Text.Json;
+
+// Reuse one compiled view with new data. Validate limits independently
+// from the CLI comparison, including empty-list iteration semantics.
+using var model = JsonDocument.Parse(Console.In.ReadToEnd());
+var root = model.RootElement;
+var rows = root.GetProperty("channels").GetArrayLength();
+CameoView.Write(root, Console.Out, html: true, maxIterations: rows);
+try
+{
+    CameoView.Write(root, TextWriter.Null, maxCharacters: 0);
+    throw new Exception("Expected output limit");
+}
+catch (InvalidDataException) { }
+if (rows != 0)
+{
+    try
+    {
+        CameoView.Write(root, TextWriter.Null, maxIterations: rows - 1);
+        throw new Exception("Expected iteration limit");
+    }
+    catch (InvalidDataException) { }
+}
+CS
+    dotnet build "$view/Standalone.csproj" -c Release -v quiet
+    test -d "$view/bin/Release/net11.0" || exit 1
+    printf '%s\n' '{"title":"Empty","channels":[]}' > "$view/empty.json"
+    printf '%s\n' '{"title":"<café>","channels":[{"name":"{quoted} & \"ok\"","enabled":false,"hz":2}]}' > "$view/one.json"
+    for input in "$cfg/channels.config.json" "$view/empty.json" "$view/one.json"; do
+        dotnet "$cli" config export "$contract" "$input" > "$view/data.json"
+        dotnet "$cli" template render "$template" "$contract" "$input" --html > "$view/expected"
+        dotnet "$view/bin/Release/net11.0/Standalone.dll" < "$view/data.json" > "$view/actual"
+        diff -u "$view/expected" "$view/actual"
+    done
+    echo 'Cameo Templates standalone C# parity passed'
+)

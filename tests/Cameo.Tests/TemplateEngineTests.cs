@@ -37,6 +37,12 @@ public sealed class TemplateEngineTests
             string literal = new string('x', n);
             Assert.Throws<ConfigException>(() => TemplateSyntax.Scan(literal + "{broken"));
             Assert.Equal(literal + "{ok}", TemplateSyntax.Scan(literal + "{{ok}}")[0].Text);
+            // Exercise marker boundaries at reproducible, varying offsets.
+            string opaque = literal + start + "\n}" + end;
+            Assert.Equal(opaque, TemplateSyntax.Scan("{#raw}" + opaque + "{/raw}").Single().Text);
+            Assert.Empty(TemplateSyntax.Scan("{#--" + opaque + "--#}"));
+            Assert.Throws<ConfigException>(() => TemplateSyntax.Scan("{#raw}" + opaque + "{/raw"));
+            Assert.Throws<ConfigException>(() => TemplateSyntax.Scan("{#--" + opaque + "--#"));
         }, iter: 128, threads: 1, seed: Properties.Prop.Seeds.CsCheckSeed);
     }
 
@@ -183,6 +189,26 @@ public sealed class TemplateEngineTests
         Assert.Equal(3, TemplateSyntax.Scan(source)[^1].Line);
         foreach (string bad in new[] { "{#raw}", "{#--", "{/raw}" })
             Assert.Throws<ConfigException>(() => TemplateProgram.Compile(bad, Schema));
+    }
+
+    [Fact]
+    public void StandaloneTargetChecksEveryBranchAndKeepsDataOutOfSource()
+    {
+        const string s = "{for i, r in rows}{i}={r.value}{#between}, {else}empty{end}{if ok}{title}{else if ok}ok{else}none{end}";
+        string source = TemplateCSharp.Emit(s, Schema);
+        Assert.Equal(source, TemplateCSharp.Emit(s, Schema));
+        Assert.Contains("GetInt64()", source);
+        Assert.Contains("EnumerateArray()", source);
+        Assert.DoesNotContain("Cameo.Runtime", source);
+        Assert.DoesNotContain("tea", source);
+        Assert.Contains("GetBoolean() ?", TemplateCSharp.Emit("{ok}", Schema));
+        Assert.Contains("GetProperty(\"title\")", TemplateCSharp.Emit("{extends \"a\"}{block x}{title}{end}", Schema,
+            layouts: new Dictionary<string,string> { ["a"] = "{block x}empty{end}" }));
+        foreach (string bad in new[] { "{{ title }}", "{hz}", "{rows}", "{if title}x{end}", "{for x in title}{end}",
+            "{if ok}ok{else}{missing}{end}", "{title.len()}", "{let x = title}", "{rows[0].value}", "{title:.2f}" })
+            Assert.Throws<ConfigException>(() => TemplateCSharp.Emit(bad, Schema));
+        Assert.IsType<CameoTemplateEmitCSharpCommand>(CameoCommands.Parse(["template","emit-csharp","a","b"]).Command);
+        Assert.NotNull(CameoCommands.Parse(["template","emit-csharp","a"]).Error);
     }
 
     private static JsonObject Schema => JsonNode.Parse("""

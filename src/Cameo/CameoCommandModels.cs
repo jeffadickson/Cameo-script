@@ -192,6 +192,9 @@ public sealed record CameoConfigDiffCommand(string Schema, string First, string 
 /// <summary>Typed request for <c>cameo template render</c>.</summary>
 public sealed record CameoTemplateRenderCommand(string Template, string Schema, string Input, bool Html) : CameoCommand;
 
+/// <summary>Emit a standalone C# renderer as command output without writing a file.</summary>
+public sealed record CameoTemplateEmitCSharpCommand(string Template, string Schema) : CameoCommand;
+
 /// <summary>Typed request for <c>cameo template check</c>.</summary>
 public sealed record CameoTemplateCheckCommand(string Template, string Schema) : CameoCommand;
 

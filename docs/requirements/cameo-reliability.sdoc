@@ -1158,3 +1158,32 @@ RELATIONS:
   VALUE: src/Cameo/Templates/TemplateBindings.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+
+[REQUIREMENT]
+UID: CTPL-014
+STATUS: Draft
+TITLE: Portable checked C# views
+STATEMENT: >>>
+The template emit-csharp command shall accept checked native projections, reject unsupported constructs before publishing source and emit a .NET renderer with no Cameo dependency. For normalized input its output shall agree with the VM for the supported profile, including escaping and empty lists. The renderer shall enforce independent character and iteration bounds.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateCSharp.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateCache.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateDocument.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Parse.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommands.Execute.cs
+- TYPE: File
+  VALUE: src/Cameo/CameoCommandModels.cs
+- TYPE: File
+  VALUE: examples/run.sh
+- TYPE: File
+  VALUE: examples/config/portable.cameot
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoCommandTests.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs

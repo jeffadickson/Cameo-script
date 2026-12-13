@@ -165,3 +165,57 @@ A comment extends to the first `--#}`. A literal region copies everything
 up to the first `{/raw}` unchanged. Neither nests. Both allow newlines.
 A raw block only quotes template source. It cannot turn off HTML encoding
 for a model value. Put the native header first when quoting Liquid syntax.
+
+## Deploy a standalone C# view
+
+Use `template render` or `config generate` when the build has all the data.
+The resulting text carries no VM or library. When a .NET application must
+render new data later, generate a C# view once at build time.
+
+```sh
+test -d examples/config || exit 1
+cfg=examples/config
+out=$(mktemp -d) || exit 1
+test -d "$out" || exit 1
+cameo template emit-csharp "$cfg/portable.cameot" "$cfg/channels.schema.json" > "$out/CameoView.g.cs" || exit 1
+cameo config export "$cfg/channels.schema.json" "$cfg/channels.config.json" > "$out/data.json" || exit 1
+```
+
+Compile CameoView.g.cs in a .NET 11 application. It only uses the .NET
+standard libraries. For example, pass the JSON filename as argument zero.
+
+```csharp
+using var model = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText(args[0]));
+CameoView.Write(model.RootElement, System.Console.Out, html: true);
+```
+
+The generated public class has the fixed name `CameoView`. Use one per
+assembly. The API `TemplateCSharp.EmitFile(template, schema)` returns
+the same source as the CLI. In-memory callers can use `TemplateCSharp.Emit`.
+The CLI operation `cameo.template.emit-csharp` returns source on stdout.
+Use a fresh file or staging directory since shell redirection opens a file
+before the CLI can validate the template. The command does not publish
+files itself. MCP transport remains outside the current command registry.
+
+| Feature | Native runtime | Standalone C# |
+| --- | --- | --- |
+| Literal text, comments, whitespace and layouts | Yes | Yes |
+| Property access | Cameo expressions | Simple dotted paths, up to 64 names |
+| Lists, indexes, separators and empty branches | Yes | JSON arrays |
+| Conditions | Boolean expressions | Boolean paths |
+| Output fields | Cameo values | Strings, booleans and signed 64-bit integers |
+| Typed partials, locals, function calls, arithmetic | Yes | Rejected |
+| Input | Validated CameoConfig | Already validated and normalized JsonElement |
+| Limits | Output, VM steps and cancellation | Output and total loop visits |
+
+Emission requires native syntax. The portable target checks every branch
+and then requires the native compiler to accept the same template. Unsupported
+constructs yield a source diagnostic. There is no implicit switch to the VM.
+There is a 4 Mi character generated source limit. Each view call defaults to
+4,194,304 output UTF-16 units after escaping and 100,000 total item visits
+including nested loops. The caller owns the writer and can receive a prefix
+on failure. Provide validated, complete input with integral JSON tokens for
+integer fields. The view reads only accessed fields. It does not load schemas,
+apply defaults, convert units, or perform full input validation.
+
+See [the comparison and roadmap](template-survey.md).

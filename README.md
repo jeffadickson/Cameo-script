@@ -8,7 +8,12 @@
 
 [Check a configuration](docs/cameo-config.md), combine layered settings, convert
 engineering units and render [Cameo Templates](docs/templates.md) with
-expressions like `{1000000000.0 / channel.hz:.1f} ns`. See the [timing report](examples/config/timing.cameot) for typed partials and layout inheritance. The [acquisition example](examples/config/)
+expressions like `{1000000000.0 / channel.hz:.1f} ns`. See the
+[timing report](examples/config/timing.cameot) for typed partials and layout
+inheritance. Generate final text at build time or emit a
+[standalone C# view](docs/templates.md#deploy-a-standalone-c-view) for new
+data at runtime. The [template survey](docs/template-survey.md) compares
+42 tools and describes open gaps. The [acquisition example](examples/config/)
 uses the same schema for a Cameo record and a YAML mapping. An optional
 [RegForge bridge](src/Cameo.RegForge/) expands reusable register layouts.
 

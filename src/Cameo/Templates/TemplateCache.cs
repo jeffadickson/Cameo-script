@@ -66,6 +66,14 @@ public sealed class TemplateCache
     /// <summary>Read file inputs on each lookup so edits cannot reuse stale bytecode.</summary>
     public TemplateProgram GetFile(string template, string schema, string? buffer = null)
     {
+        var inputs = ReadInputs(template, schema, buffer);
+        return Get(inputs.Text, inputs.Schema, template, inputs.Parts, inputs.Layouts);
+    }
+
+    // Snapshot once so both compilation and source emission see the same dependencies.
+    internal static (string Text, JsonObject Schema, Dictionary<string, string> Parts, Dictionary<string, string> Layouts)
+        ReadInputs(string template, string schema, string? buffer = null)
+    {
         string directory = Path.GetDirectoryName(Path.GetFullPath(template))!;
         var parts = new Dictionary<string,string>(StringComparer.Ordinal);
         var layouts = new Dictionary<string,string>(StringComparer.Ordinal);
@@ -81,7 +89,7 @@ public sealed class TemplateCache
             string suffix = layout ? ".layout.cameot" : ".partial.cameot";
             (layout ? layouts : parts).Add(file[..^suffix.Length], text);
         }
-        return Get(buffer ?? CameoConfig.Read(template), ConfigSource.Parse(CameoConfig.Read(schema), schema).Root,
-            template, parts, layouts);
+        return (buffer ?? CameoConfig.Read(template), ConfigSource.Parse(CameoConfig.Read(schema), schema).Root,
+            parts, layouts);
     }
 }
