@@ -20,7 +20,7 @@ public static partial class TemplateSyntax
                 var tag = tokens[index];
                 if (tag.Kind is "end" or "else" or "between") break;
                 index++;
-                if (tag.Kind is not ("for" or "if" or "block"))
+                if (tag.Kind is not ("for" or "if" or "block" or "component"))
                 {
                     nodes.Add(new(tag, [], []));
                     continue;

@@ -36,7 +36,7 @@ public static partial class TemplateSyntax
             var result = Resolve(layout, name + ".layout.cameot").ToBuilder();
             for (int i = 0; i < result.Count; i++)
                 if (result[i].Token.Kind == "block" && blocks.Remove(result[i].Token.Text, out var replacement))
-                    result[i] = replacement;
+                    result[i] = Inherit(replacement, result[i]);
             if (blocks.Count > 0) throw blocks.First().Value.Token.Error("No matching layout block");
             return result.ToImmutable();
         }

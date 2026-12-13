@@ -1229,3 +1229,32 @@ RELATIONS:
   VALUE: examples/config/contexts.cameot
 - TYPE: File
   VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+
+[REQUIREMENT]
+UID: CTPL-017
+STATUS: Draft
+TITLE: Compose typed slots and inherited content
+STATEMENT: >>>
+A component shall bind checked scalar parameters and required caller blocks, diagnose unknown, duplicate and missing slots, and support one parent insertion per layout override. Diagnostics shall retain source coordinates.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateSyntax.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateProgram.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateTree.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateLayouts.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateComponents.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateBindings.cs
+- TYPE: File
+  VALUE: examples/config/panel.partial.cameot
+- TYPE: File
+  VALUE: examples/run.sh
+- TYPE: File
+  VALUE: examples/config/component.cameot
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs

@@ -258,6 +258,24 @@ public sealed class TemplateEngineTests
         Assert.Throws<ConfigException>(() => TemplateProgram.Compile("{title:cssstr}", Schema));
     }
 
+    [Fact]
+    public void ComponentsBindTypedSlotsAndKeepParentContent()
+    {
+        var parts = new Dictionary<string,string> { ["panel"] = "{param text: string}<{slot body with text}>{slot footer}" };
+        var layouts = new Dictionary<string,string> { ["base"] = "{block title}Base{end}" };
+        const string call = "{component \"panel\" with text = title}";
+        const string body = "{block body label: string}{label}{end}";
+        const string footer = "{block footer}!{end}";
+        TemplateProgram Compile(string text) => TemplateProgram.Compile(text, Schema, partials: parts, layouts: layouts);
+        Assert.Equal("<café & tea>!", Compile(call + body + footer + "{end}").Render(Data));
+        Assert.Equal("Base!", Compile("{extends \"base\"}{block title}{#parent}!{end}").Render(Data));
+        foreach (var bad in new[] { body, body + body, footer + body.Replace("string", "integer"), body + footer + "{block extra}x{end}", footer + body.Replace(" label: string", "") })
+            Assert.Throws<ConfigException>(() => Compile(call + bad + "{end}"));
+        Assert.Throws<ConfigException>(() => Compile("{extends \"base\"}{block title}{#parent}{#parent}{end}"));
+        var error = Assert.Throws<ConfigException>(() => Compile(call + "\n" + body.Replace("{label}", "{bogus}") + footer + "{end}"));
+        Assert.Equal(2, error.Issues.Single().Line);
+    }
+
     private static JsonObject Schema => JsonNode.Parse("""
         {"type":"object","properties":{"title":{"type":"string"},"hz":{"type":"number"},"ok":{"type":"boolean"},
          "rows":{"type":"array","items":{"type":"object","properties":{"value":{"type":"integer"}}}}}}

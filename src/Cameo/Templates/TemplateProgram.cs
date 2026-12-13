@@ -165,8 +165,9 @@ public sealed partial class TemplateProgram
 
         // Parameters are bound in a child scope. Evaluate all actuals in the caller
         // before introducing any parameter names, including names shadowing locals.
-        private void Include(TemplateToken call)
+        private void Include(TemplateNode invocation)
         {
+            var call = invocation.Token;
             var match = Regex.Match(call.Text, @"^""([a-zA-Z_]\w*)""(?:\s+with\s+(.+))?$");
             string key = match.Groups[1].Value;
             if (!match.Success || partials == null || !partials.TryGetValue(key, out var source))
@@ -174,6 +175,7 @@ public sealed partial class TemplateProgram
             if (!active.Add(key) || active.Count > 16 || ++includes > 1000)
                 throw call.Error("Recursive or excessive partial expansion");
             if (!parsed.TryGetValue(key, out var nodes)) parsed[key] = nodes = TemplateSyntax.Parse(source, key + ".partial.cameot");
+            if (call.Kind == "component") nodes = TemplateSyntax.Fill(invocation, nodes);
             var args = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var pair in Arguments(match.Groups[2].Value))
             {
@@ -303,7 +305,14 @@ public sealed partial class TemplateProgram
                         Emit(node.Body);
                         Line("}", tag);
                         break;
-                    case "include": Include(tag); break;
+                    case "component":
+                    case "include": Include(node); break;
+                    case "slotBinding":
+                    {
+                        int equals = tag.Text.IndexOf('=');
+                        Line("let " + tag.Text[..equals] + "= " + Expression(tag.Text[(equals + 1)..].Trim(), tag), tag);
+                        break;
+                    }
                     case "let":
                     {
                         int equals = tag.Text.IndexOf('=');

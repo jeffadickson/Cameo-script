@@ -269,3 +269,24 @@ The compiler rejects event attributes, markup split across branches,
 unknown tags, dynamic tag names, unquoted attributes and ambiguous code.
 It does not parse arbitrary HTML or sanitize author-provided static code.
 Use config export for whole structured documents.
+
+## Compose typed slots and inherited content
+
+A component uses a sibling partial with normal typed parameters.
+Declare a required top-level position using `{slot body}`, or pass one
+value to its block with `{slot body with caption}`. The caller names
+the binding and its scalar type. Supplied blocks run in the component's
+scope. A missing, repeated or unused slot fails before rendering.
+Use `{#parent}` once directly inside an override to retain its inherited
+content. The inherited block has its own lexical scope.
+
+```text
+#!cameo-html
+{extends "page"}
+{block heading}{#parent} overview{end}
+{block body}
+{component "panel" with caption = title}
+{block body label: string}<p>{label}</p>{end}
+{end}
+{end}
+```

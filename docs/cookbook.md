@@ -316,3 +316,17 @@ cameo template render "$cfg/contexts.cameot" "$cfg/channels.schema.json" "$cfg/c
 
 Notice the encoded ampersand in the heading. Remove `:url` from a copy
 of the link and run `template check` to see the context diagnostic.
+
+## 19. Compose typed slots and inherited content
+
+The [component view](../examples/config/component.cameot) adds a suffix
+to its inherited heading. Its [panel](../examples/config/panel.partial.cameot)
+passes the caption to a typed caller block.
+
+```sh
+test -d examples/config || exit 1
+cfg=examples/config
+cameo template render "$cfg/component.cameot" "$cfg/channels.schema.json" "$cfg/channels.config.json"
+```
+
+Change the slot type in a copy from string to integer to check the mismatch.

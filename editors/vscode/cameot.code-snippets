@@ -5,6 +5,8 @@
   "Quote CSV field": { "prefix": "csv", "body": "{${1:name}:csv}" },
   "Quote JSON string": { "prefix": "jsonstr", "body": "{${1:name}:jsonstr}" },
   "URI component": { "prefix": "url", "body": "{${1:name}:url}" },
+  "Component": { "prefix": "component", "body": ["{component \"${1:panel}\" with caption = ${2:title}}", "{block body ${3:label}: string}{$3}{end}", "{end}"] },
+  "Parent block": { "prefix": "parent", "body": "{#parent}" },
   "Binding": { "prefix": "let", "body": "{let ${1:name} = ${2:expression}}" },
   "Block": { "prefix": "block", "body": ["{block ${1:body}}", "    $0", "{end}"] },
   "Parameter": { "prefix": "param", "body": "{param ${1:name}: ${2:string}}" },

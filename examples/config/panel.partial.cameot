@@ -1,0 +1,3 @@
+#!cameo
+{param caption: string ~}
+<section><h2>{caption}</h2>{slot body with caption}</section>

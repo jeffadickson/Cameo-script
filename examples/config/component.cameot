@@ -1,0 +1,8 @@
+#!cameo-html
+{extends "page"}
+{block heading}{#parent} overview{end}
+{block body}
+{component "panel" with caption = title}
+{block body label: string}<p>{label}</p>{end}
+{end}
+{end}

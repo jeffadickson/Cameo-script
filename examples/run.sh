@@ -164,3 +164,9 @@ CS
     done
     echo 'Cameo Templates standalone C# parity passed'
 )
+
+# Resolve inherited content and a typed slot through the public file workflow.
+dotnet "$cli" template render "$cfg/component.cameot" "$cfg/channels.schema.json" "$cfg/channels.config.json" > "$output"
+grep -Fq '<h1>Clock &amp; acquisition overview</h1>' "$output"
+grep -Fq '<p>Clock &amp; acquisition</p>' "$output"
+echo 'Cameo component example passed'

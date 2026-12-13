@@ -14,3 +14,8 @@ No native Windows or macOS full suite was run.
 
 Git tree 06ffb909c2052006c9ace1a88b2e08d481f6430d. The full gate passed 1552 .NET tests and the coverage selection passed 110, with zero failures and skips. Template lines 646/675 and branch outcomes 628/770.
 The checked contexts example rendered identical HTML via CLI and a fresh standalone .NET project with html set to false. The SHA-256 digest was 5a27981c35e1a9bc67e3e4a85d790399438e0ac6f14fd93e364911045789f447. This is a constrained grammar, not a general HTML sanitizer.
+
+## 2. compose typed component slots and inherited block content
+
+Git tree 78c6c6d63c6ce4bb12b0ce3d5b639f99f22707af. The full gate passed 1553 .NET tests and the coverage selection passed 111, with zero failures and skips. Template lines 689/720 and branch outcomes 679/828.
+The component CLI example preserved the inherited heading and typed slot. The LSP test sent an unsaved component with an unused block and checked the diagnostic.

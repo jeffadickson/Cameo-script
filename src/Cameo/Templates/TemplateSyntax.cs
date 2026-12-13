@@ -97,7 +97,10 @@ public static partial class TemplateSyntax
             if (body.Length == 0) throw token.Error("Empty expression");
             int space = body.AsSpan().IndexOfAny(' ', '\t');
             string keyword = space < 0 ? body : body[..space];
-            if (body == "#between") result.Add(token with { Kind = "between" });
+            if (body == "#parent") result.Add(token with { Kind = "parent" });
+            else if (space > 0 && keyword is "component" or "slot")
+                result.Add(token with { Kind = keyword, Text = body[keyword.Length..].Trim() });
+            else if (body == "#between") result.Add(token with { Kind = "between" });
             else if (keyword is "for" or "if" or "else" or "end" or "let" or "include" or "block" or "extends" or "param")
                 result.Add(token with { Kind = keyword, Text = body[keyword.Length..].Trim() });
             else result.Add(token with { Kind = "print", Text = body });

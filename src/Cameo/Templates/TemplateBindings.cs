@@ -34,7 +34,12 @@ internal static class TemplateBindings
                     scopes.Peek().RemoveAll(binding => binding.Site.Kind != "for");
                 }
                 if (token.Kind is "end" or "else" && scopes.Count > 1) scopes.Pop();
-                if (token.Kind is "if" or "else" or "for" or "block") scopes.Push([]);
+                if (token.Kind is "if" or "else" or "for" or "block" or "component") scopes.Push([]);
+                if (token.Kind == "block")
+                {
+                    var signature = Regex.Match(token.Text, @"^\w+\s+(\w+)\s*:");
+                    if (signature.Success) scopes.Peek().Add(new(signature.Groups[1].Value, token, null));
+                }
                 if (token.Kind is not ("for" or "let" or "param")) continue;
                 var textToMatch = token.Text;
                 if (token.Kind == "for")
