@@ -1567,3 +1567,30 @@ RELATIONS:
   VALUE: tests/Cameo.Tests/CameoGoAndEmbedPolishTests.cs
 - TYPE: File
   VALUE: benchmarks/templates/RenderProfile.cs
+
+[REQUIREMENT]
+UID: CTPL-031
+STATUS: Draft
+TITLE: Reuse successful resolution checks for fresh template inputs
+STATEMENT: >>>
+Fresh resolution shall preserve caller data, provenance, canonical output, input limits and constraint diagnostics. Reuse a successful schema check only for the same standard contract and the validated JSON. Compare allocations and elapsed times for changing inputs against independently constructed output.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Config/CameoConfig.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigLayers.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigSchema.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigSource.cs
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigUnits.cs
+- TYPE: File
+  VALUE: src/Cameo/Templates/TemplateProgram.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TemplateEngineTests.cs
+- TYPE: File
+  VALUE: benchmarks/templates/RenderProfile.cs
+- TYPE: File
+  VALUE: benchmarks/templates/README.md

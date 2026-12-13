@@ -14,11 +14,44 @@ public sealed partial class CameoConfig
     /// <summary>Bind the checked result to a host type.</summary>
     public T Bind<T>() => JsonSerializer.Deserialize<T>(Json, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
 
-    private CameoConfig(ConfigSource source, Dictionary<string, List<ConfigOrigin>> trace)
+    private readonly string? validatedContract;
+
+    // Compare complete standard schema text, never mutable node identity or a hash.
+    // Oversized output must still encounter the normal ConfigSource input limit.
+    internal bool ValidatedAgainst(string contract) => validatedContract == contract;
+
+    private CameoConfig(ConfigSource source, Dictionary<string, List<ConfigOrigin>> trace,
+        string contract, JsonElement instance)
     {
         origins = source.Origins;
         history = trace;
-        Json = Canonical(source.Root)!.ToJsonString();
+        if (IsOrdered(instance))
+        {
+            // Publish exactly what JsonSchema.Net evaluated. Bound the extra
+            // retained schema text per snapshot, including embedded defaults.
+            Json = instance.GetRawText();
+            if (contract.Length <= 4096 && Encoding.UTF8.GetByteCount(Json) <= ConfigSource.MaxInputBytes)
+                validatedContract = contract;
+        }
+        else Json = Canonical(source.Root)!.ToJsonString();
+    }
+
+    private static bool IsOrdered(JsonElement node)
+    {
+        if (node.ValueKind == JsonValueKind.Object)
+        {
+            string? previous = null;
+            foreach (var property in node.EnumerateObject())
+            {
+                string name = property.Name;
+                if (string.CompareOrdinal(previous, name) >= 0 || !IsOrdered(property.Value)) return false;
+                previous = name;
+            }
+        }
+        else if (node.ValueKind == JsonValueKind.Array)
+            foreach (var element in node.EnumerateArray())
+                if (!IsOrdered(element)) return false;
+        return true;
     }
 
     internal static JsonNode? Canonical(JsonNode? node) => node switch

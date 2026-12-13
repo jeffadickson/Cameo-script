@@ -397,10 +397,14 @@ formatted fields still consume memory.
 
 Keep the compiled program and resolved `CameoConfig` snapshot when printing
 the same data several times. Each program remembers successful contract checks
-by snapshot identity using a weak key. A new object with identical JSON goes
-through validation again. An incompatible program still rejects the original
-object. Concurrent first calls can repeat validation. Failed validation is
-never cached.
+by snapshot identity using a weak key. Fresh snapshots can also carry the
+exact standard schema text that passed during composition. First render
+can reuse that check when the text matches the compiled contract, is at
+most 4,096 UTF-16 code units, and the validated JSON was already in ordinal
+key order and within the 4 MiB input limit. Other cases follow the normal
+parse and validation path. Different key ordering in equivalent schemas can
+therefore cost an extra check. Concurrent first calls can repeat validation.
+Failed validation is never cached. See the [fresh-input benchmark](../benchmarks/templates/README.md#fresh-inputs).
 
 Expression templates run bytecode in fresh hermetic state and decode
 the data again. Each call applies its own output policy.

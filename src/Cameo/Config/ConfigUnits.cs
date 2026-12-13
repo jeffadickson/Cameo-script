@@ -6,6 +6,12 @@ namespace Cameo;
 /// <summary>Normalize explicit quantities before comparing independent facts.</summary>
 internal static class ConfigUnits
 {
+    // Unit-free layers can be read directly. Merge clones each retained value.
+    internal static bool HasUnits(JsonObject spec) =>
+        spec.ContainsKey("x-unit") ||
+        spec["items"] is JsonObject item && HasUnits(item) ||
+        spec["properties"] is JsonObject fields && fields.Any(pair => HasUnits(pair.Value!.AsObject()));
+
     internal static ConfigSource Normalize(ConfigSource input, JsonObject schema)
     {
         var bridge = new LuaUnitsBridge();

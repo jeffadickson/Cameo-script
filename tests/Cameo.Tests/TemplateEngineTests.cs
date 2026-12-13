@@ -7,6 +7,64 @@ namespace Cameo.Tests;
 
 public sealed class TemplateEngineTests
 {
+    [Fact]
+    public void FreshContractsStayIndependentAndRespectEscapedInputLimit()
+    {
+        var schema = ProjectionSchema;
+        var plain = TemplateProgram.Compile("{title}", schema);
+        var source = ConfigSource.Parse("""{"rows":["ok"],"title":"one"}""");
+        var original = CameoConfig.Resolve(schema, source);
+        schema["properties"]!["rows"]!["items"]!["minLength"] = 3;
+        var stricter = TemplateProgram.Compile("{title}", schema);
+        schema["properties"]!["rows"]!["items"]!.AsObject().Remove("minLength");
+        source.Root["title"] = "changed";
+        Assert.Equal("one", plain.Render(original));
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            var failure = Assert.Throws<ConfigException>(() => stricter.Render(original));
+            Assert.Contains(failure.Issues, issue => issue.Code == "CC013" && issue.Path == "/rows/0");
+        }
+
+        // Escaping can take a valid input past the template's 4 MiB parse limit.
+        var large = CameoConfig.Resolve(schema, ConfigSource.Parse("{\"title\":\"" + new string('<', 700_000) + "\"}"));
+        Assert.True(large.Json.Length > 4 * 1024 * 1024);
+        var error = Assert.Throws<ConfigException>(() => plain.Render(large));
+        Assert.Contains(error.Issues, issue => issue.Code == "CC001");
+    }
+
+    [Fact]
+    public void FreshNestedDefaultsAndFailuresLeaveSourcesUntouched()
+    {
+        var schema = JsonNode.Parse("""
+            {"type":"object","properties":{"rows":{"type":"array","items":{"type":"object",
+            "properties":{"z":{"type":"integer","minimum":1},"a":{"type":"boolean","default":false}}}}}}
+            """)!.AsObject();
+        var view = TemplateProgram.Compile("{for r in rows}{if r.a}on{else}{r.z}{end}{end}", schema);
+        Gen.Int[0, 65535].Sample(bits =>
+        {
+            int z = (bits & 1) == 0 ? bits + 1 : -bits;
+            string text = "{\"rows\":[{\"z\":" + z + "}]}";
+            var input = ConfigSource.Parse(text);
+            var locations = input.Origins.ToArray();
+            if (z < 0)
+            {
+                var failure = Assert.Throws<ConfigException>(() => CameoConfig.Resolve(schema, input));
+                Assert.Contains(failure.Issues, issue => issue.Path == "/rows/0/z");
+            }
+            else
+            {
+                var model = CameoConfig.Resolve(schema, input);
+                Assert.Equal("{\"rows\":[{\"a\":false,\"z\":" + z + "}]}", model.Json);
+                Assert.Equal(z.ToString(), view.Render(model));
+                var validated = ConfigSchema.Validate(input, schema);
+                validated.Root["rows"]![0]!["z"] = 0;
+                Assert.Equal("default", validated.Origins["/rows/0/a"].Kind);
+            }
+            Assert.Equal(text, input.Root.ToJsonString());
+            Assert.Equal(locations, input.Origins.ToArray());
+        }, iter: 64, threads: 1, seed: Properties.Prop.Seeds.CsCheckSeed);
+    }
+
     private static JsonObject ProjectionSchema => JsonNode.Parse("""
         {"type":"object","properties":{"title":{"type":"string"},"rows":{"type":"array","items":{"type":"string"}}}}
         """)!.AsObject();

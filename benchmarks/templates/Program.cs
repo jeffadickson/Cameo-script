@@ -5,6 +5,12 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
+if (args is ["fresh"])
+{
+    RenderProfile.Fresh();
+    return;
+}
+
 if (args is ["profile"])
 {
     RenderProfile.Run();

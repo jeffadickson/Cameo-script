@@ -32,10 +32,12 @@ public sealed record ConfigSource(string File, JsonObject Root, IReadOnlyDiction
         return new(code, path, message, at.File, at.Line, at.Column);
     }
 
+    internal const int MaxInputBytes = 4 * 1024 * 1024;
+
     /// <summary>Parse one bounded UTF-8 object, retaining both locations for duplicate names.</summary>
     public static ConfigSource Parse(string text, string file = "input.json")
     {
-        if (Encoding.UTF8.GetByteCount(text) > 4 * 1024 * 1024)
+        if (Encoding.UTF8.GetByteCount(text) > MaxInputBytes)
             throw new ConfigException(new ConfigIssue("CC001", "", "Input exceeds 4 MiB", file));
         byte[] data = Encoding.UTF8.GetBytes(text);
         var origins = new Dictionary<string, ConfigOrigin>(StringComparer.Ordinal);
@@ -95,7 +97,9 @@ public sealed record ConfigSource(string File, JsonObject Root, IReadOnlyDiction
         void Walk(JsonNode? node, JsonObject spec, string path)
         {
             if (node is JsonArray list && spec["items"] is JsonObject item)
-                for (int i = 0; i < list.Count; ++i) Walk(list[i], item, Child(path, i.ToString()));
+                for (int i = 0; i < list.Count; ++i)
+                    if (list[i] is JsonObject or JsonArray)
+                        Walk(list[i], item, Child(path, i.ToString()));
             if (node is not JsonObject obj || spec["properties"] is not JsonObject fields) return;
             foreach (var (key, value) in obj)
             {

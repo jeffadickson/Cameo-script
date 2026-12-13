@@ -5,6 +5,14 @@ Use one schema for authored data, computed Cameo records and generated artifacts
 48 kHz. Its schema computes a duration of 20 ms. A 96 kHz override reduces that to
 10 ms.
 
+When rendering changing data, compile the template once and resolve each
+input against the same schema. Compose still checks units, layer permissions,
+defaults, derivations and policies on each call. It owns the merged tree,
+so applying defaults leaves the input layers untouched. Public
+`ConfigSchema.Validate` also returns an independent tree. See
+[the benchmark](../benchmarks/templates/README.md#fresh-inputs) for when a
+template can reuse the completed schema check.
+
 ## Entry points
 
 Run from the Cameo root with a Release CLI on PATH. See the

@@ -7,6 +7,35 @@ using System.Text.Json.Nodes;
 /// <summary>Isolate warm public calls. Check every result and keep oracle setup outside timings.</summary>
 internal static class RenderProfile
 {
+    // Vary payloads within every batch so caching one resolved document cannot win.
+    internal static void Fresh()
+    {
+        Console.WriteLine($"Runtime {Environment.Version}, logical processors {Environment.ProcessorCount}");
+        var schema = JsonNode.Parse("""{"type":"object","required":["rows"],"properties":{"rows":{"type":"array","items":{"type":"string"}}}}""")!.AsObject();
+        var program = TemplateProgram.Compile("{for row in rows}{row}=0;\n{end}", schema);
+        var inputs = Enumerable.Range(0, 10).Select(i =>
+        {
+            var rows = Enumerable.Range(0, 512).Select(j => $"r{i}_{j}").ToArray();
+            var json = JsonSerializer.Serialize(new { rows });
+            return (json, source: ConfigSource.Parse(json), output: string.Concat(rows.Select(r => r + "=0;\n")));
+        }).ToArray();
+        Measure("parse/512", inputs.Length, i => ConfigSource.Parse(inputs[i].json).Origins.Count == inputs[i].source.Origins.Count);
+        Measure("validate/512", inputs.Length, i => JsonNode.DeepEquals(ConfigSchema.Validate(inputs[i].source, schema).Root, inputs[i].source.Root));
+        Measure("resolve/512", inputs.Length, i => CameoConfig.Resolve(schema, inputs[i].source).Json == inputs[i].json);
+        Measure("fresh/512", inputs.Length, i =>
+            program.Render(CameoConfig.Resolve(schema, ConfigSource.Parse(inputs[i].json))) == inputs[i].output);
+
+        var spec = JsonNode.Parse("""{"type":"object","properties":{"rows":{"type":"array","items":{"type":"object","properties":{"hz":{"type":"integer","minimum":0},"on":{"type":"boolean","default":true}}}}}}""")!.AsObject();
+        var view = TemplateProgram.Compile("{for c in rows}{if c.on}{c.hz + 1} Hz{else}off{end}{#between}, {end}", spec);
+        var reports = Enumerable.Range(0, 10).Select(i =>
+        {
+            var rows = Enumerable.Range(0, 128).Select(j => new { hz = j * 100 + i }).ToArray();
+            return (json: JsonSerializer.Serialize(new { rows }), output: string.Join(", ", rows.Select(c => $"{c.hz + 1} Hz")));
+        }).ToArray();
+        Measure("fresh/report128", reports.Length, i =>
+            view.Render(CameoConfig.Resolve(spec, ConfigSource.Parse(reports[i].json))) == reports[i].output);
+    }
+
     internal static void Run()
     {
         Console.WriteLine($"Runtime {Environment.Version}, logical processors {Environment.ProcessorCount}");

@@ -280,3 +280,64 @@ src/Cameo/Cameo.csproj and tests/Cameo.Tests/Cameo.Tests.csproj were rebuilt
 in dependency order using the Release command above. The focused coverage
 rerun again passed 155/155, with unchanged counts. No executable production
 logic changed after the full gate.
+
+## Fresh inputs
+
+CTPL-031 compares base `1b96f1b` with candidate Git tree
+`660750c90e4182b97de97f728188a639f1a78b3e` (before this evidence update).
+Run `dotnet run -c Release --project benchmarks/templates/Compare.csproj -- fresh`
+from the root. For the baseline, apply just the two benchmark C# files from
+this change. We built Release with SDK 11.0.100 on WSL Ubuntu 24.04 and ran
+`DOTNET_PROCESSOR_COUNT=4 dotnet Compare.dll fresh` in separate publish
+directories in A B B A order. Each process measures seven batches of ten
+different inputs after two warm-up batches. Times below are medians of batch
+means in microseconds per call. Allocations use the current managed thread.
+This shared host has variable load. A single byte count means both runs agreed.
+
+| Workload | Base µs (two runs) | Candidate µs (two runs) | Base B/call | Candidate B/call |
+|---|---:|---:|---:|---:|
+| Parse 512 | 661 / 330 | 778 / 439 | 211680 | 211680 |
+| Validate 512 | 6818 / 3944 | 6275 / 4256 | 591440 | 534304 |
+| Resolve 512 | 6608 / 4886 | 4809 / 4187 | 776688 / 772464 | 529784 |
+| Fresh 512 | 15907 / 13583 | 7241 / 4775 | 1833746 / 1838269 | 792842 |
+| Fresh report 128 | 28102 / 22342 | 11441 / 10555 | 2280098 / 2275813 | 1227638 / 1248269 |
+
+Parse checks origin count. Public validation includes a tree equality check.
+Resolve starts with a parsed source and checks canonical JSON. Fresh runs
+include parsing, resolving, rendering and exact text comparison against an
+independent oracle. The 512 strings use direct projection. The 128 records
+use VM expressions, a minimum constraint and a default on every record.
+Timings exclude file I/O, schema input parsing and template compilation.
+The rows are independent measurements and cannot be added together.
+
+Composition avoids copying unit-free layers before merging and applies
+defaults directly to its private data. It still runs the existing
+[JsonSchema.Net validator](https://docs.json-everything.net/api/JsonSchema.Net/OutputFormat/).
+For already ordered documents, [JsonElement.GetRawText](https://learn.microsoft.com/en-us/dotnet/api/system.text.json.jsonelement.getrawtext)
+supplies the evaluated JSON directly. First render can reuse this check
+under the [documented limits](../../docs/templates.md). Unordered input,
+large schemas, constrained failures and layered workloads do not have
+separate performance measurements here. No new dependency or global cache.
+
+### Verification
+
+* WSL `NEXRT_DIR=/mnt/c/dev/rtos NEXRT_CXX=g++-14 DOTNET_PROCESSOR_COUNT=6 ./check.sh`
+  passed 1,576 managed tests (zero failures or skips), 30 examples,
+  StrictDoc export and traceability, native and browser checks. Six build
+  warnings occurred in unrelated LSP documentation and test code.
+* `dotnet test tests/Cameo.Tests/Cameo.Tests.csproj -c Release --no-build --no-restore -m:2 --filter "FullyQualifiedName~TemplateEngineTests|FullyQualifiedName~NativeTemplateTests|FullyQualifiedName~ConfigTests|FullyQualifiedName~CameoLspTests|FullyQualifiedName~CameoCommandTests" --collect:"XPlat Code Coverage"`
+  passed 130/130. Coverlet Cobertura class-line entries and branches across
+  the five changed config files were 336/368 and 485/633. TemplateProgram.cs
+  reached 306/311 and 273/319. Benchmark code was outside coverage.
+  CsCheck seed `0000KOIPe0C6` covered 64 nested default and constraint
+  cases plus 128 pointer, truncation and duplicate-name cases.
+* Windows .NET SDK 11.0.101, Stryker.NET 5.2, isolated Release copy of
+  Cameo with 37 TemplateEngineTests and the same literal CsCheck seed.
+  Run `dotnet stryker -p Cameo.csproj -m "**/CameoConfig.cs{LO..HI}" -c 2 --configuration Release -r Json -r ClearText`
+  in the test project with LO at `if (contract.Length` and HI immediately
+  after `validatedContract = contract;` (character offsets). Three of six
+  targeted mutants were killed. Reversing the schema length condition and
+  making either upper bound exclusive survived. Those change reuse or
+  retention, which output assertions cannot distinguish from a successful
+  fallback. Mutations elsewhere were excluded or failed instrumentation.
+  No Windows full-suite or macOS run. CTPL-031 remains draft.

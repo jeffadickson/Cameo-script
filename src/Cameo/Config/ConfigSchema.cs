@@ -110,9 +110,11 @@ public static class ConfigSchema
     }
 
     /// <summary>Project the standard constraints without claiming extension rules are portable.</summary>
-    public static JsonObject Standard(JsonObject schema)
+    public static JsonObject Standard(JsonObject schema) => StripExtensions(Closed(schema));
+
+    // Consume only a private, already closed copy after all extension checks.
+    private static JsonObject StripExtensions(JsonObject copy)
     {
-        var copy = Closed(schema);
         static void Strip(JsonObject node)
         {
             foreach (var key in node.Select(p => p.Key).Where(k => k.StartsWith("x-", StringComparison.Ordinal)).ToArray())
@@ -128,18 +130,28 @@ public static class ConfigSchema
     internal static ConfigException Invalid(string message) => new(new ConfigIssue("CC010", "", message, "schema"));
 
     /// <summary>Return a new tree. Defaults apply to absent properties, never to explicit null, false or zero.</summary>
-    public static ConfigSource Validate(ConfigSource source, JsonObject schema)
+    public static ConfigSource Validate(ConfigSource source, JsonObject schema) =>
+        ValidateCore(source, schema, null, out _, out _);
+
+    // Composition owns the merged tree, origins and closed schema. Public callers
+    // retain their inputs even when defaults are applied before a later failure.
+    internal static ConfigSource ValidateCore(ConfigSource source, JsonObject schema,
+        Dictionary<string, ConfigOrigin>? ownedOrigins, out string contract, out JsonElement instance)
     {
         try
         {
-            JsonObject spec = Closed(schema);
-            var origins = source.Origins.ToDictionary(p => p.Key, p => p.Value);
-            var data = source with { Root = source.Root.DeepClone().AsObject(), Origins = origins };
+            JsonObject spec = ownedOrigins is null ? Closed(schema) : schema;
+            var origins = ownedOrigins ?? source.Origins.ToDictionary(p => p.Key, p => p.Value);
+            var data = ownedOrigins is null
+                ? source with { Root = source.Root.DeepClone().AsObject(), Origins = origins }
+                : source;
             var errors = data.CheckKeys(spec).ToList();
             void Defaults(JsonNode? value, JsonObject node, string path)
             {
                 if (value is JsonArray list && node["items"] is JsonObject item)
-                    for (int i = 0; i < list.Count; i++) Defaults(list[i], item, ConfigSource.Child(path, i.ToString()));
+                    for (int i = 0; i < list.Count; i++)
+                        if (list[i] is JsonObject or JsonArray)
+                            Defaults(list[i], item, ConfigSource.Child(path, i.ToString()));
                 if (value is not JsonObject obj || node["properties"] is not JsonObject fields) return;
                 foreach (var (key, child) in fields)
                 {
@@ -175,8 +187,9 @@ public static class ConfigSchema
                     }
             }
             Defaults(data.Root, spec, "");
-            var validator = JsonSchema.FromText(Standard(spec).ToJsonString());
-            var instance = JsonSerializer.SerializeToElement(data.Root);
+            contract = StripExtensions(spec).ToJsonString();
+            var validator = JsonSchema.FromText(contract);
+            instance = JsonSerializer.SerializeToElement(data.Root);
             // Successful configurations need only a verdict. Preserve detailed
             // per-field diagnostics on failure, including any earlier key errors.
             if (errors.Count == 0 && validator.Evaluate(instance,

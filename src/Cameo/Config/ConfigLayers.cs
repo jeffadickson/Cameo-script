@@ -12,13 +12,14 @@ public sealed partial class CameoConfig
         IEnumerable<JsonObject>? policies = null)
     {
         var spec = ConfigSchema.Closed(schema);
+        bool hasUnits = ConfigUnits.HasUnits(spec);
         var root = new JsonObject();
         var origins = new Dictionary<string, ConfigOrigin>();
         var trace = new Dictionary<string, List<ConfigOrigin>>();
         var data = new ConfigSource("configuration", root, origins);
         foreach (var layer in layers.OrderBy(x => x.Override))
         {
-            var source = ConfigUnits.Normalize(layer.Source, spec);
+            var source = hasUnits ? ConfigUnits.Normalize(layer.Source, spec) : layer.Source;
             var missing = source.CheckKeys(spec);
             if (missing.Count != 0) throw new ConfigException(missing.ToArray());
             void Merge(JsonObject target, JsonObject incoming, JsonObject node, string parent)
@@ -54,9 +55,9 @@ public sealed partial class CameoConfig
             }
             Merge(root, source.Root, spec, "");
         }
-        var resolved = ConfigSchema.Validate(data, spec);
+        var resolved = ConfigSchema.ValidateCore(data, spec, origins, out var contract, out var instance);
         foreach (var policy in policies ?? []) ConfigSchema.Validate(resolved, policy);
-        return new(resolved, trace);
+        return new(resolved, trace, contract, instance);
     }
 
     // Operands are sibling fields. Resolve dependencies on demand and reject cycles.

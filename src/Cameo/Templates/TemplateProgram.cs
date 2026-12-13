@@ -17,6 +17,7 @@ public sealed partial class TemplateProgram
     private readonly Proto code;
     private readonly TemplateToken[] sites;
     private readonly JsonObject contract;
+    private readonly string contractText;
     private readonly object gate = new();
 
     // Both the compiled contract and snapshot JSON are immutable. A successful
@@ -25,7 +26,8 @@ public sealed partial class TemplateProgram
 
     private object ValidateSnapshot(CameoConfig model)
     {
-        ConfigSchema.Validate(ConfigSource.Parse(model.Json), contract);
+        if (!model.ValidatedAgainst(contractText))
+            ConfigSchema.Validate(ConfigSource.Parse(model.Json), contract);
         // The weak entry may hold plain strings, never a VM or rendered output.
         return (object?)projection?.Bind(model.Json) ?? gate;
     }
@@ -37,6 +39,7 @@ public sealed partial class TemplateProgram
         this.code = code;
         this.sites = sites;
         this.contract = contract;
+        contractText = contract.ToJsonString();
     }
 
     private static CameoEngine Engine(string data, Action<long, string>? emit, long steps = 100_000, string locale = "invariant")
