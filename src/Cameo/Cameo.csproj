@@ -9,6 +9,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="JsonSchema.Net" Version="9.5.0" />
     <ProjectReference Include="../Cameo.Runtime/Cameo.Runtime.csproj" />
     <ProjectReference Include="../Cameo.Jit/Cameo.Jit.csproj" />
     <ProjectReference Include="../Cameo.Units/Cameo.Units.csproj" />

@@ -1,0 +1,118 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Json.Schema;
+
+namespace Cameo;
+
+/// <summary>Closed JSON Schema subset with defaults and named, cross-field checks.</summary>
+public static class ConfigSchema
+{
+    /// <summary>Normalize a copy and reject unsupported keywords rather than ignoring a misspelled constraint.</summary>
+    public static JsonObject Closed(JsonObject schema)
+    {
+        var copy = schema.DeepClone().AsObject();
+        void Visit(JsonObject node)
+        {
+            foreach (string key in node.Select(k => k.Key))
+                if (key is not ("type" or "properties" or "items" or "additionalProperties" or "required"
+                    or "default" or "enum" or "const" or "minimum" or "maximum" or "exclusiveMinimum"
+                    or "exclusiveMaximum" or "multipleOf" or "minLength" or "maxLength" or "minItems"
+                    or "maxItems" or "uniqueItems" or "description" or "title" or "x-checks"))
+                    throw Invalid($"Unknown schema keyword '{key}'");
+            if (node["type"] is not JsonValue type || !type.TryGetValue<string>(out var kind) ||
+                kind is not ("object" or "array" or "string" or "integer" or "number" or "boolean" or "null"))
+                throw Invalid("Specify a supported type for each schema node");
+            if (kind == "object")
+            {
+                if (node["additionalProperties"] is not null && node["additionalProperties"]!.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False))
+                    throw Invalid("additionalProperties must be a boolean");
+                node["additionalProperties"] ??= false;
+                node["properties"] ??= new JsonObject();
+                foreach (var field in node["properties"]!.AsObject())
+                    Visit(field.Value as JsonObject ?? throw Invalid("Invalid property"));
+            }
+            if (kind == "array") Visit(node["items"] as JsonObject ?? throw Invalid("Array needs items"));
+        }
+        Visit(copy);
+        if ((string?)copy["type"] != "object") throw Invalid("Schema must describe an object");
+        return copy;
+    }
+
+    /// <summary>Project the standard constraints without claiming extension rules are portable.</summary>
+    public static JsonObject Standard(JsonObject schema)
+    {
+        var copy = Closed(schema);
+        static void Strip(JsonObject node)
+        {
+            foreach (var key in node.Select(p => p.Key).Where(k => k.StartsWith("x-", StringComparison.Ordinal)).ToArray())
+                node.Remove(key);
+            if (node["properties"] is JsonObject fields)
+                foreach (var field in fields) Strip(field.Value!.AsObject());
+            if (node["items"] is JsonObject item) Strip(item);
+        }
+        Strip(copy);
+        return copy;
+    }
+
+    internal static ConfigException Invalid(string message) => new(new ConfigIssue("CC010", "", message, "schema"));
+
+    /// <summary>Return a new tree. Defaults apply to absent properties, never to explicit null, false or zero.</summary>
+    public static ConfigSource Validate(ConfigSource source, JsonObject schema)
+    {
+        try
+        {
+            JsonObject spec = Closed(schema);
+            var origins = source.Origins.ToDictionary(p => p.Key, p => p.Value);
+            var data = source with { Root = source.Root.DeepClone().AsObject(), Origins = origins };
+            var errors = data.CheckKeys(spec).ToList();
+            void Defaults(JsonNode? value, JsonObject node, string path)
+            {
+                if (value is JsonArray list && node["items"] is JsonObject item)
+                    for (int i = 0; i < list.Count; i++) Defaults(list[i], item, ConfigSource.Child(path, i.ToString()));
+                if (value is not JsonObject obj || node["properties"] is not JsonObject fields) return;
+                foreach (var (key, child) in fields)
+                {
+                    var field = child!.AsObject();
+                    string pointer = ConfigSource.Child(path, key);
+                    if (!obj.ContainsKey(key) && field.ContainsKey("default"))
+                    {
+                        obj[key] = field["default"]?.DeepClone();
+                        origins[pointer] = new("schema", 1, 1, "default");
+                    }
+                    if (obj.ContainsKey(key)) Defaults(obj[key], field, pointer);
+                }
+                if (node["required"] is JsonArray required)
+                    foreach (var name in required.Select(x => x!.GetValue<string>()))
+                        if (!obj.ContainsKey(name)) errors.Add(data.Problem("CC011", ConfigSource.Child(path, name), "Required field missing"));
+                if (node.ContainsKey("x-checks") && node["x-checks"] is not JsonArray) throw Invalid("Expected a list of checks");
+                if (node["x-checks"] is JsonArray checks)
+                    foreach (var rule in checks)
+                    {
+                        string left = (string?)rule?["left"] ?? throw Invalid("Missing left field");
+                        string right = (string?)rule?["right"] ?? throw Invalid("Missing right field");
+                        if (!fields.ContainsKey(left) || !fields.ContainsKey(right)) throw Invalid("Unknown check field");
+                        if (obj[left] is JsonValue a && obj[right] is JsonValue b &&
+                            decimal.TryParse(a.ToJsonString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) &&
+                            decimal.TryParse(b.ToJsonString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var y) &&
+                            x > y) errors.Add(data.Problem("CC012", ConfigSource.Child(path, left),
+                                $"{(string?)rule?["id"] ?? "range"} requires {left} <= {right}"));
+                    }
+            }
+            Defaults(data.Root, spec, "");
+            var result = JsonSchema.FromText(Standard(spec).ToJsonString()).Evaluate(JsonSerializer.SerializeToElement(data.Root),
+                new EvaluationOptions { OutputFormat = OutputFormat.List });
+            foreach (var detail in result.Details ?? [])
+                if (detail.Errors != null)
+                    foreach (var error in detail.Errors)
+                        if (error.Key is not ("required" or "additionalProperties" or "properties" or "items"))
+                            errors.Add(data.Problem("CC013", detail.InstanceLocation.ToString(), $"Constraint failed: {error.Key}"));
+            if (!result.IsValid && errors.Count == 0) errors.Add(data.Problem("CC013", "", "Invalid configuration"));
+            if (errors.Count != 0) throw new ConfigException(errors.Distinct().ToArray());
+            return data;
+        }
+        catch (Exception e) when (e is JsonSchemaException or JsonException or InvalidOperationException or FormatException or ArgumentException)
+        {
+            throw Invalid($"Invalid schema or value ({e.GetType().Name})");
+        }
+    }
+}

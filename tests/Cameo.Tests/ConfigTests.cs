@@ -5,6 +5,22 @@ namespace Cameo.Tests;
 
 public sealed class ConfigTests
 {
+    [Fact]
+    public void ValidationCollectsErrorsAndAppliesDefaultsOnlyWhenMissing()
+    {
+        var spec = Schema;
+        spec["properties"]!["hz"]!["default"] = 48000;
+        var data = ConfigSchema.Validate(ConfigSource.Parse("""{"samples":960}"""), spec);
+        Assert.Equal(48000, (int)data.Root["hz"]!);
+        Assert.Equal("default", data.Origins["/hz"].Kind);
+        var errors = Assert.Throws<ConfigException>(() =>
+            ConfigSchema.Validate(ConfigSource.Parse("""{"samples":0,"hz":null}"""), spec));
+        Assert.Contains(errors.Issues, x => x.Path == "/hz");
+        Assert.Contains(errors.Issues, x => x.Path == "/samples");
+        spec["x-checks"] = JsonNode.Parse("""[{"id":"range","left":"samples","right":"hz"}]""");
+        Assert.Throws<ConfigException>(() => ConfigSchema.Validate(ConfigSource.Parse("""{"hz":2,"samples":4}"""), spec));
+    }
+
     // Shared acquisition schema.
     private static JsonObject Schema => JsonNode.Parse("""
         {"type":"object","properties":{"samples":{"type":"integer","minimum":1},"hz":{"type":"integer","minimum":1}},"required":["samples","hz"]}

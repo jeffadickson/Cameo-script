@@ -666,3 +666,16 @@ RELATIONS:
   VALUE: src/Cameo/Config/ConfigSource.cs
 - TYPE: File
   VALUE: tests/Cameo.Tests/ConfigTests.cs
+
+[REQUIREMENT]
+UID: CCFG-002
+STATUS: Draft
+TITLE: Schema validation
+STATEMENT: >>>
+Validation shall collect independent errors and enforce required fields, defaults only on omission, numeric constraints and cross-field ordering.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/Config/ConfigSchema.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/ConfigTests.cs
