@@ -7,7 +7,7 @@ internal enum PreludeKind : byte
     Variable, Function, Overloads, Record, Instance, Array, Map, Union, Tuple, Literal, Enum, Quantity
 }
 
-internal sealed class PreludeImage(BinaryReader input)
+internal sealed class PreludeImage
 {
     internal static readonly PrimType[] Primitives =
     [
@@ -15,44 +15,64 @@ internal sealed class PreludeImage(BinaryReader input)
         PrimType.Number, PrimType.String, PrimType.Thread, PrimType.Unknown
     ];
 
-    private readonly List<TType?> types = [null, .. Primitives];
-    private readonly List<string?> names = [null];
-
-    internal static void Load(Scope globals, bool taggedResults)
+    // One immutable index per profile. No stream cursor or mutable semantic
+    // type is shared across checkers, even for simultaneous first lookups.
+    private sealed class Profile
     {
-        using var stream = typeof(PreludeImage).Assembly.GetManifestResourceStream("Cameo.Runtime.prelude.bin")
-            ?? throw new InvalidDataException("Missing standard declarations");
-        using var reader = new BinaryReader(stream);
-        int taggedOffset = reader.ReadInt32();
-        if (taggedResults) stream.Position = taggedOffset;
-        new PreludeImage(reader).ReadGlobals(globals);
-    }
+        internal readonly byte[] Bodies;
+        internal readonly string?[] Names;
+        internal readonly Dictionary<string, int> Globals = new(StringComparer.Ordinal);
+        internal readonly int[] Offsets;
 
-    private int Count() => input.Read7BitEncodedInt();
-
-    private string? Name()
-    {
-        int id = Count();
-        if (id == names.Count) names.Add(input.ReadString());
-        return names[id];
-    }
-
-    private void ReadGlobals(Scope globals)
-    {
-        types.EnsureCapacity(input.ReadInt32());
-        names.EnsureCapacity(input.ReadInt32());
-        int count = Count();
-        globals.Vars.EnsureCapacity(count);
-        for (int i = 0; i < count; i++)
+        internal Profile(bool tagged)
         {
-            var v = new VarInfo
-            {
-                Name = Name()!, Type = ReadType(), TypeDef = ReadType(), Attrib = Name(),
-                IsGlobal = input.ReadBoolean(), Line = Count(), Col = Count(),
-                AliasParams = OptionalTypes<TypeVar>()
-            };
-            globals.Vars.Add(v.Name, v);
+            using var stream = typeof(PreludeImage).Assembly.GetManifestResourceStream("Cameo.Runtime.prelude.bin")
+                ?? throw new InvalidDataException("Missing standard declarations");
+            using var reader = new BinaryReader(stream);
+            int taggedOffset = reader.ReadInt32();
+            if (tagged) stream.Position = taggedOffset;
+            int index = reader.ReadInt32();
+            Bodies = reader.ReadBytes(index - sizeof(int));
+            Names = new string?[reader.Read7BitEncodedInt() + 1];
+            for (int i = 1; i < Names.Length; i++) Names[i] = reader.ReadString();
+            int count = reader.Read7BitEncodedInt();
+            Globals.EnsureCapacity(count);
+            for (int i = 0; i < count; i++)
+                Globals.Add(Names[reader.Read7BitEncodedInt()]!, reader.Read7BitEncodedInt() - sizeof(int));
+            Offsets = new int[reader.Read7BitEncodedInt() + Primitives.Length + 1];
+            for (int i = Primitives.Length + 1; i < Offsets.Length; i++)
+                Offsets[i] = reader.Read7BitEncodedInt() - sizeof(int);
         }
+    }
+
+    private static readonly Lazy<Profile> Legacy = new(() => new(false));
+    private static readonly Lazy<Profile> CameoProfile = new(() => new(true));
+    private readonly Profile profile;
+    private readonly BinaryReader input;
+    private readonly TType?[] types;
+
+    internal PreludeImage(bool tagged)
+    {
+        profile = (tagged ? CameoProfile : Legacy).Value;
+        input = new BinaryReader(new MemoryStream(profile.Bodies, writable: false));
+        types = new TType?[profile.Offsets.Length];
+        Primitives.CopyTo(types, 1);
+    }
+
+    internal static Dictionary<string, int>.KeyCollection GlobalNames(bool tagged) =>
+        (tagged ? CameoProfile : Legacy).Value.Globals.Keys;
+    private int Count() => input.Read7BitEncodedInt();
+    private string? Name() => profile.Names[Count()];
+
+    internal VarInfo ReadGlobal(string name)
+    {
+        input.BaseStream.Position = profile.Globals[name];
+        return new VarInfo
+        {
+            Name = name, Type = ReadType(), TypeDef = ReadType(), Attrib = Name(),
+            IsGlobal = input.ReadBoolean(), Line = Count(), Col = Count(),
+            AliasParams = OptionalTypes<TypeVar>()
+        };
     }
 
     private void Fields(Dictionary<string, TType> target)
@@ -73,19 +93,27 @@ internal sealed class PreludeImage(BinaryReader input)
     private List<T>? OptionalTypes<T>() where T : TType =>
         input.ReadBoolean() ? ReadTypes<T>([]) : null;
 
-    // Publish each shell before its children. A method receiver, for instance,
-    // may point back to the record that owns that method.
-    private T Register<T>(T value) where T : TType
-    {
-        types.Add(value);
-        return value;
-    }
-
     private TType? ReadType()
     {
         int id = Count();
-        if (id < types.Count) return types[id];
-        if (id != types.Count) throw new InvalidDataException("Invalid prelude type reference");
+        if (id == 0 || types[id] != null) return types[id];
+        long resume = input.BaseStream.Position;
+        input.BaseStream.Position = profile.Offsets[id];
+        TType value = ReadBody(id);
+        input.BaseStream.Position = resume;
+        return value;
+    }
+
+    // Publish each shell before its children. A method receiver, for instance,
+    // may point back to the record that owns that method.
+    private TType ReadBody(int id)
+    {
+        T Register<T>(T value) where T : TType
+        {
+            types[id] = value;
+            return value;
+        }
+
         switch ((PreludeKind)input.ReadByte())
         {
             case PreludeKind.Variable:
@@ -134,11 +162,10 @@ internal sealed class PreludeImage(BinaryReader input)
                 ReadTypes(r.Interfaces);
                 return r;
             case PreludeKind.Quantity:
-                // The immutable quantity references its enclosing definition.
-                // Reserve its ID before reading the seven signed SI exponents.
-                types.Add(null);
+                // Loading the definition may already have materialized this
+                // immutable quantity through one of the definition's fields.
                 var def = (RecordType)ReadType()!;
-                return types[id] = new QuantityType(def, new PhysicalDimension(
+                return types[id] ??= new QuantityType(def, new PhysicalDimension(
                     input.ReadInt32(), input.ReadInt32(), input.ReadInt32(), input.ReadInt32(),
                     input.ReadInt32(), input.ReadInt32(), input.ReadInt32()));
             case PreludeKind.Instance:

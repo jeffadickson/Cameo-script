@@ -46,6 +46,33 @@ public class PreludeTests
         Assert.True(second.Fields.ContainsKey("await"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DeferredGlobalsPreserveAliasesAndHostReplacement(bool tagged)
+    {
+        var checker = new TypeChecker(null, tagged);
+        // Touch a field before looking up its record type. Both references
+        // must resolve to the very same signature when symbols are exported.
+        Assert.Empty(checker.Check(Cameo.Runtime.Syntax.Parser.Parse("return io.stdout", "first.tl")).Errors);
+        checker.AddDeclaration("global math: integer", replaceGlobal: "math");
+        checker.CollectSymbols = true;
+        var symbols = checker.Check(Cameo.Runtime.Syntax.Parser.Parse("return math + 1", "host.tl"));
+        Assert.Empty(symbols.Errors);
+        var globals = symbols.Globals!;
+        Assert.Same(PrimType.Integer, globals["math"].Type);
+        var standard = Assert.IsType<RecordType>(globals["io"].TypeDef);
+        Assert.Same(standard.Fields["stdout"], globals["FILE"].TypeDef);
+        var again = checker.Check(Cameo.Runtime.Syntax.Parser.Parse("return math", "edit.tl"));
+        Assert.Same(standard, again.Globals!["io"].TypeDef);
+        Assert.Equal(globals.Keys.ToArray(), again.Globals.Keys.ToArray());
+
+        var other = new TypeChecker(null, tagged) { CollectSymbols = true };
+        var fresh = other.Check(Cameo.Runtime.Syntax.Parser.Parse("return math.sqrt(4)", "fresh.tl"));
+        Assert.Empty(fresh.Errors);
+        Assert.NotSame(globals["print"].Type, fresh.Globals!["print"].Type);
+    }
+
     // A mistake in the built-in declaration files would otherwise show up only as every
     // program failing with "unknown variable: print".
     [Fact]

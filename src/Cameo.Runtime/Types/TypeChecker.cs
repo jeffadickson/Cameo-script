@@ -33,9 +33,17 @@ internal sealed class VarInfo
     public bool IsDistinct;
 }
 
-internal sealed class Scope
+internal class Scope
 {
     public readonly Dictionary<string, VarInfo> Vars = new();
+    protected static readonly VarInfo Deferred = new();
+
+    internal VarInfo? LookupHere(string name)
+    {
+        if (!Vars.TryGetValue(name, out var value)) return null;
+        return ReferenceEquals(value, Deferred) ? ((GlobalScope)this).Resolve(name) : value;
+    }
+
     public readonly Scope? Parent;
     public HashSet<string>? Labels;
     public HashSet<string>? UsedLabels;
@@ -46,7 +54,7 @@ internal sealed class Scope
     public VarInfo? Lookup(string name)
     {
         for (Scope? s = this; s != null; s = s.Parent)
-            if (s.Vars.TryGetValue(name, out var v)) return v;
+            if (s.LookupHere(name) is { } v) return v;
         return null;
     }
     public void Declare(VarInfo v)
@@ -59,7 +67,55 @@ internal sealed class Scope
             v.Line = prev.Line;
             v.Col = prev.Col;
         }
+        if (this is GlobalScope globals && Vars.ContainsKey(v.Name)) globals.EnsureBound();
         Vars[v.Name] = v;
+    }
+}
+
+// Only the root scope owns a decoder. Reserve names in declaration order so
+// replacements and symbol enumeration work even before their first lookup.
+internal sealed class GlobalScope : Scope
+{
+    private PreludeImage? image;
+    private Action<bool>? bind;
+    private bool tagged;
+
+    internal GlobalScope() : base(null) { }
+    internal bool HasPendingBindings => bind != null;
+
+    internal void InstallPrelude(bool taggedResults, Action<bool> bindIntrinsics)
+    {
+        tagged = taggedResults;
+        bind = bindIntrinsics;
+        var names = PreludeImage.GlobalNames(tagged);
+        Vars.EnsureCapacity(names.Count);
+        foreach (string name in names) Vars.Add(name, Deferred);
+    }
+
+    // Binding itself looks up globals. Clear the callback first so those
+    // nested lookups see this same decoder and cannot re-enter binding.
+    internal void EnsureBound()
+    {
+        if (bind is not { } initialize) return;
+        image = new PreludeImage(tagged);
+        bind = null;
+        initialize(tagged);
+    }
+
+    internal VarInfo Resolve(string name)
+    {
+        EnsureBound();
+        // The first request may itself have been resolved during binding.
+        var value = Vars[name];
+        return ReferenceEquals(value, Deferred) ? Vars[name] = image!.ReadGlobal(name) : value;
+    }
+
+    internal void MaterializeGlobals()
+    {
+        EnsureBound();
+        if (image == null) return;
+        foreach (string name in PreludeImage.GlobalNames(tagged)) LookupHere(name);
+        image = null;
     }
 }
 
@@ -84,7 +140,7 @@ internal sealed class FuncCtx
 public sealed partial class TypeChecker
 {
     private readonly Func<string, ModuleSource?>? _finder;
-    private readonly Scope _globals = new(null);
+    private readonly GlobalScope _globals = new();
     private readonly Dictionary<string, CheckResult> _modules = new();
     private readonly HashSet<string> _modulesInProgress = new();
 
@@ -102,9 +158,14 @@ public sealed partial class TypeChecker
     // Identity captured from the prelude, unaffected by user types with the same spelling.
     private RecordType? _futureDefinition;
     private RecordType? _resultDefinition;
-    private RecordType? _listDefinition, _dictDefinition, _setDefinition, _queryDefinition, _floatArrayDefinition;
+    // Literals and string methods can use library types without spelling a
+    // global name. Make those implicit uses go through the same binding gate.
+    private RecordType? _listDefinition { get { _globals.EnsureBound(); return field; } set; }
+    private RecordType? _dictDefinition { get { _globals.EnsureBound(); return field; } set; }
+    private RecordType? _setDefinition { get { _globals.EnsureBound(); return field; } set; }
+    private RecordType? _queryDefinition, _floatArrayDefinition;
     private VarInfo? _okConstructor, _errConstructor;
-    private RecordType? _stringLib;
+    private RecordType? _stringLib { get { _globals.EnsureBound(); return field; } set; }
     private RecordType? _metatableRec;
     private FuncType? _strMatch, _strFind, _strGmatch, _strUnpack, _strFormat;
     private RecordType? _sharpUnitsLib;
@@ -191,7 +252,7 @@ public sealed partial class TypeChecker
             ReferenceEquals(rec, _quantitySeriesDefinition) ||
             ReferenceEquals(rec, _quantityRangeDefinition))
             return true;
-        if (_quantityDefinition == null && rec.Name is "SharpUnits.Quantity" or "SharpUnits.SymbolicUnit" or "SharpUnits.QuantitySeries" or "SharpUnits.QuantityRange")
+        if (!_globals.HasPendingBindings && _quantityDefinition == null && rec.Name is "SharpUnits.Quantity" or "SharpUnits.SymbolicUnit" or "SharpUnits.QuantitySeries" or "SharpUnits.QuantityRange")
         {
             return rec.IsUserdata;
         }
@@ -251,8 +312,7 @@ public sealed partial class TypeChecker
 #else
     private void LoadPrelude(bool taggedResults)
     {
-        PreludeImage.Load(_globals, taggedResults);
-        BindPrelude(taggedResults);
+        _globals.InstallPrelude(taggedResults, BindPrelude);
     }
 #endif
 
@@ -365,7 +425,11 @@ public sealed partial class TypeChecker
 
     internal void AddDeclaration(string declarationSource, string fileName = "<host>", string? replaceGlobal = null)
     {
-        if (replaceGlobal != null) _globals.Vars.Remove(replaceGlobal);
+        if (replaceGlobal != null)
+        {
+            _globals.EnsureBound();
+            _globals.Vars.Remove(replaceGlobal);
+        }
         Chunk chunk = Parser.Parse(declarationSource, fileName);
         CheckResult res = Check(chunk);
         if (res.Errors.Count > 0)
@@ -460,6 +524,7 @@ public sealed partial class TypeChecker
             foreach (Tracked t in _trackedOrder)
                 syms.Add(new SymbolDecl(t.Var.Name, t.Kind, t.Var.Declared ?? t.Var.Type, t.Var.TypeDef, t.File, t.At.Line, t.At.Col));
             result.Symbols = syms;
+            _globals.MaterializeGlobals();
             var globs = new Dictionary<string, (TType? Type, TType? TypeDef)>(_globals.Vars.Count, StringComparer.Ordinal);
             foreach (var kv in _globals.Vars)
                 globs[kv.Key] = (kv.Value.Declared ?? kv.Value.Type, kv.Value.TypeDef);
@@ -571,7 +636,7 @@ public sealed partial class TypeChecker
     private static VarInfo? DeclOf(Scope scope, string name)
     {
         for (Scope? s = scope; s != null; s = s.Parent)
-            if (s.Vars.TryGetValue(name, out var v))
+            if (s.LookupHere(name) is { } v)
             {
                 if (v.DeclNode != null) return v;
                 if (v.IsGlobal) return null;
@@ -1521,6 +1586,7 @@ public sealed partial class TypeChecker
                 if (n.TypeArgs != null) Err(n, $"unexpected type argument");
                 return t;
             }
+            if (first is "Bv" or "SInt") _globals.EnsureBound();
             if ((first == "Bv" || first == "SInt") && _bitVecDefinition != null)
             {
                 bool signed = first == "SInt";

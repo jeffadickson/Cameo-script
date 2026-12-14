@@ -1804,3 +1804,28 @@ RELATIONS:
   VALUE: benchmarks/allocations/Cold.cs
 - TYPE: File
   VALUE: benchmarks/allocations/README.md
+
+[REQUIREMENT]
+UID: CAMEO-ALLOC-005
+STATUS: Draft
+TITLE: Load standard types on demand
+STATEMENT: >>>
+A fresh checker shall defer standard type reconstruction until a standard declaration or intrinsic is needed. Shared profile data shall not expose writable type objects across engines. Lookup order shall preserve aliases and recursive identity. Host replacements shall survive complete symbol export. Measure fresh checks, edits, first library use and full symbol export separately.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: tools/Cameo.Prelude/Program.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Types/PreludeImage.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Types/TypeChecker.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Types/TypeChecker.Stmts.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/PreludeTests.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/PreludeIsolationTests.cs
+- TYPE: File
+  VALUE: benchmarks/allocations/Program.cs
+- TYPE: File
+  VALUE: benchmarks/allocations/README.md

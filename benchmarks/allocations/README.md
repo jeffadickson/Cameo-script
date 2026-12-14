@@ -25,6 +25,81 @@ directory on the mounted E drive. NuGet dependencies for profiling belong
 only to this development project. Run on a managed .NET runtime with
 diagnostics enabled. No production package or hosted CI settings change.
 
+## Demand loading for short scripts
+
+The [build tool](../../tools/Cameo.Prelude/Program.cs) now indexes
+individual type bodies. A process shares the read-only names, offsets and
+declaration bytes of each requested profile. A fresh checker reserves
+global names in declaration order. The first standard lookup or implicit
+library operation binds the intrinsics together and reads the reachable
+types. Further lookups reuse the checker's own records and signatures.
+Host replacement captures the original intrinsic identities first. IDE
+symbol export explicitly loads every remaining global without overwriting
+host declarations.
+
+This is copy-on-first-use. Public type objects expose mutable dictionaries
+and lists, so a checker cannot intercept every write. Sharing only the
+encoded data keeps those mutations local. A script without built-ins can
+avoid constructing the type graph entirely. A later edit that introduces
+a library call will pay that deferred cost.
+
+### CAMEO-ALLOC-005 measurements
+
+Release on WSL Ubuntu 24.04 with .NET SDK 11.0.100, runtime 11.0.0 and
+DOTNET_PROCESSOR_COUNT=4. Use the same driver from this change with
+reference runtime `e6f421a` and the candidate, in reference, candidate,
+candidate, reference order. For each published driver run `cold` and then
+`measure "$out" first-check first-library symbols embed template emit-csharp emit-js check compile`
+in separate processes. Both pairs gave the same byte counts.
+
+| Operation | Eager B | On demand B | Ceiling B |
+|---|---:|---:|---:|
+| First check in process, excluding engine construction | 714552 | 185528 | — |
+| Fresh square check, excluding construction | 643680 | 16496 | — |
+| Edited square on same engine | 8976 | 8976 | — |
+| Hermetic engine plus square check | 871120 | 243936 | 270000 |
+| Hermetic engine plus math.sqrt(144) check | 867152 | 501864 | 540000 |
+| Legacy checker, parse and complete symbol export | 612592 | 566744 | 710000 |
+| Warm compilation | 14032 | 14032 | 16000 |
+| Embedded compilation | 1249696 | 622512 | 690000 |
+| Template compilation | 961440 | 580776 | 650000 |
+| Emit C# | 989928 | 609264 | 680000 |
+| Emit JavaScript | 981408 | 600744 | 680000 |
+
+The fresh square check saved 97.4% against the eager reader and 99.2%
+against the original 2,160,192 B. Fresh medians were 30.69 and 15.72 ms
+before, 0.376 and 0.199 ms after. The shared host was busy. Process-first
+timings overlapped and template timings varied, so these counts do not
+establish a general speedup. The embedded resource grew from 86,434 to
+99,215 B. The Linux runtime DLL grew from 1,277,952 to 1,293,824 B.
+
+### Verification for demand loading
+
+Tested tree `4f5bba156402a810c4cacb3f3a491e7b8e745034` before this
+evidence update. Windows SDK 11.0.101 and Linux SDK 11.0.100 Release
+runtime builds produced identical prelude.bin files with SHA-256
+`ca0b433deea70ad9faa8643e01461ef9e11b602f5f6f8a9790ce34e143d1b181`.
+No macOS run. All 40 budgets passed. Use separate empty trace directories
+with `trace "$out" first-check` for each build. Before the change, type
+arrays and function objects accounted for 30 and 22 of 262 sampled ticks.
+Afterward the leading stacks were VM table rehash and constructor storage
+(35 and 34 of 260). Neither trace reported lost events.
+
+Use the coverage and check commands in the historical section below with
+`CsCheck_Seed=0000KOIPe0C6` for the focused run and the same temporary
+CXX relink wrapper for the unchanged C++ runner. All 84 focused tests
+passed including parser properties, malformed inputs and concurrent
+isolation. Coverlet counted 149/151 lines and 55/59 branches in
+PreludeImage.cs and GlobalScope combined, 15,983/48,351 lines and
+10,571/44,041 branches across instrumented assemblies. Generator and
+driver coverage remain unmeasured. The tagged-offset mutation described
+below again failed only the tagged test. Stryker was not run.
+
+The full Linux `./check.sh` passed with 1,594 managed tests, zero skips,
+30 examples, C++ checks, NexRT header parity, Rust differential tests,
+StrictDoc and VS Code checks. The solution emitted five existing CS1591
+warnings in ICameoLspHostProvider and one xUnit1031 in ParallelAndAioTests.
+
 ## First check and precompiled declarations
 
 Run `dotnet "$app" cold` after the build above. This mode reports the first
@@ -54,7 +129,7 @@ standard types and keep the generator's unsupported-shape failures.
 Intrinsic bindings are restored per checker after loading. Host
 declarations and user scripts still use the normal parser.
 
-### Release comparison for CAMEO-ALLOC-004
+### Historical comparison for CAMEO-ALLOC-004
 
 Ubuntu 24.04 WSL, SDK 11.0.100, runtime 11.0.0, four logical processors.
 Run the cold driver against `1a3aa50` with the same Cold.cs and dispatch
@@ -63,7 +138,7 @@ process run `cold`. In separate processes run
 `measure "$out" template embed emit-js emit-csharp check compile`.
 The following counts matched across both runs unless a range is shown.
 
-| Operation | Reference B | Precompiled B | Current ceiling B |
+| Operation | Reference B | Precompiled B | Then-current ceiling B |
 |---|---:|---:|---:|
 | Process-first check | 4301016–4313352 | 714552 | — |
 | Fresh checker, engine already created | 2160192 | 643680 | — |

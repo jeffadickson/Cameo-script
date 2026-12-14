@@ -330,7 +330,7 @@ public sealed partial class TypeChecker
                 target.Declare(new VarInfo { Name = name, TypeDef = new RecordType { Name = "?" + name }, IsForward = true, IsGlobal = s.IsGlobal });
             return;
         }
-        if (!target.Vars.TryGetValue(name, out var av) || !ReferenceEquals(av.AliasNode, s.Def))
+        if (target.LookupHere(name) is not { } av || !ReferenceEquals(av.AliasNode, s.Def))
         {
             av = new VarInfo { Name = name, AliasNode = s.Def, AliasScope = _scope, AliasFile = _file, IsGlobal = s.IsGlobal, AliasParamNodes = s.TypeParams, IsDistinct = s.IsDistinct };
             target.Declare(av);
@@ -387,7 +387,7 @@ public sealed partial class TypeChecker
             {
                 if (Look(_scope, n.Name) is { IsGlobal: false })
                     Err(n, "cannot define a global when a local with the same name is in scope");
-                else if (_globals.Vars.TryGetValue(n.Name, out var prev) && prev.Type != null)
+                else if (_globals.LookupHere(n.Name) is { } prev && prev.Type != null)
                 {
                     if (prev.Attrib != null && values.Count > 0) Err(n, $"cannot reassign to <{prev.Attrib}> global: {n.Name}");
                     else if (prev.Attrib != null && n.Attrib == null) Err(n, $"global was previously declared as <{prev.Attrib}>: {n.Name}");

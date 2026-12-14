@@ -35,20 +35,23 @@ internal sealed class PreludeWriter(BinaryWriter output, TypeChecker checker)
     private readonly Dictionary<TType, int> types = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<string, int> names = new(StringComparer.Ordinal);
 
+    // IDs are assigned on first encounter. Writing each body separately
+    // allows a checker to follow just the references it actually needs.
+    private readonly List<TType> pending = [];
+    private readonly List<string> strings = [];
+
     internal void WriteGlobals(Scope globals)
     {
         foreach (var primitive in PreludeImage.Primitives) types.Add(primitive, types.Count + 1);
-        // Reserve space for the decoder's table capacities.
         long start = output.BaseStream.Position;
         output.Write(0);
-        output.Write(0);
-        Count(globals.Vars.Count);
+        var globalsIndex = new List<(int Name, int Offset)>();
         foreach (var v in globals.Vars.Values)
         {
             if (v.IsMacro || v.IsForward || v.Declared != null || v.DeclNode != null || v.LooseUnion ||
                 v.IsDistinct || (v.AliasNode != null && v.TypeDef == null))
                 throw new InvalidDataException($"Unsupported prelude global {v.Name}");
-            Name(v.Name);
+            globalsIndex.Add((NameId(v.Name), Offset()));
             Type(v.Type);
             Type(v.TypeDef);
             Name(v.Attrib);
@@ -57,23 +60,39 @@ internal sealed class PreludeWriter(BinaryWriter output, TypeChecker checker)
             Count(v.Col);
             OptionalTypes(v.AliasParams);
         }
+        var offsets = new List<int>();
+        // Writing a body can enqueue more types, including recursive references.
+        for (int i = 0; i < pending.Count; i++)
+        {
+            offsets.Add(Offset());
+            WriteBody(pending[i]);
+        }
+        int index = Offset();
+        Count(strings.Count);
+        foreach (string name in strings) output.Write(name);
+        Count(globalsIndex.Count);
+        foreach (var entry in globalsIndex) { Count(entry.Name); Count(entry.Offset); }
+        Count(offsets.Count);
+        foreach (int offset in offsets) Count(offset);
         long end = output.BaseStream.Position;
         output.BaseStream.Position = start;
-        output.Write(types.Count + 1);
-        output.Write(names.Count + 1);
+        output.Write(index);
         output.BaseStream.Position = end;
+
+        int Offset() => checked((int)(output.BaseStream.Position - start));
     }
 
     private void Count(int count) => output.Write7BitEncodedInt(count);
 
-    private void Name(string? name)
+    private int NameId(string name)
     {
-        if (name == null) { Count(0); return; }
-        if (names.TryGetValue(name, out int id)) { Count(id); return; }
-        names.Add(name, names.Count + 1);
-        Count(names.Count);
-        output.Write(name);
+        if (names.TryGetValue(name, out int id)) return id;
+        strings.Add(name);
+        names.Add(name, strings.Count);
+        return strings.Count;
     }
+
+    private void Name(string? name) => Count(name == null ? 0 : NameId(name));
 
     private void Fields(Dictionary<string, TType> fields)
     {
@@ -99,6 +118,11 @@ internal sealed class PreludeWriter(BinaryWriter output, TypeChecker checker)
         if (types.TryGetValue(type, out int id)) { Count(id); return; }
         types.Add(type, types.Count + 1);
         Count(types.Count);
+        pending.Add(type);
+    }
+
+    private void WriteBody(TType type)
+    {
         if (type is RecordType { Filled: false } record) checker.CompleteRecord(record);
         switch (type)
         {
