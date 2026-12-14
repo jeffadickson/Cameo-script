@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Bootstrap the checker directly from its sources, without a dependency
+       on the runtime assembly whose resources this tool is producing. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>preview</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants>$(DefineConstants);PRELUDE_BUILD</DefineConstants>
+    <RootNamespace>Cameo.Runtime</RootNamespace>
+    <!-- Internals shared with host assemblies are unused in the bootstrap executable. -->
+    <NoWarn>$(NoWarn);CS0649</NoWarn>
+    <RuntimeSource>../../src/Cameo.Runtime</RuntimeSource>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(RuntimeSource)/**/*.cs" Exclude="$(RuntimeSource)/obj/**;$(RuntimeSource)/bin/**" />
+    <EmbeddedResource Include="$(RuntimeSource)/Types/prelude/*.d.tl"
+                      LogicalName="Cameo.Runtime.Types.prelude.%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

@@ -22,6 +22,7 @@ def create_config() -> ProjectConfig:
         ],
         include_source_paths=[
             "benchmarks/templates/**",
+            "tools/Cameo.Prelude/*.cs",
             "benchmarks/allocations/*.cs",
             "benchmarks/allocations/README.md",
             "docs/cameo-config.md",

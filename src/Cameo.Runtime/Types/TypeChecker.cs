@@ -201,23 +201,23 @@ public sealed partial class TypeChecker
     /// <summary>Errors found while loading the built-in prelude (expected to be empty).</summary>
     public List<Diagnostic> PreludeErrors { get; } = new();
 
-    // The resource set is fixed for the lifetime of this assembly. No script,
-    // host declaration, checked AST, type graph or capability crosses engines.
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Parser.PreludeSource>> Prelude = new();
+#if PRELUDE_BUILD
+    internal Scope BuildGlobals => _globals;
 
-    private static Parser.PreludeSource ReadPrelude(string name)
+    // Resolve lazy declaration bodies while the parser scopes still exist.
+    internal void CompleteRecord(RecordType record)
     {
-        using Stream stream = typeof(TypeChecker).Assembly.GetManifestResourceStream(name)!;
-        using var reader = new StreamReader(stream);
-        string file = name.Contains("prelude.d.tl") ? "prelude.d.tl" : "stdlib.d.tl";
-        return new Parser.PreludeSource(reader.ReadToEnd(), file);
+        EnsureFilled(record);
+        if (_errors.Count != 0) throw new InvalidDataException(string.Join(Environment.NewLine, _errors));
     }
 
+    // Parse only in the build tool. Retain the original order and diagnostic
+    // filenames because overload resolution and library ownership depend on them.
     private void LoadPrelude(bool taggedResults)
     {
         Assembly asm = typeof(TypeChecker).Assembly;
         var names = asm.GetManifestResourceNames().Where(n => n.EndsWith(".d.tl")).ToList();
-        // prelude.d.tl -> stdlib.d.tl -> dotnet.d.tl -> extension declarations (units, safenum, cameo-result)
+        // prelude.d.tl -> dotnet.d.tl -> stdlib.d.tl -> extension declarations (units, safenum, cameo-result)
         static int PreludeOrder(string name) =>
             name.EndsWith("prelude.d.tl", StringComparison.Ordinal) ? 0
             : name.EndsWith("dotnet.d.tl", StringComparison.Ordinal) ? 1
@@ -233,16 +233,32 @@ public sealed partial class TypeChecker
             if (!taggedResults && n.EndsWith(".cameo-result.d.tl", StringComparison.Ordinal)) continue;
             try
             {
-                var resource = Prelude.GetOrAdd(n, static name => new(() => ReadPrelude(name)));
-                Chunk c = resource.Value.Parse();
+                using var reader = new StreamReader(asm.GetManifestResourceStream(n)!);
+                string file = n.Contains("prelude.d.tl") ? "prelude.d.tl" : "stdlib.d.tl";
+                Chunk c = Parser.Parse(reader.ReadToEnd(), file);
                 CheckResult res = Check(c);
                 PreludeErrors.AddRange(res.Errors);
+                PreludeErrors.AddRange(res.Warnings.Where(w => w.Message.StartsWith("internal type checker error", StringComparison.Ordinal)));
             }
             catch (CameoSyntaxException e)
             {
                 PreludeErrors.Add(e.Diagnostic);
             }
         }
+        if (PreludeErrors.Count == 0 && (_globals.Lookup("print") == null || _globals.Lookup("Future") == null))
+            throw new InvalidDataException("Missing standard declaration resources");
+    }
+#else
+    private void LoadPrelude(bool taggedResults)
+    {
+        PreludeImage.Load(_globals, taggedResults);
+        BindPrelude(taggedResults);
+    }
+#endif
+
+    // Identity-sensitive intrinsics and synthetic methods belong to this checker.
+    private void BindPrelude(bool taggedResults)
+    {
         _futureDefinition = _globals.Lookup("Future")?.TypeDef as RecordType;
         _listDefinition = _globals.Lookup("List")?.TypeDef as RecordType;
         _dictDefinition = _globals.Lookup("Dict")?.TypeDef as RecordType;

@@ -7,6 +7,8 @@ using Cameo.Runtime.Syntax;
 using Cameo.Runtime.Vm;
 using Cameo.Templates;
 
+if (args is ["cold"]) return Cold.Run();
+
 // Steady-state public calls. Keep setup and oracle creation out of
 // the counters. An explicit failure is preferable to timing an error path.
 if (args is not [("measure" or "check" or "trace"), var directory, ..] || !Directory.Exists(directory))
@@ -63,10 +65,17 @@ var proto = engine.Compile(code);
 Case("lex", 2_304, () => Lexer.Tokenize(code, file, true)[^1].Kind == TokenKind.Eof);
 Case("parse", 5_300, () => Parser.ParseCameo(code, file) != null);
 Case("format", 14_500, () => CameoFormatter.Format(code).Contains("return square(12)"));
+// Include construction here so the budget covers the complete one-shot path.
+// The separate cold mode isolates Check and reports first-process costs.
+Case("first-check", 950_000, () =>
+{
+    using var fresh = CameoEngine.CreateHermetic();
+    return fresh.Check(code).Count == 0;
+});
 Case("check", 10_240, () => engine.Check(code).Count == 0);
 Case("diagnostics", 4_000, () => engine.Check("return unknownName").Count != 0);
 Case("compile", 16_000, () => engine.Compile(code).Protos.Length == 1);
-Case("embed", 2_900_000, () => Cameo.Embed.EmbedCompiler.Compile(code).Success);
+Case("embed", 1_400_000, () => Cameo.Embed.EmbedCompiler.Compile(code).Success);
 Case("jit", 21_000, () => Cameo.Jit.IlCompiler.TryCompile(proto.Protos[0], out var body, out _) && body != null);
 Case("startup", 245_000, () => { using var e = CameoEngine.CreateHermetic(); return !e.State.Globals.GetStr("json").IsNil; });
 Case("standard", 350_000, () => { using var e = new CameoEngine(); return !e.State.Globals.GetStr("json").IsNil; });
@@ -112,8 +121,8 @@ const string text = "{for r in rows}{r}=0;\n{end}";
 var view = plan.CompileTemplate(text);
 var model = plan.Resolve(source);
 string expected = string.Concat(rows.Select(row => row + "=0;\n"));
-Case("emit-csharp", 2_700_000, () => TemplateCSharp.Emit(text, schema).Contains("rows"));
-Case("emit-js", 2_700_000, () => TemplateJavaScript.Emit(text, schema).Contains("rows"));
+Case("emit-csharp", 1_100_000, () => TemplateCSharp.Emit(text, schema).Contains("rows"));
+Case("emit-js", 1_100_000, () => TemplateJavaScript.Emit(text, schema).Contains("rows"));
 var capture = ConfigSchema.Compile(JsonNode.Parse(File.ReadAllText("examples/config/capture.schema.json"))!.AsObject());
 Case("capture", 17_000, () => capture.Resolve(ConfigSource.Parse("""{"samples":960,"hz":"48 kHz"}""")).Json
     == """{"hz":48000,"ms":20.00,"samples":960,"title":"Acquisition"}""");
@@ -121,7 +130,7 @@ var baseline = ConfigSource.Parse("""{"samples":960,"hz":"48 kHz"}""");
 var change = ConfigSource.Parse("""{"hz":"96 kHz"}""");
 Case("layers", 20_000, () => capture.Compose([new(baseline), new(change, true)]).Json
     == """{"hz":96000,"ms":10.00,"samples":960,"title":"Acquisition"}""");
-Case("template", 2_650_000, () => plan.CompileTemplate(text) != null);
+Case("template", 1_060_000, () => plan.CompileTemplate(text) != null);
 Case("fresh", 180_000, () => view.Render(plan.Resolve(ConfigSource.Parse(json))) == expected);
 Case("render", 12_500, () => view.Render(model) == expected);
 var vm = plan.CompileTemplate("{if true}" + text + "{end}");

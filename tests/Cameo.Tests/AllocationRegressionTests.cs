@@ -20,10 +20,9 @@ public sealed class AllocationRegressionTests
     }
 
     [Fact]
-    public void ParallelPreludeParsesKeepGenericClosersPrivate()
+    public void ParallelPreludeLoadsKeepGenericClosersPrivate()
     {
-        // Exercise both ordinary and tagged-result profiles during repeated
-        // declaration parsing. A shared rewritten token corrupts later parses.
+        // Exercise both profiles while parsing nested generics in user code.
         Parallel.For(0, 16, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i =>
         {
             if (i % 2 == 0) Assert.Empty(new TypeChecker().PreludeErrors);

@@ -9,7 +9,10 @@
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Types/prelude/*.d.tl" />
+    <ProjectReference Include="../../tools/Cameo.Prelude/Cameo.Prelude.csproj"
+                      ReferenceOutputAssembly="false" OutputItemType="PreludeGenerator"
+                      PrivateAssets="all" Private="false"
+                      GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained;PublishAot;PublishTrimmed" />
     <InternalsVisibleTo Include="Cameo.Language" />
     <InternalsVisibleTo Include="cameo" />
     <InternalsVisibleTo Include="Cameo.Embed" />
@@ -20,4 +23,18 @@
     <InternalsVisibleTo Include="Cameo.SafeNumerics" />
     <InternalsVisibleTo Include="Cameo.Tests" />
   </ItemGroup>
+  <!-- Keep the image private to this configuration and target framework. -->
+  <Target Name="IncludePrelude" BeforeTargets="PrepareForBuild">
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)prelude.bin"
+                        LogicalName="Cameo.Runtime.prelude.bin" />
+    </ItemGroup>
+  </Target>
+  <Target Name="CompilePrelude" BeforeTargets="CoreCompile" DependsOnTargets="ResolveProjectReferences"
+          Inputs="@(PreludeGenerator)" Outputs="$(IntermediateOutputPath)prelude.bin">
+    <Exec Command="dotnet &quot;@(PreludeGenerator)&quot; &quot;$(IntermediateOutputPath)prelude.bin&quot;" />
+    <ItemGroup>
+      <FileWrites Include="$(IntermediateOutputPath)prelude.bin" />
+    </ItemGroup>
+  </Target>
 </Project>

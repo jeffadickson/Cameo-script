@@ -25,6 +25,132 @@ directory on the mounted E drive. NuGet dependencies for profiling belong
 only to this development project. Run on a managed .NET runtime with
 diagnostics enabled. No production package or hosted CI settings change.
 
+## First check and precompiled declarations
+
+Run `dotnet "$app" cold` after the build above. This mode reports the first
+`Check` in the process, followed by independent medians for a fresh engine
+and an edit. Each median uses 21 samples after four warm-ups. Both checks
+use the two-line square function, changing 12 to 13 for the second call.
+Construction, source creation, result validation and disposal are outside
+the counters. Process-first includes lazy initialization during Check and
+excludes process launch. Bytes are managed allocations on the calling
+thread, not retained heap size.
+
+The [build tool](../../tools/Cameo.Prelude/Program.cs) compiles the runtime
+sources with `PRELUDE_BUILD` to bootstrap the original parser and checker.
+Only this tool embeds the standard declaration files. The runtime project
+uses [MSBuild inputs and outputs](https://learn.microsoft.com/en-us/visualstudio/msbuild/incremental-builds)
+to regenerate the embedded image when the tool changes. A clean build
+therefore compiles the checker twice. No generator package or tool is
+needed to run a deployed application.
+
+The two profiles have separate reference tables. The private
+[reader](../../src/Cameo.Runtime/Types/PreludeImage.cs) uses
+[BinaryReader](https://learn.microsoft.com/en-us/dotnet/api/system.io.binaryreader)
+to restore the typed graph. Numbered references preserve shared types and
+cycles without a reflection serializer. The format is internal to one
+build. Never load it from user input. Update both switches for new
+standard types and keep the generator's unsupported-shape failures.
+Intrinsic bindings are restored per checker after loading. Host
+declarations and user scripts still use the normal parser.
+
+### Release comparison for CAMEO-ALLOC-004
+
+Ubuntu 24.04 WSL, SDK 11.0.100, runtime 11.0.0, four logical processors.
+Run the cold driver against `1a3aa50` with the same Cold.cs and dispatch
+line, then the candidate twice, then the reference again. In each new
+process run `cold`. In separate processes run
+`measure "$out" template embed emit-js emit-csharp check compile`.
+The following counts matched across both runs unless a range is shown.
+
+| Operation | Reference B | Precompiled B | Current ceiling B |
+|---|---:|---:|---:|
+| Process-first check | 4301016–4313352 | 714552 | — |
+| Fresh checker, engine already created | 2160192 | 643680 | — |
+| Edit on that engine | 8976 | 8976 | 10240 for warm check |
+| Compile after warm-up | 14032 | 14032 | 16000 |
+| Compile embedded program | 2730360 | 1249696 | 1400000 |
+| Compile template | 2477952 | 961440 | 1060000 |
+| Emit C# | 2506440 | 989928 | 1100000 |
+| Emit JavaScript | 2497920 | 981408 | 1100000 |
+
+Fresh checks saved 1,516,512 B (70.2%). The remaining work includes
+reconstructing private records, signatures, dictionaries and lists.
+Fresh medians were 57.98 and 97.97 ms on the reference, 7.01 and 10.62 ms
+on the candidate. Edits took 97–148 µs across both. Timing varied under
+shared load, especially for process-first calls and template emitters.
+Use allocation counts for regression checks. Both profiles together occupy
+86,434 B and the published runtime grew from 1,267,200 to 1,277,952 B.
+The `first-check` budget includes engine construction and disposal and
+therefore differs from the isolated `cold` measurement.
+
+### Verification notes
+
+The measured candidate used staged tree
+`32581282a8a6cfefb04bc06d3ca7bc6c106b9f9c` and the release build above.
+Tree `127adfd7359052bbeabaf7803297b0b9c6030afd` adds the allocation
+limits, documentation and generator error reporting. The clean Linux
+runtime build produced the same image (SHA-256
+`8263446c763512c8b0d9f754f50b9a81c6c258abf86e172e1cbebce5c67f76a8`).
+A second unchanged build preserved the image timestamp. Direct generation
+also matched byte for byte. The Windows Release runtime build used SDK
+11.0.101 before the diagnostic refinement. No macOS run.
+
+* Reproduce with `dotnet build src/Cameo.Runtime/Cameo.Runtime.csproj -c Release -p:NuGetAudit=false`
+  followed by the driver commands above. All 38 limits passed, including
+  871,120 B against 950,000 B for construction and the first check.
+* In an isolated copy of the generator assembly, replacing the first
+  character of FILE in `global record FILE` with @ caused an error at
+  stdlib.d.tl line 146 column 15 and no output. In a separate disposable
+  copy of the test binaries, setting the image's first little-endian
+  Int32 to 4 redirected the tagged profile to the legacy body. The
+  tagged identity test failed and its legacy counterpart passed.
+  One targeted mutation only. Stryker was not run.
+* Two coverage runs passed 75 tests each and failed seven tests sharing
+  a 120-second embedded runner build timeout. CsCheck reported
+  `a5m0orpikKY1` with (-14968, 7178, -25) and `4CJb8k2VMom2` with
+  (2609, 10096, 69). The failures occurred in setup. No incorrect
+  computed result was observed. The first collector timed out on attachment
+  transfer. Use a Linux-native results directory for WSL runs.
+* All 82 focused tests passed with zero skips after warming the same
+  GCC 13.3 runner object. In WSL, CXX pointed to a temporary wrapper
+  splitting the one-step differential runner build into
+  `ccache /usr/bin/g++ -c <original flags and source> -o runner.o`
+  and `/usr/bin/g++ runner.o -o runner`. Warm the object in
+  `embed/cameo_embed` with the arguments in CameoEmbedTests.BuildCppRunner
+  before testing. No compiler flag or test timeout changed. The filter
+  includes the parser properties, malformed inputs and embedded differential
+  checks. The seed environment is advisory for tests choosing their own
+  seeds. The successful run used the following commands after a Release build.
+
+```bash
+test -d tests/Cameo.Tests || exit 1
+results=$(mktemp -d) || exit 1
+test -d "$results" || exit 1
+export DOTNET_PROCESSOR_COUNT=3 CsCheck_Seed=a5m0orpikKY1
+dotnet test tests/Cameo.Tests/Cameo.Tests.csproj -c Release --no-build --no-restore -m:2 \
+  --filter "FullyQualifiedName~Prelude|FullyQualifiedName~AllocationRegressionTests|FullyQualifiedName~CameoEmbedTests|FullyQualifiedName~TemplateEngineTests|FullyQualifiedName~UnitsAndSafeNumericsTests|FullyQualifiedName~ParserProperties|FullyQualifiedName~LimitsAndFuzzTests" \
+  --collect:"XPlat Code Coverage" --results-directory "$results"
+```
+
+Coverlet recorded 115/117 lines and 39/43 branches in PreludeImage.cs.
+The filtered run covered 15,923/48,306 lines and 10,490/44,011 branches
+across instrumented assemblies. Build-time generator and benchmark driver
+coverage are unmeasured. The clean-build, incremental, malformed-source
+and reproducibility checks exercised the generator separately.
+
+The first solution check stopped during the build. The next completed
+with 1,585 managed passes and seven runner compilation timeouts. For the
+final run, the temporary CXX wrapper relinked the previously compiled
+GCC object with `/usr/bin/g++ runner.o -o runner` only for the same
+differential runner command, after checking the source and include tree
+were no newer than the object. Other commands used the regular compiler.
+With NEXRT_DIR set to the adjacent RTOS checkout, NEXRT_CXX=g++-14,
+DOTNET_PROCESSOR_COUNT=3 and NuGetAudit=false, `./check.sh` passed.
+All 1,592 managed tests passed with zero skips, as did 30 examples, the
+C++ checks, NexRT header parity, Rust conformance, StrictDoc export and
+VS Code checks. No test timeout or repository build policy was changed.
+
 ## How to read the numbers
 
 Output columns are workload, median bytes per operation, ceiling in bytes,
@@ -44,6 +170,8 @@ the current managed thread. Trace runs only count samples with the batch
 marker on the stack. Workers without that frame are outside the attribution.
 The reported wall times are diagnostic only on this shared host.
 
+The historical table below predates declaration precompilation. See the
+first-check section above and Program.cs for superseding limits.
 The reference is Release on WSL Ubuntu 24.04, SDK 11.0.100 and runtime
 11.0.0, using four logical processors. The table uses the first pair of a baseline, candidate, candidate,
 baseline sequence. Build the same driver against `e9c5f8a` and the
@@ -121,11 +249,11 @@ Increasing the small-operation cap gave 240 ticks with no lost events.
   Observed global counts were 105 and 125, with 494 and 679 worker lookup
   entries in the two host profiles. Tables still grow on demand.
 * Template compilation showed declaration token copies, per-name lists
-  and capturing resolver closures. Built-in declarations now borrow token
-  lists until mutation, size common names and signatures directly and
-  resolve type lists without per-call closure objects. Checked syntax and
-  type graphs remain private. Rebuilding those graphs still dominates
-  compilation. Reuse compiled programs for stable templates.
+  and capturing resolver closures. The first optimization borrowed token
+  lists until mutation, sized common names and signatures directly and
+  removed per-call resolver closures. The precompiled image subsequently
+  replaced token reuse for standard declarations. Reuse compiled programs
+  for stable templates.
 * Per-scalar payload buffers and JsonValueOfElement wrappers appeared
   under ConfigSource.Parse. A location scan now precedes one lazy JSON
   document. After that change, the origin index dominated the input trace.

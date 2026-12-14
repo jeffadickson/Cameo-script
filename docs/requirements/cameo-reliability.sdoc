@@ -1781,3 +1781,26 @@ RELATIONS:
   VALUE: tests/Cameo.Tests/CompiledConfigTests.cs
 - TYPE: File
   VALUE: benchmarks/allocations/README.md
+
+[REQUIREMENT]
+UID: CAMEO-ALLOC-004
+STATUS: Draft
+TITLE: Precompile the standard type environment
+STATEMENT: >>>
+Builds shall check the standard declarations for both profiles and reject invalid declarations. New checkers shall load private mutable type graphs without parsing declaration text. Preserve overloads, generic type identity, profile-specific methods and host isolation. Measure the first check independently of engine construction and repeated edits.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: tools/Cameo.Prelude/Program.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Types/PreludeImage.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Types/TypeChecker.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/PreludeTests.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/PreludeIsolationTests.cs
+- TYPE: File
+  VALUE: benchmarks/allocations/Cold.cs
+- TYPE: File
+  VALUE: benchmarks/allocations/README.md
