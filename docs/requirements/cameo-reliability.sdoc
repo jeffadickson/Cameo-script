@@ -1829,3 +1829,34 @@ RELATIONS:
   VALUE: benchmarks/allocations/Program.cs
 - TYPE: File
   VALUE: benchmarks/allocations/README.md
+
+[REQUIREMENT]
+UID: CAMEO-ALLOC-006
+STATUS: Draft
+TITLE: Reduce VM startup allocations without changing library identity
+STATEMENT: >>>
+Standard-library setup shall preserve library profiles, host globals, alias precedence, and per-VM function and table identities. Worker transfer shall use the bindings present at snapshot time even when a script subsequently replaces a module. Capacity hints shall not limit table growth or change insertion order. Measure construction, first check, and joined worker transfer separately.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Runtime/LuaState.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Runtime/Table.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Runtime/ValueTransfer.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/StdlibRegistry.cs
+- TYPE: File
+  VALUE: src/Cameo.Units/UnitsLibrary.cs
+- TYPE: File
+  VALUE: src/Cameo.SafeNumerics/SafeNumericsLibrary.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/AllocationRegressionTests.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoGoAndEmbedPolishTests.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/ParallelAndAioTests.cs
+- TYPE: File
+  VALUE: benchmarks/allocations/Program.cs
+- TYPE: File
+  VALUE: benchmarks/allocations/README.md

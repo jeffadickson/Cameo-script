@@ -46,6 +46,13 @@ public static class StdlibRegistry
         // Full engines install 105–125 globals and then extend several
         // modules. Reserve for the final profile without changing bare states.
         L.Globals.ReserveEmptyHash(libraries == CameoLibraries.Standard ? 64 : 128);
+        L.LoadedModules.ReserveEmptyHash(libraries switch
+        {
+            CameoLibraries.Standard => 18,
+            CameoLibraries.All => 40,
+            _ => 30
+        });
+        L.Utf16Meta.ReserveEmptyHash(8);
         BaseLib.Open(L, sandboxed, hermetic);
         CoroutineLib.Open(L);
         StringLib.Open(L);
@@ -68,6 +75,10 @@ public static class StdlibRegistry
             if (!hermetic) TimeLib.Open(L);
             RegexLib.Open(L);
             CodecLib.Open(L, hermetic, allowFileIo);
+            L.FloatArrayMeta.ReserveEmptyHash(11);
+            L.ListMeta.ReserveEmptyHash(8);
+            L.DictMeta.ReserveEmptyHash(8);
+            L.SetMeta.ReserveEmptyHash(9);
             FloatArrayLib.Open(L);
             QueryLib.Open(L);
             CollectionsLib.Open(L);
@@ -102,11 +113,14 @@ public static class StdlibRegistry
             ResultLib.Open(L);
             if (L.Globals.GetStr("Future").O is Table futures) FutureLib.EnableResults(futures);
         }
-        // Both worker lookup maps receive hundreds of entries in one pass.
-        // Reserve on library open only, leaving bare LuaState instances small.
-        int pathCount = libraries == CameoLibraries.All ? 700 : 512;
-        L.StdPaths.EnsureCapacity(pathCount);
-        L.StdByPath.EnsureCapacity(pathCount);
-        L.SnapshotStdlib();
+        // Include aliases in the compact snapshot. These are capacity hints,
+        // never limits on additional registrations from a host.
+        L.SnapshotStdlib(libraries switch
+        {
+            CameoLibraries.Standard => 256,
+            CameoLibraries.All => 736,
+            CameoLibraries.Sandboxed => 640,
+            _ => 544
+        });
     }
 }

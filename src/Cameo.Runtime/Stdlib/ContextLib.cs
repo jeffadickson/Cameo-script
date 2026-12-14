@@ -86,7 +86,7 @@ public static class ContextLib
 
     public static void Open(LuaState L)
     {
-        var ctxMethods = new Table();
+        var ctxMethods = Table.Library(12);
         var ctxMeta = new Table();
         ctxMeta.SetStr("__index", Value.FromTable(ctxMethods));
         ctxMeta.SetStr("__name", Value.FromText("Context"));
@@ -241,7 +241,7 @@ public static class ContextLib
         L.LoadedModules.SetStr("Context", Value.FromTable(ctxMethods));
 
         // ---- TaskScope (structured concurrency / Go errgroup) ----
-        var scopeMethods = new Table();
+        var scopeMethods = Table.Library(5);
         var scopeMeta = new Table();
         scopeMeta.SetStr("__index", Value.FromTable(scopeMethods));
         scopeMeta.SetStr("__name", Value.FromText("TaskScope"));

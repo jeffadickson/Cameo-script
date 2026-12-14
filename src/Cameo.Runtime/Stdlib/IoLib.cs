@@ -214,7 +214,7 @@ public static class IoLib
     {
         var st = new IoState();
         var meta = new Table();
-        var methods = new Table();
+        var methods = Table.Library(7);
         st.Meta = meta;
         meta.SetStr("__index", methods);
         meta.SetStr("__name", "FILE*");
@@ -253,7 +253,7 @@ public static class IoLib
         });
 
         // ---- io functions
-        var io = new Table();
+        var io = Table.Library(15);
         L.Register(io, "open", (ref CallContext c) =>
         {
             string name = c.CheckString(0);

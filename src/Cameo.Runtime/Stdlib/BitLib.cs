@@ -103,7 +103,7 @@ public static class BitLib
     public static void Open(LuaState L)
     {
         Table mt = CreateMetatable(L);
-        var tbl = new Table();
+        var tbl = Table.Library(15);
 
         L.Register(tbl, "bv", (ref CallContext c) =>
         {
@@ -308,8 +308,8 @@ public static class BitLib
 
     private static Table CreateMetatable(LuaState L)
     {
-        var mt = new Table();
-        var methods = new Table();
+        var mt = Table.Library(16);
+        var methods = Table.Library(8);
         L.Register(methods, "toInt", static (ref CallContext c) => c.Return(RequireBv(ref c, 0, "toInt").ToInt64()));
         L.Register(methods, "toHex", static (ref CallContext c) => c.Return(Value.FromText(RequireBv(ref c, 0, "toHex").ToHexString())));
         L.Register(methods, "popcnt", static (ref CallContext c) => c.Return(RequireBv(ref c, 0, "popcnt").PopCount()));

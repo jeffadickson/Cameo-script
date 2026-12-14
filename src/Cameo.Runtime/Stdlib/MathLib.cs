@@ -7,7 +7,7 @@ public static class MathLib
 {
     public static void Open(LuaState L, bool hermetic = false)
     {
-        var m = new Table(0, 64);
+        var m = Table.Library(56);
         L.Register(m, "abs", Abs);
         L.Register(m, "ceil", Ceil);
         L.Register(m, "floor", Floor);

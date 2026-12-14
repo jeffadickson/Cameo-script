@@ -12,7 +12,7 @@ public static class Utf16Lib
 {
     public static void Open(LuaState L)
     {
-        var u = new Table();
+        var u = Table.Library(12);
         L.Register(u, "new", New);
         L.Register(u, "char", Char);
         L.RegisterInstance<Utf16String>(u, "len", Len);

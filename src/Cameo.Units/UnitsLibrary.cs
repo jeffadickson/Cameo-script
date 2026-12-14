@@ -38,13 +38,13 @@ public static class UnitsLibrary
     {
         ArgumentNullException.ThrowIfNull(L);
         L.RegisterHostTypeMarshaller(HostMarshaller);
-        CopyMeta(BuildUnitMeta(L), L.MetaFor(MetaUnit));
-        CopyMeta(BuildQuantityMeta(L), L.MetaFor(MetaQuantity));
-        CopyMeta(BuildPointMeta(L), L.MetaFor(MetaPoint));
-        CopyMeta(BuildSeriesMeta(L), L.MetaFor(MetaSeries));
-        CopyMeta(BuildRangeMeta(L), L.MetaFor(MetaRange));
+        RegisterUnitMeta(L, L.MetaFor(MetaUnit, 6));
+        RegisterQuantityMeta(L, L.MetaFor(MetaQuantity, 12));
+        RegisterPointMeta(L, L.MetaFor(MetaPoint, 8));
+        RegisterSeriesMeta(L, L.MetaFor(MetaSeries, 4));
+        RegisterRangeMeta(L, L.MetaFor(MetaRange, 4));
 
-        var lib = new Table();
+        var lib = Table.Library(8);
         L.Register(lib, "unit", static (ref CallContext c) =>
         {
             string expr = c.CheckText(0);
@@ -576,9 +576,9 @@ public static class UnitsLibrary
 
     // ------------------------------------------------------------------ metatables
 
-    private static Table BuildUnitMeta(LuaState L)
+    private static void RegisterUnitMeta(LuaState L, Table mt)
     {
-        var methods = new Table();
+        var methods = Table.Library(3);
         L.RegisterInstance<LuaUnit>(methods, "pow", static (ref CallContext c) =>
         {
             SymbolicUnit u = CheckUnit(ref c, 0).Unit;
@@ -600,7 +600,6 @@ public static class UnitsLibrary
             catch (Exception ex) when (ex is not LuaException) { throw new LuaException($"units: {ex.Message}"); }
         });
 
-        var mt = new Table();
         mt.SetStr("__name", MetaUnit);
         L.Register(mt, "__index", (ref CallContext c) =>
         {
@@ -634,12 +633,11 @@ public static class UnitsLibrary
             c.Return(c[0].O is LuaUnit a && c[1].O is LuaUnit b && a.Unit.Equals(b.Unit)));
         L.Register(mt, "__tostring", static (ref CallContext c) =>
             c.Return(Value.FromText(CheckUnit(ref c, 0).Unit.Symbol)));
-        return mt;
     }
 
-    private static Table BuildQuantityMeta(LuaState L)
+    private static void RegisterQuantityMeta(LuaState L, Table mt)
     {
-        var methods = new Table();
+        var methods = Table.Library(4);
         L.RegisterInstance<LuaQuantity>(methods, "in_unit", static (ref CallContext c) =>
         {
             Quantity<double> q = CheckQty(ref c, 0).Qty;
@@ -668,7 +666,6 @@ public static class UnitsLibrary
             catch (Exception ex) when (ex is not LuaException) { throw new LuaException($"units: {ex.Message}"); }
         });
 
-        var mt = new Table();
         mt.SetStr("__name", MetaQuantity);
         L.Register(mt, "__index", (ref CallContext c) =>
         {
@@ -711,12 +708,11 @@ public static class UnitsLibrary
         });
         L.Register(mt, "__tostring", static (ref CallContext c) =>
             c.Return(Value.FromText(Bridge.Format(CheckQty(ref c, 0).Qty))));
-        return mt;
     }
 
-    private static Table BuildPointMeta(LuaState L)
+    private static void RegisterPointMeta(LuaState L, Table mt)
     {
-        var methods = new Table();
+        var methods = Table.Library(6);
         L.RegisterInstance<LuaPoint>(methods, "in_unit", static (ref CallContext c) =>
         {
             QuantityPoint<double> p = CheckPoint(ref c, 0).Point;
@@ -758,7 +754,6 @@ public static class UnitsLibrary
             catch (Exception ex) when (ex is not LuaException) { throw new LuaException($"units: {ex.Message}"); }
         });
 
-        var mt = new Table();
         mt.SetStr("__name", MetaPoint);
         L.Register(mt, "__index", (ref CallContext c) =>
         {
@@ -779,7 +774,6 @@ public static class UnitsLibrary
         RegisterArithmeticMeta(L, mt, includeMulDivUnm: false);
         L.Register(mt, "__tostring", static (ref CallContext c) =>
             c.Return(Value.FromText(CheckPoint(ref c, 0).Point.ToString())));
-        return mt;
     }
 
     private static void RegisterArithmeticMeta(LuaState L, Table mt, bool includeMulDivUnm)
@@ -837,9 +831,9 @@ public static class UnitsLibrary
         });
     }
 
-    private static Table BuildSeriesMeta(LuaState L)
+    private static void RegisterSeriesMeta(LuaState L, Table mt)
     {
-        var methods = new Table();
+        var methods = Table.Library(10);
         L.RegisterInstance<LuaSeries>(methods, "in_unit", static (ref CallContext c) =>
         {
             QuantitySeries<double> s = CheckSeries(ref c, 0).Series;
@@ -906,7 +900,6 @@ public static class UnitsLibrary
             return c.Return(Value.FromUserdata(list));
         });
 
-        var mt = new Table();
         mt.SetStr("__name", MetaSeries);
         L.Register(mt, "__index", (ref CallContext c) =>
         {
@@ -932,12 +925,11 @@ public static class UnitsLibrary
             c.Return(Value.FromInt(CheckSeries(ref c, 0).Series.Count)));
         L.Register(mt, "__tostring", static (ref CallContext c) =>
             c.Return(Value.FromText(CheckSeries(ref c, 0).ToString())));
-        return mt;
     }
 
-    private static Table BuildRangeMeta(LuaState L)
+    private static void RegisterRangeMeta(LuaState L, Table mt)
     {
-        var methods = new Table();
+        var methods = Table.Library(2);
         L.RegisterInstance<LuaRange>(methods, "contains", static (ref CallContext c) =>
         {
             QuantityRange r = CheckRange(ref c, 0).Range;
@@ -951,7 +943,6 @@ public static class UnitsLibrary
             return c.Return(a.Overlaps(b));
         });
 
-        var mt = new Table();
         mt.SetStr("__name", MetaRange);
         L.Register(mt, "__index", (ref CallContext c) =>
         {
@@ -978,15 +969,9 @@ public static class UnitsLibrary
                 && a.Range.Max.SiValue == b.Range.Max.SiValue));
         L.Register(mt, "__tostring", static (ref CallContext c) =>
             c.Return(Value.FromText(CheckRange(ref c, 0).ToString())));
-        return mt;
     }
 
     // ------------------------------------------------------------------ helpers
-
-    private static void CopyMeta(Table src, Table dst)
-    {
-        foreach (KeyValuePair<Value, Value> kv in src.Pairs()) dst.Set(kv.Key, kv.Value);
-    }
 
     private static Value Wrap(LuaState L, SymbolicUnit u) =>
         Value.FromUserdata(new LuaUnit(u, GetMeta(L, MetaUnit)));

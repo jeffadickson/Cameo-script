@@ -6,7 +6,7 @@ public static class CoroutineLib
 {
     public static void Open(LuaState L)
     {
-        var co = new Table();
+        var co = Table.Library(8);
         L.Register(co, "create", Create);
         L.Register(co, "resume", Resume);
         L.Register(co, "yield", Yield);

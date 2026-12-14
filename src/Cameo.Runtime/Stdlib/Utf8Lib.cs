@@ -14,7 +14,7 @@ public static class Utf8Lib
 
     public static void Open(LuaState L)
     {
-        var u = new Table();
+        var u = Table.Library(9);
         L.Register(u, "char", Char);
         L.Register(u, "codepoint", Codepoint);
         L.Register(u, "len", Len);

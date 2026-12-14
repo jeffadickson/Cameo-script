@@ -27,18 +27,21 @@ public sealed partial class LuaState
     public void RequestAbort(AbortReason reason)
     {
         Interlocked.CompareExchange(ref _abort, (int)reason + 1, 0);
-        foreach (LuaState w in _workers.Keys) w.RequestAbort(reason); // a stopped program's workers stop too
+        // A worker racing with the first abort also checks _abort after
+        // registration. Cancellation must not initialize an unused registry.
+        if (Volatile.Read(ref _workers) is { } workers)
+            foreach (LuaState w in workers.Keys) w.RequestAbort(reason);
     }
 
     // ---- parallel workers ---------------------------------------------------------------------
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<LuaState, bool> _workers = new();
+    private System.Collections.Concurrent.ConcurrentDictionary<LuaState, bool>? _workers;
 
     /// <summary>Creates the VM for a parallel worker (set by the engine so that workers can
     /// <c>require</c> modules); by default a bare VM with the standard libraries.</summary>
     public Func<LuaState>? WorkerFactory;
 
     /// <summary>Number of parallel workers of this VM that are running.</summary>
-    public int RunningWorkers => _workers.Count;
+    public int RunningWorkers => Volatile.Read(ref _workers)?.Count ?? 0;
 
     /// <summary>True when running under <see cref="Stdlib.CameoLibraries.Hermetic"/>.</summary>
     internal bool IsHermetic;
@@ -110,7 +113,7 @@ public sealed partial class LuaState
             foreach (Action<LuaState> opener in _extensionOpeners)
                 w.RegisterExtension(opener);
         }
-        _workers[w] = true;
+        LazyInitializer.EnsureInitialized(ref _workers, static () => new())[w] = true;
         int a = Volatile.Read(ref _abort);
         if (a != 0) w.RequestAbort((AbortReason)(a - 1));
         return w;
@@ -144,34 +147,35 @@ public sealed partial class LuaState
         opener(this);
     }
 
-    internal void WorkerFinished(LuaState w) => _workers.TryRemove(w, out _);
+    internal void WorkerFinished(LuaState w) => Volatile.Read(ref _workers)?.TryRemove(w, out _);
 
     // Workers run on threads of their own, never on the .NET thread pool: a pool full of busy
     // workers would starve the timers and I/O completions everything else depends on. At most
     // Limits.MaxParallelWorkers run at a time per VM; the rest wait their turn. (The bound is
     // per VM, so a worker waiting for workers of its own cannot deadlock on its parent's slots.)
-    private readonly System.Collections.Concurrent.ConcurrentQueue<(LuaState Worker, Action Run)> _pendingWorkers = new();
+    private System.Collections.Concurrent.ConcurrentQueue<(LuaState Worker, Action Run)>? _pendingWorkers;
     private int _activeWorkers;
 
     /// <summary>Queues <paramref name="run"/> (the body of worker <paramref name="w"/>) to run on a worker thread.</summary>
     internal void StartWorker(LuaState w, Action run)
     {
-        _pendingWorkers.Enqueue((w, run));
+        LazyInitializer.EnsureInitialized(ref _pendingWorkers, static () => new()).Enqueue((w, run));
         PumpWorkers();
     }
 
     // Thread-safe: called by the VM thread and by worker threads as they finish.
     private void PumpWorkers()
     {
+        if (Volatile.Read(ref _pendingWorkers) is not { } pending) return;
         while (true)
         {
             int n = Volatile.Read(ref _activeWorkers);
             if (n >= Math.Max(1, Limits.MaxParallelWorkers)) return;
             if (Interlocked.CompareExchange(ref _activeWorkers, n + 1, n) != n) continue;
-            if (!_pendingWorkers.TryDequeue(out var next))
+            if (!pending.TryDequeue(out var next))
             {
                 Interlocked.Decrement(ref _activeWorkers);
-                if (_pendingWorkers.IsEmpty) return;
+                if (pending.IsEmpty) return;
                 continue; // one was queued between the two checks
             }
             var thread = new Thread(() =>
@@ -191,21 +195,60 @@ public sealed partial class LuaState
     /// <summary>Forgets workers that have not started (after an abort: their run is over).</summary>
     internal void DropPendingWorkers()
     {
-        while (_pendingWorkers.TryDequeue(out var dropped)) WorkerFinished(dropped.Worker);
+        if (Volatile.Read(ref _pendingWorkers) is not { } pending) return;
+        while (pending.TryDequeue(out var dropped)) WorkerFinished(dropped.Worker);
     }
 
-    // Identity of the standard library's functions and tables, so that a value sent to another
-    // VM refers to that VM's own `print`, `math`, ... rather than to a copy.
-    internal readonly Dictionary<object, string> StdPaths = new(ReferenceEqualityComparer.Instance);
-    internal readonly Dictionary<string, Value> StdByPath = new();
-
-    /// <summary>Records the standard library as it is now (call after opening the libraries).</summary>
-    public void SnapshotStdlib()
+    // Worker transfers must use registration-time identities, even if a
+    // script replaces a module before the first worker starts. Capture
+    // references now, but build the two lookup maps only on first transfer.
+    private readonly record struct Binding(string Root, string? Member, object Target)
     {
-        void Add(string path, in Value v)
+        // Tables and functions carry only an object identity. Preserve any
+        // unusual host-supplied value (e.g. a table wrapped as userdata) verbatim.
+        internal Value Restore() => Target switch
+        {
+            Table table => Value.FromTable(table),
+            LuaFunction function => Value.FromFunction(function),
+            _ => (Value)Target
+        };
+    }
+
+    private sealed class StandardIndex(int capacity)
+    {
+        internal readonly Dictionary<object, string> Paths = new(capacity, ReferenceEqualityComparer.Instance);
+        internal readonly Dictionary<string, Value> ByPath = new(capacity, StringComparer.Ordinal);
+
+        internal void Add(in Binding binding)
+        {
+            string path = binding.Member == null ? binding.Root : binding.Root + "." + binding.Member;
+            Value value = binding.Restore();
+            if (Paths.TryAdd(value.O!, path)) ByPath[path] = value;
+        }
+    }
+
+    private Lazy<StandardIndex>? _standard;
+    private StandardIndex Standard => LazyInitializer.EnsureInitialized(ref _standard,
+        static () => new Lazy<StandardIndex>(static () => new StandardIndex(0))).Value;
+    internal Dictionary<object, string> StdPaths => Standard.Paths;
+    internal Dictionary<string, Value> StdByPath => Standard.ByPath;
+
+    /// <summary>Records the current standard bindings. Repeated calls retain earlier
+    /// identities and register new objects in traversal order.</summary>
+    public void SnapshotStdlib() => SnapshotStdlib(0);
+
+    internal void SnapshotStdlib(int capacity)
+    {
+        // An explicit second snapshot extends the existing maps. Only the
+        // initial load needs a buffer, released by Lazy after publication.
+        var existing = _standard?.Value;
+        var bindings = existing == null ? new List<Binding>(capacity) : null;
+        void Add(string root, in Value v, string? member = null)
         {
             if (v.O is not (Table or LuaFunction)) return;
-            if (StdPaths.TryAdd(v.O, path)) StdByPath[path] = v;
+            var binding = new Binding(root, member, v.Kind is ValueKind.Table or ValueKind.Function ? v.O : (object)v);
+            if (existing != null) existing.Add(binding);
+            else bindings!.Add(binding);
         }
         Add("_G", Value.FromTable(Globals));
         Add("\0string", Value.FromTable(StringMeta));
@@ -222,18 +265,28 @@ public sealed partial class LuaState
         // the metatables of typed error records and host objects (DbError, CsvError, ...): a
         // record sent to another VM then keeps its type instead of failing to cross
         foreach (KeyValuePair<string, Table> m in _metas) Add("\0meta:" + m.Key, Value.FromTable(m.Value));
-        foreach (KeyValuePair<Value, Value> g in Globals.Pairs())
+        // Preserve first-path precedence for aliases. Walk string slots
+        // directly, without allocating an enumerator per module.
+        int cursor = 0;
+        while (Globals.NextString(ref cursor, out string name, out var global))
+            Add(name, global);
+        cursor = 0;
+        while (Globals.NextString(ref cursor, out string module, out var library))
         {
-            if (!g.Key.IsString) continue;
-            Add(g.Key.AsString, g.Value);
+            if (!library.IsTable || library.AsTable == Globals) continue;
+            int slot = 0;
+            while (library.AsTable.NextString(ref slot, out string key, out var member))
+                Add(module, member, key);
         }
-        foreach (KeyValuePair<Value, Value> g in Globals.Pairs())
-        {
-            if (!g.Key.IsString || !g.Value.IsTable || g.Value.AsTable == Globals) continue;
-            foreach (KeyValuePair<Value, Value> m in g.Value.AsTable.Pairs())
-                if (m.Key.IsString) Add(g.Key.AsString + "." + m.Key.AsString, m.Value);
-        }
+        if (bindings != null) _standard = DeferredIndex(bindings);
     }
+
+    private static Lazy<StandardIndex> DeferredIndex(List<Binding> bindings) => new(() =>
+    {
+        var index = new StandardIndex(bindings.Count);
+        foreach (var binding in bindings) index.Add(binding);
+        return index;
+    });
 
     // ---- permissions ----------------------------------------------------------------------------
     /// <summary>Whether the program may make network requests (<c>aio.httpGet</c>, ...). Off by default.</summary>
@@ -351,11 +404,15 @@ public sealed partial class LuaState
 
     private readonly Dictionary<string, Table> _metas = new();
     /// <summary>The metatable for a kind of host object (created on first use), e.g. "Stream".</summary>
-    public Table MetaFor(string name)
+    public Table MetaFor(string name) => MetaFor(name, 0);
+
+    // Populate extension metatables in place. Existing host objects must
+    // continue to reference the original per-VM table when a library reopens.
+    internal Table MetaFor(string name, int capacity)
     {
         if (!_metas.TryGetValue(name, out Table? t))
         {
-            t = new Table();
+            t = capacity > 0 ? Table.Library(capacity) : new Table();
             t.SetStr("__name", name);
             _metas[name] = t;
         }

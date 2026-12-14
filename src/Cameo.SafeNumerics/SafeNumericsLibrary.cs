@@ -31,11 +31,11 @@ public static class SafeNumericsLibrary
     public static void Open(LuaState L)
     {
         ArgumentNullException.ThrowIfNull(L);
-        CopyMeta(BuildFixedMeta(L), L.MetaFor(MetaFixed64));
-        CopyMeta(BuildDec64Meta(L), L.MetaFor(MetaDec64));
-        CopyMeta(BuildDec128Meta(L), L.MetaFor(MetaDec128));
+        RegisterFixedMeta(L, L.MetaFor(MetaFixed64, 11));
+        RegisterDec64Meta(L, L.MetaFor(MetaDec64, 11));
+        RegisterDec128Meta(L, L.MetaFor(MetaDec128, 11));
 
-        var lib = new Table();
+        var lib = Table.Library(13);
 
         // ---- SafeInteger (64-bit) ----
         L.Register(lib, "intAdd", static (ref CallContext c) =>
@@ -169,9 +169,9 @@ public static class SafeNumericsLibrary
 
     // ------------------------------------------------------------------ metatables
 
-    private static Table BuildFixedMeta(LuaState L)
+    private static void RegisterFixedMeta(LuaState L, Table mt)
     {
-        var methods = new Table();
+        var methods = Table.Library(12);
         L.RegisterInstance<LuaFixed64>(methods, "raw", static (ref CallContext c) =>
             c.Return(Value.FromInt(CheckFixed(ref c, 0).Value.RawValue)));
         L.RegisterInstance<LuaFixed64>(methods, "toNumber", static (ref CallContext c) =>
@@ -197,7 +197,6 @@ public static class SafeNumericsLibrary
         L.RegisterInstance<LuaFixed64>(methods, "tryNeg", static (ref CallContext c) =>
             ReturnFixedResult(ref c, SafeFixed.Negate(CheckFixed(ref c, 0).Value)));
 
-        var mt = new Table();
         mt.SetStr("__name", MetaFixed64);
         mt.SetStr("__index", methods);
         L.Register(mt, "__add", static (ref CallContext c) =>
@@ -218,12 +217,11 @@ public static class SafeNumericsLibrary
             c.Return(c[0].O is LuaFixed64 a && c[1].O is LuaFixed64 b && a.Value.Equals(b.Value)));
         L.Register(mt, "__tostring", static (ref CallContext c) =>
             c.Return(Value.FromText(CheckFixed(ref c, 0).ToString())));
-        return mt;
     }
 
-    private static Table BuildDec64Meta(LuaState L)
+    private static void RegisterDec64Meta(LuaState L, Table mt)
     {
-        var methods = new Table();
+        var methods = Table.Library(12);
         L.RegisterInstance<LuaDec64>(methods, "toNumber", static (ref CallContext c) =>
             c.Return(Value.FromFloat(double.Parse(CheckDec64(ref c, 0).Value.ToString("R", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture))));
         L.RegisterInstance<LuaDec64>(methods, "toDec128", static (ref CallContext c) =>
@@ -249,7 +247,6 @@ public static class SafeNumericsLibrary
         L.RegisterInstance<LuaDec64>(methods, "tryNeg", static (ref CallContext c) =>
             ReturnDec64Result(ref c, SafeDecimal.TryNegate(CheckDec64(ref c, 0).Value)));
 
-        var mt = new Table();
         mt.SetStr("__name", MetaDec64);
         mt.SetStr("__index", methods);
         L.Register(mt, "__add", static (ref CallContext c) =>
@@ -270,12 +267,11 @@ public static class SafeNumericsLibrary
             c.Return(c[0].O is LuaDec64 a && c[1].O is LuaDec64 b && a.Value == b.Value));
         L.Register(mt, "__tostring", static (ref CallContext c) =>
             c.Return(Value.FromText(CheckDec64(ref c, 0).ToString())));
-        return mt;
     }
 
-    private static Table BuildDec128Meta(LuaState L)
+    private static void RegisterDec128Meta(LuaState L, Table mt)
     {
-        var methods = new Table();
+        var methods = Table.Library(12);
         L.RegisterInstance<LuaDec128>(methods, "toNumber", static (ref CallContext c) =>
             c.Return(Value.FromFloat(double.Parse(CheckDec128(ref c, 0).Value.ToString("R", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture))));
         L.RegisterInstance<LuaDec128>(methods, "toDec64", static (ref CallContext c) =>
@@ -301,7 +297,6 @@ public static class SafeNumericsLibrary
         L.RegisterInstance<LuaDec128>(methods, "tryNeg", static (ref CallContext c) =>
             ReturnDec128Result(ref c, SafeDecimal.TryNegate(CheckDec128(ref c, 0).Value)));
 
-        var mt = new Table();
         mt.SetStr("__name", MetaDec128);
         mt.SetStr("__index", methods);
         L.Register(mt, "__add", static (ref CallContext c) =>
@@ -322,15 +317,9 @@ public static class SafeNumericsLibrary
             c.Return(c[0].O is LuaDec128 a && c[1].O is LuaDec128 b && a.Value == b.Value));
         L.Register(mt, "__tostring", static (ref CallContext c) =>
             c.Return(Value.FromText(CheckDec128(ref c, 0).ToString())));
-        return mt;
     }
 
     // ------------------------------------------------------------------ helpers
-
-    private static void CopyMeta(Table src, Table dst)
-    {
-        foreach (KeyValuePair<Value, Value> kv in src.Pairs()) dst.Set(kv.Key, kv.Value);
-    }
 
     private static Value Wrap(LuaState L, Fixed64 v) => Value.FromUserdata(new LuaFixed64(v, GetMeta(L, MetaFixed64)));
     private static Value Wrap(LuaState L, Decimal64 v) => Value.FromUserdata(new LuaDec64(v, GetMeta(L, MetaDec64)));

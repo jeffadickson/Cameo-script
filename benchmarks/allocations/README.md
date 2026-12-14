@@ -25,6 +25,102 @@ directory on the mounted E drive. NuGet dependencies for profiling belong
 only to this development project. Run on a managed .NET runtime with
 diagnostics enabled. No production package or hosted CI settings change.
 
+## VM startup and library registration
+
+The VM reserves space for each module's registered members. Only the bucket
+array needs a power-of-two length. The entry array can use the measured
+capacity. The hints include later extensions and remain expandable.
+SharpUnits and SafeNumerics populate the state's metatables in place so
+existing references and host fields survive a repeated open.
+
+Workers need the original identity of standard tables and functions.
+The VM captures references and name components in registration order,
+including global aliases before module members. It builds the two lookup
+maps on first use and releases the temporary list. A later mutation of
+the source VM cannot redirect the original binding. Worker queues and
+the cancellation registry also initialize on demand.
+
+### CAMEO-ALLOC-006 results
+
+Use the same allocation driver with the `7fc7424` runtime and candidate.
+On WSL Ubuntu 24.04, SDK 11.0.100 and runtime 11.0.0, run Release with
+DOTNET_PROCESSOR_COUNT=4. In reference, candidate, candidate, reference
+order run `cold` then `measure "$out" first-check startup standard first-library workers vm`
+in separate processes. Run `check "$out"` for the candidate. The first
+four rows include construction and disposal. The worker row includes a
+fresh hermetic engine, two isolated workers and transfer of a captured
+standard function. Compilation is outside the worker measurement.
+Both workers and async use process-wide counters.
+
+| Operation | Reference B | Candidate B | Ceiling B |
+|---|---:|---:|---:|
+| Hermetic creation and square check | 243936 | 149544 | 165000 |
+| Hermetic startup | 227440 | 133048 | 150000 |
+| Default engine startup | 317120 | 190784 | 215000 |
+| Hermetic creation and math.sqrt check | 501864 | 407472 | 450000 |
+| Two-worker map | 697520 | 613848 | 710000 |
+| Warm VM execution | 128 | 128 | 160 |
+
+The fresh check saved 94,392 B (38.7%). In separate intermediate builds,
+deferring worker maps reduced it to 209,448 B. Capacity hints and lazy
+worker infrastructure reduced it to 179,368 B. Compact bindings and
+string-key traversal reduced it to 167,856 B. Removing temporary
+extension metatables saved the final 18,312 B. The isolated square
+check excluding construction still allocated 16,496 B. An edit still
+allocated 8,976 B. Process-first check excluding construction changed from
+185,528 to 185,552 B. The earlier limits below are historical.
+
+Fresh checks including construction took 5.12 and 2.53 ms on the reference,
+2.68 and 1.17 ms on the candidate. Timing ranges overlapped under load.
+Use the consistent allocation reductions for regression decisions.
+
+### Verification of VM startup
+
+Tested staged tree `1b05f314fe3e92234343cbb25333d0f1212d9a35` before
+this evidence update. Both benchmark pairs agreed on the allocations
+above. All 41 candidate budgets passed. In separate fresh output
+directories, `trace "$out" first-check` attributed 42 of 264 reference
+ticks to table entry rehash and 29 to snapshot strings. The largest
+candidate sites were reserved entry arrays (83 of 267), the compact
+binding array (25) and thread value arrays (16). Neither trace lost
+events. These are samples, not precise allocation totals by site.
+
+After a Release test build, use the Linux environment and CXX wrapper
+described in the precompilation section below. Run the following filter
+for the coverage scope. The tests include malformed inputs, parallel
+transfers in all five profiles and 100 seeded capacity samples.
+
+```bash
+test -d tests/Cameo.Tests || exit 1
+results=$(mktemp -d) || exit 1
+test -d "$results" || exit 1
+export DOTNET_PROCESSOR_COUNT=3 CsCheck_Seed=0000KOIPe0C6
+dotnet test tests/Cameo.Tests/Cameo.Tests.csproj -c Release --no-build --no-restore -m:2 \
+  --filter "FullyQualifiedName~AllocationRegressionTests|FullyQualifiedName~SnapshotsIndexTheTaggedPreludeIndependently|FullyQualifiedName~ParallelAndAioTests|FullyQualifiedName~CameoStarlarkCoreTests|FullyQualifiedName~UnitsAndSafeNumericsTests|FullyQualifiedName~TableProperties|FullyQualifiedName~LimitsAndFuzzTests|FullyQualifiedName~ParallelProperties" \
+  --collect:"XPlat Code Coverage" --results-directory "$results"
+```
+
+83 passed, zero failed or skipped. Intersecting class-level Cobertura
+lines with added lines of `git diff -U0 7fc7424 -- src` covered 140/140
+instrumented lines and 73/79 branches across 31 production files.
+Across all instrumented assemblies the focused run covered 12,389/48,396
+lines and 7,764/44,080 branches. The benchmark driver was not instrumented.
+In a disposable copy of the test output, changing the path separator
+from dot to slash in StandardIndex.Add using Coverlet's Mono.Cecil
+caused all four selected snapshot path tests to fail as expected. One
+targeted mutation only. Stryker was not run. An earlier test incorrectly
+expected math.sqrt as the canonical path. The global alias sqrt takes
+precedence and the corrected test replaces both names before transfer.
+
+The full Linux `./check.sh` used the adjacent RTOS checkout,
+NEXRT_CXX=g++-14, NuGetAudit=false, DOTNET_PROCESSOR_COUNT=3 and
+the unchanged differential runner object linked as described below.
+All 1,604 managed tests passed with no skips. The 30 examples, C++
+checks, NexRT parity, Rust conformance, StrictDoc export and editor
+tests passed. Five pre-existing CS1591 warnings and one xUnit1031
+warning remain in unchanged files. Windows SDK 11.0.101 built
+Cameo.Runtime in Release. No Windows suite or macOS run.
+
 ## Demand loading for short scripts
 
 The [build tool](../../tools/Cameo.Prelude/Program.cs) now indexes
@@ -239,8 +335,8 @@ counters without enforcing the ceilings.
 
 Budgets count **allocated managed bytes**, including any result comparison
 inside the operation. They do not measure retained heap, native allocations,
-file sizes, or peak RSS. The async case includes the whole process during a
-joined call, so unrelated runtime activity can affect it. Other cases use
+file sizes, or peak RSS. The async and workers cases include the whole process during a
+joined call, so unrelated runtime activity can affect them. Other cases use
 the current managed thread. Trace runs only count samples with the batch
 marker on the stack. Workers without that frame are outside the attribution.
 The reported wall times are diagnostic only on this shared host.

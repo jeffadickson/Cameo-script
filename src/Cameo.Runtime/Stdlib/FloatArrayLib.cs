@@ -41,7 +41,7 @@ public static class FloatArrayLib
 {
     public static void Open(LuaState L)
     {
-        var lib = new Table(0, 64);
+        var lib = Table.Library(37);
         L.Register(lib, "new", static (ref CallContext c) =>
         {
             int n = CheckLength(ref c, 0);

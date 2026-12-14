@@ -7,7 +7,7 @@ public static class DebugLib
 {
     public static void Open(LuaState L)
     {
-        var d = new Table();
+        var d = Table.Library(17);
         L.Register(d, "traceback", Traceback);
         L.Register(d, "getinfo", GetInfo);
         L.Register(d, "getmetatable", static (ref CallContext c) =>

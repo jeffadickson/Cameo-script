@@ -96,7 +96,7 @@ public static partial class AsyncIoLib
 
     public static void Open(LuaState L)
     {
-        var aio = new Table();
+        var aio = Table.Library(22);
         L.Register(aio, "readFile", static (ref CallContext c) =>
         {
             string path = c.CheckText(0);

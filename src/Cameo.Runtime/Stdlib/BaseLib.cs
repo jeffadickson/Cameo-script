@@ -326,7 +326,7 @@ public static class BaseLib
         var pcall = new NativeFunction("pcall", PCall) { Special = LuaState.SpecialPcall };
         g.SetStr("pcall", Value.FromFunction(pcall));
 
-        var package = new Table();
+        var package = Table.Library(9);
         package.SetStr("loaded", L.LoadedModules);
         package.SetStr("path", "./?.tl;./?/init.tl");
         package.SetStr("cpath", "");

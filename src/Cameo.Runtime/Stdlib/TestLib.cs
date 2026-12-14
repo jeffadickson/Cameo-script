@@ -12,7 +12,7 @@ public static class TestLib
 {
     public static void Open(LuaState L, bool hermetic)
     {
-        var mod = new Table();
+        var mod = Table.Library(7);
         int passed = 0;
         int failed = 0;
         var cases = new List<(string Name, bool Passed, string? Error)>();

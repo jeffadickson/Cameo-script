@@ -133,7 +133,7 @@ public static class RegexLib
 
     public static void Open(LuaState L)
     {
-        var regex = new Table();
+        var regex = Table.Library(7);
         var meta = new Table();
         var methods = new Table();
         var errorMeta = new Table();

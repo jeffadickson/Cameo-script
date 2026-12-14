@@ -9,7 +9,7 @@ public static class OsLib
 {
     public static void Open(LuaState L, bool sandboxed = false)
     {
-        var os = new Table();
+        var os = Table.Library(10);
         L.Register(os, "time", Time);
         L.Register(os, "clock", Clock);
         L.Register(os, "date", Date);

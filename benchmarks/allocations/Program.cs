@@ -23,9 +23,9 @@ void Case(string name, long limit, Func<bool> operation)
     try
     {
         Profile.RunBatch(operation, 3);
-        // Include off-thread allocations for the joined asynchronous call.
+        // Include off-thread allocations for joined asynchronous and worker calls.
         // Its process counter may also include unrelated runtime activity.
-        long Allocated() => name == "async" ? GC.GetTotalAllocatedBytes(precise: true)
+        long Allocated() => name is "async" or "workers" ? GC.GetTotalAllocatedBytes(precise: true)
             : GC.GetAllocatedBytesForCurrentThread();
         long start = Allocated();
         Profile.RunBatch(operation, 1);
@@ -67,7 +67,7 @@ Case("parse", 5_300, () => Parser.ParseCameo(code, file) != null);
 Case("format", 14_500, () => CameoFormatter.Format(code).Contains("return square(12)"));
 // Include construction here so the budget covers the complete one-shot path.
 // The separate cold mode isolates Check and reports first-process costs.
-Case("first-check", 270_000, () =>
+Case("first-check", 165_000, () =>
 {
     using var fresh = CameoEngine.CreateHermetic();
     return fresh.Check(code).Count == 0;
@@ -75,7 +75,7 @@ Case("first-check", 270_000, () =>
 // A primitive-only script can skip intrinsic binding. Measure an explicit
 // library lookup and complete IDE symbol export separately to expose shifts
 // in allocation cost between the three paths.
-Case("first-library", 540_000, () =>
+Case("first-library", 450_000, () =>
 {
     using var fresh = CameoEngine.CreateHermetic();
     return fresh.Check("return math.sqrt(144)").Count == 0;
@@ -91,8 +91,24 @@ Case("diagnostics", 4_000, () => engine.Check("return unknownName").Count != 0);
 Case("compile", 16_000, () => engine.Compile(code).Protos.Length == 1);
 Case("embed", 690_000, () => Cameo.Embed.EmbedCompiler.Compile(code).Success);
 Case("jit", 21_000, () => Cameo.Jit.IlCompiler.TryCompile(proto.Protos[0], out var body, out _) && body != null);
-Case("startup", 245_000, () => { using var e = CameoEngine.CreateHermetic(); return !e.State.Globals.GetStr("json").IsNil; });
-Case("standard", 350_000, () => { using var e = new CameoEngine(); return !e.State.Globals.GetStr("json").IsNil; });
+Case("startup", 150_000, () => { using var e = CameoEngine.CreateHermetic(); return !e.State.Globals.GetStr("json").IsNil; });
+Case("standard", 215_000, () => { using var e = new CameoEngine(); return !e.State.Globals.GetStr("json").IsNil; });
+// Include actual cross-VM mapping of a captured standard function. Compile
+// once outside the counters and include both worker VMs in the process total.
+if (only.Count == 0 || only.Contains("workers"))
+{
+    var workers = engine.Compile("""
+        let stringify = tostring
+        let items = parallel.map([3, 4], (x: integer) -> string => stringify(x))
+        return items[0] .. items[1]
+        """);
+    Case("workers", 710_000, () =>
+    {
+        using var fresh = CameoEngine.CreateHermetic();
+        fresh.State.Limits.MaxParallelWorkers = 2;
+        return fresh.State.Run(workers)[0].AsString == "34" && fresh.State.RunningWorkers == 0;
+    });
+}
 Case("vm", 160, () => engine.State.Run(proto)[0].I == 144);
 Case("manifest", 1_536, () => LibraryManifest.Parse("""{"name":"sample","version":"1.0.0","description":"Sample","dependencies":{}}""").Name == "sample");
 Case("collection", 26_000, () =>

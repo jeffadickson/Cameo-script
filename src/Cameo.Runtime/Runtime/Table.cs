@@ -368,14 +368,25 @@ public sealed class Table
     // have supplied globals, in which case normal growth preserves them.
     internal void ReserveEmptyHash(int capacity)
     {
-        if (_entries is null) InitHash(capacity);
+        if (_entries is null) InitHash(capacity, exactEntries: true);
     }
 
-    private void InitHash(int capacity)
+    // Library sizes include extensions installed later in startup. A new
+    // binding beyond the hint still takes the ordinary growth path.
+    internal static Table Library(int capacity)
+    {
+        var table = new Table();
+        table.ReserveEmptyHash(capacity);
+        return table;
+    }
+
+    private void InitHash(int capacity, bool exactEntries = false)
     {
         int size = 4;
         while (size < capacity) size <<= 1;
-        _entries = new Entry[size];
+        // Only the bucket mask requires a power of two. The larger entry
+        // records are addressed by insertion index and can be sized exactly.
+        _entries = new Entry[exactEntries ? capacity : size];
         _buckets = new int[size];
         Array.Fill(_buckets, -1);
         _entryCount = 0;
@@ -499,6 +510,23 @@ public sealed class Table
         }
         nextKey = default;
         nextValue = default;
+        return false;
+    }
+
+    // Snapshot traversal only needs string keys. Those live exclusively in
+    // insertion-ordered hash slots. The caller must not mutate during traversal.
+    internal bool NextString(ref int cursor, out string name, out Value value)
+    {
+        while (cursor < _entryCount)
+        {
+            ref readonly var entry = ref _entries![cursor++];
+            if (!entry.Key.IsString || entry.Val.IsNil) continue;
+            name = entry.Key.AsString;
+            value = entry.Val;
+            return true;
+        }
+        name = string.Empty;
+        value = default;
         return false;
     }
 

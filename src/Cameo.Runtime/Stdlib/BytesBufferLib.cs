@@ -104,8 +104,8 @@ public static class BytesBufferLib
 
     public static void Open(LuaState L)
     {
-        var methods = new Table();
-        var meta = new Table();
+        var methods = Table.Library(10);
+        var meta = Table.Library(5);
         meta.SetStr("__index", Value.FromTable(methods));
         meta.SetStr("__name", Value.FromText("BytesBuffer"));
         L.Register(meta, "__tostring", static (ref CallContext c) => c.Return(Check(ref c, 0).ToText()));

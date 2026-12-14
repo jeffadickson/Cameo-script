@@ -27,7 +27,7 @@ public static class TextToolsLib
 
     private static void OpenCsv(LuaState L, bool allowFileIo)
     {
-        var csv = new Table();
+        var csv = Table.Library(5);
         Table errorMeta = L.MetaFor("CsvError");
         L.Register(errorMeta, "__tostring", static (ref CallContext c) =>
         {

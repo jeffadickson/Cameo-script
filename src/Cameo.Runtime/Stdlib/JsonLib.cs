@@ -41,7 +41,7 @@ public static class JsonLib
     {
         var shared = new Shared();
         L.JsonShared = shared;
-        var json = new Table();
+        var json = Table.Library(allowFileIo ? 8 : 6);
 
         var nullMeta = new Table();
         nullMeta.SetStr("__name", "json.null");

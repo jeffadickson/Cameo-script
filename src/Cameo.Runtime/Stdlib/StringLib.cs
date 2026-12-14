@@ -13,7 +13,7 @@ public static class StringLib
 {
     public static void Open(LuaState L)
     {
-        var s = new Table(0, 64);
+        var s = Table.Library(52);
         L.RegisterInstance<string>(s, "len", Len);
         L.RegisterInstance<string>(s, "sub", Sub);
         L.RegisterInstance<string>(s, "upper", Upper);

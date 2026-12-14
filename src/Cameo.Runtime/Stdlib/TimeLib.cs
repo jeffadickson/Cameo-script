@@ -17,7 +17,7 @@ public static class TimeLib
 
     public static void Open(LuaState L)
     {
-        var time = new Table();
+        var time = Table.Library(6);
         var errorMeta = new Table();
         errorMeta.SetStr("__name", "TimeError");
         L.Register(errorMeta, "__tostring", static (ref CallContext c) =>

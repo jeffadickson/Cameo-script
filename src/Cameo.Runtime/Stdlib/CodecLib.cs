@@ -58,7 +58,7 @@ public static class CodecLib
         L.Globals.SetStr("base64", base64);
         L.LoadedModules.SetStr("base64", base64);
 
-        var hex = new Table();
+        var hex = Table.Library(allowFileIo ? 8 : 4);
         L.Register(hex, "encode", static (ref CallContext c) =>
         {
             byte[] data = LuaText.ToBytes(c.CheckString(0));
@@ -119,7 +119,7 @@ public static class CodecLib
         L.Globals.SetStr("hex", hex);
         L.LoadedModules.SetStr("hex", hex);
 
-        var crypto = new Table();
+        var crypto = Table.Library(hermetic ? 5 : 8);
         // hashes return lower-case hex, or the raw bytes when the second argument is true
         L.Register(crypto, "sha256", static (ref CallContext c) => Digest(ref c, SHA256.HashData(LuaText.ToBytes(c.CheckString(0)))));
         L.Register(crypto, "sha512", static (ref CallContext c) => Digest(ref c, SHA512.HashData(LuaText.ToBytes(c.CheckString(0)))));

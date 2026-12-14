@@ -31,7 +31,7 @@ public static class FutureLib
 
     public static void Open(LuaState L)
     {
-        var f = new Table(0, 64);
+        var f = Table.Library(38);
         L.Register(f, "new", static (ref CallContext c) => Ret(ref c, new LuaFuture(c.L)));
         L.Register(f, "completedFuture", static (ref CallContext c) =>
         {

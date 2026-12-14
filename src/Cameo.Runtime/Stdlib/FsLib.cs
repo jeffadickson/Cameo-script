@@ -14,7 +14,7 @@ public static class FsLib
 
     public static void Open(LuaState L)
     {
-        var fs = new Table();
+        var fs = Table.Library(25);
         L.Register(fs, "exists", static (ref CallContext c) =>
         {
             string p = c.CheckText(0);

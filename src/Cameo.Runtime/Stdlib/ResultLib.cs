@@ -67,7 +67,7 @@ internal static class ResultLib
 
     internal static void Open(LuaState state)
     {
-        var methods = new Table();
+        var methods = Table.Library(18);
         var meta = new Table();
         meta.SetStr("__index", Value.FromTable(methods));
         meta.SetStr("__metatable", Value.FromText("Result"));
@@ -220,7 +220,7 @@ internal static class ResultLib
             return c.Return(c[0]);
         });
         // WrappedError + Error module (Go-style contextual error wrapping: Error.wrap/unwrap/is/root/chain)
-        var errMethods = new Table();
+        var errMethods = Table.Library(6);
         var errMeta = new Table();
         errMeta.SetStr("__index", Value.FromTable(errMethods));
         errMeta.SetStr("__metatable", Value.FromText("WrappedError"));
@@ -261,7 +261,7 @@ internal static class ResultLib
             return c.Return(Value.FromUserdata(new TaggedResult(meta, false, Value.FromUserdata(wrapped))));
         });
 
-        var errModule = new Table();
+        var errModule = Table.Library(5);
         state.Register(errModule, "wrap", (ref CallContext c) =>
         {
             string msg = c.CheckString(0);
@@ -286,7 +286,7 @@ internal static class ResultLib
 
         // Keep ordinary module edits away from instance dispatch. Lowered try
         // trusts the instance tag check before retyping an error-only result.
-        var module = new Table(0, 32);
+        var module = Table.Library(18);
         foreach (var entry in methods.Pairs()) module.Set(entry.Key, entry.Value);
         state.Globals.SetStr("Result", Value.FromTable(module));
         state.Register(state.Globals, "ok", (ref CallContext c) => Create(ref c, meta, true));
