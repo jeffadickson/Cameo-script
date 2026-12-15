@@ -126,3 +126,12 @@ test.expect(!validAcquisition(bench with { sampleRateHz = 0 }))
 test.expect(!validAcquisition(bench with { samples = -1 }))
 test.expectEq(durationMs(bench), 20.0)
 print($"acquisition: {durationMs(bench):.1f} ms")
+
+// 12. Count the same message in three coordinate systems.
+let greeting = "Hello 🌍"
+let packet: bytes = bytes.new(greeting)
+let validated: utf8 = packet.decode()
+let globe: rune = rune.new(127757)
+test.expectEq(validated.tostring(), "Hello " .. globe.tostring())
+test.expectEq(validated.utf16Length(), utf16.new(greeting).len())
+print($"text: {packet.byteLength()} bytes, {validated.runeLength()} scalars, {validated.utf16Length()} UTF-16 units")

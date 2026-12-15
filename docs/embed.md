@@ -180,3 +180,9 @@ Checked file compilation supports direct named imports from function-only
 modules. See [static restrictions](libraries.md#dependencies). In-memory
 compilation has no implicit source directory. Runtime module loading remains
 outside the static VM profile.
+
+## Text profile
+
+The managed [Unicode example](../examples/31-unicode.cameo) uses `bytes`,
+`utf8`, `rune` and `utf16`. These libraries are outside the CEMB profile.
+Keep Unicode decoding and formatting on the host when using the static VM.

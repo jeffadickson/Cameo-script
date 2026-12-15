@@ -248,7 +248,19 @@ These managed APIs are unavailable in the hermetic and static profiles.
 - `cameo embed [...] <file.cameo>` — static `CEMB` v1 compiler, C++20 `.rodata` header/hex/map emitter, SVD regmap generator, FST trace exporter, and UART uploader.
 - `cameo repl [--sandboxed|--hermetic]` / `cameo dump` / `cameo -e|-n|-p`.
 
-### Reference Example Gallery (`examples/run.sh` — 30 numbered programs with mode-specific checks)
+### Text and binary values (managed VM and JIT)
+
+Ordinary strings preserve bytes. The immutable types `bytes`, `utf8` and `rune`
+are distinct and require explicit conversion. Equality between values of the
+same new type compares their exact byte sequences without normalization.
+`bytes.new` preserves all octets. `utf8.new` and `bytes.decode` accept only
+well-formed UTF-8. `rune.new` accepts integers in [0, 0x10FFFF] excluding
+[0xD800, 0xDFFF]. Violations raise runtime errors. `tostring` returns the
+underlying bytes. For a `string` or `utf8`, `byteLength()` counts octets,
+`runeLength()` counts Unicode scalars and `utf16Length()` counts UTF-16
+code units. The latter two require valid UTF-8. See [Strings](language.md#strings).
+
+### Reference Example Gallery (`examples/run.sh` — 31 numbered programs with mode-specific checks)
 
 | Range | Area | Highlights |
 | --- | --- | --- |
@@ -269,5 +281,6 @@ These managed APIs are unavailable in the hermetic and static profiles.
 | `28` | Hardware Protocol Frame Codec | Width-checked `Bv<32>` + `bit.bits`/`concat`/`popcnt` + signed `>>>`, `iota` bitmask `enum`, `union Frame` + guarded exhaustive `match`, `test.table` |
 | `29` | Report Generation Module | `examples/lib/report.cameo` shipped as a real `export`/`import` module: typed `record` + `union` document AST, fluent immutable `with` builder, four pure `Writer`/`BytesBuffer` renderers (ASCII, Markdown, HTML, JSON), `test.table` probes, JSON decode/re-encode round-trip |
 | `30` | Async reports | Typed futures, ordered batches, first settlement, recovery and collected scope failures |
+| `31` | [Unicode](../examples/31-unicode.cameo) | Strict UTF-8, binary payloads, runes and UTF-16 lengths |
 
 See [library search order and dependency rules](libraries.md). Shared example modules live in `examples/lib/` and resolve relative to the entry script (`import { ... } from "lib.report"` → `examples/lib/report.cameo`); example `29` renders its output through all four encoders with zero I/O inside the module.

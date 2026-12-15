@@ -321,6 +321,9 @@ global record string
    gsub: function(string, string, function((string|integer)...): ((string|integer|number)...), ? integer): string, integer --[[special_function]]
 
    len: function(string): integer
+   byteLength: function(string): integer
+   runeLength: function(string): integer
+   utf16Length: function(string): integer
    lower: function(string): string
    match: function(string, string, ? integer): string... --[[special_function]]
    pack: function(string, any...): string --[[special_function]]
@@ -433,7 +436,34 @@ global record table
    render: function({{any:any}}, ? {any}): string
 end
 
+global record bytes
+   userdata
+   new: function(string): bytes
+   byteLength: function(bytes): integer
+   decode: function(bytes): utf8
+   tostring: function(bytes): string
+   metamethod __eq: function(bytes, bytes): boolean
+   metamethod __tostring: function(bytes): string
+end
+
+global record rune
+   userdata
+   new: function(integer): rune
+   codepoint: function(rune): integer
+   tostring: function(rune): string
+   metamethod __eq: function(rune, rune): boolean
+   metamethod __tostring: function(rune): string
+end
+
 global record utf8
+   userdata
+   new: function(string): utf8
+   byteLength: function(utf8): integer
+   runeLength: function(utf8): integer
+   utf16Length: function(utf8): integer
+   tostring: function(utf8): string
+   metamethod __eq: function(utf8, utf8): boolean
+   metamethod __tostring: function(utf8): string
    char: function(number...): string
    charpattern: string
    codepoint: function(string, ? number, ? number, ? boolean): integer...

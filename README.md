@@ -2,7 +2,7 @@
 
 **Cameo** is a statically typed, deterministic, embeddable scripting language and toolchain on .NET 11 — with a companion zero-heap freestanding C++20 embedded target (**`Cameo.Embed`**) designed for hardware bring-up, register/AXI bus debugging, and real-time firmware (such as [NexRT](https://github.com/jeffadickson/rtos)).
 
-[Library guide](docs/libraries.md) · [Cookbook](docs/cookbook.md) · [Report API](docs/report-api.md)
+[Unicode and binary data](docs/language.md#strings) · [Runnable Unicode example](examples/31-unicode.cameo) · [Library guide](docs/libraries.md) · [Cookbook](docs/cookbook.md) · [Report API](docs/report-api.md)
 
 ## Cameo-config
 
@@ -23,7 +23,7 @@ uses the same schema for a Cameo record and a YAML mapping. An optional
 
 ## Start with a recipe
 
-The [engineering cookbook](docs/cookbook.md) includes fifteen numbered tasks, from building
+The [engineering cookbook](docs/cookbook.md) includes recipes, from building
 large tables to publishing a regression report. Run its checked companion
 from the repository root with `dotnet run --project src/Cameo.Cli -- run --hermetic examples/cookbook.cameo`.
 
@@ -89,7 +89,7 @@ its independent zero-heap checks.
 | `src/Cameo.Netlist.Scripting` | Hermetic Cameo 1.0 + ISO 80000 `SharpUnits` netlist scripting frontend (`net.*`) and `CameoScriptMockModel` |
 | `embed/cameo_embed` | Standalone freestanding C++20 `StaticVm` + NexRT adapter (`cameo_embed_vm.hpp`, `cameo_embed_nexrt.hpp`) |
 | `rust/cameo-parser` | Zero-dependency Rust lexer, parser, and canonical `cameo.ast.v1` JSON AST crate with C# differential conformance tests |
-| `examples/` | 30 numbered Cameo 1.0 programs (all `fmt --check` verified) + managed `CameoHost` sample |
+| `examples/` | 31 numbered Cameo 1.0 programs (all `fmt --check` verified) + managed `CameoHost` sample |
 | `editors/vscode/` | VS Code syntax highlighting (`source.cameo`), save-time diagnostics, and built-in `cameo lsp` integration |
 | `docs/` | Cameo 1.0 specification (`spec-v1.md`), StrictDoc specs (`requirements/`), JSON Schemas (`schemas/`), language guide (`language.md`), embedded VM guide (`embed.md`) |
 | `tests/Cameo.Tests` | xUnit, CsCheck, and Hedgehog test suite |

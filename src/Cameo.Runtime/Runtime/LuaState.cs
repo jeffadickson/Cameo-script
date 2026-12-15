@@ -253,6 +253,9 @@ public sealed partial class LuaState
         Add("_G", Value.FromTable(Globals));
         Add("\0string", Value.FromTable(StringMeta));
         Add("\0utf16", Value.FromTable(Utf16Meta));
+        Add("\0utf8", Value.FromTable(Utf8Meta));
+        Add("\0bytes", Value.FromTable(BytesMeta));
+        Add("\0rune", Value.FromTable(RuneMeta));
         Add("\0future", Value.FromTable(FutureMeta));
         Add("\0futureerror", Value.FromTable(FutureErrorMeta));
         Add("\0ioerror", Value.FromTable(IoErrorMeta));
@@ -392,6 +395,10 @@ public sealed partial class LuaState
 
     /// <summary>Metatable shared by all <c>utf16</c> values.</summary>
     public readonly Table Utf16Meta = new();
+    // Each state owns method lookup, including after worker transfer.
+    internal readonly Table Utf8Meta = new();
+    internal readonly Table BytesMeta = new();
+    internal readonly Table RuneMeta = new();
     /// <summary>Metatables of <c>Future</c> values and <c>FutureError</c> records.</summary>
     public readonly Table FutureMeta = new();
     public readonly Table FutureErrorMeta = new();

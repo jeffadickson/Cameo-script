@@ -6,3 +6,4 @@ RC: 10.00 µs
 fixture: lines 75.00%, branches unknown
 fixture: CAMEO-RR-017 75.00% killed
 acquisition: 20.0 ms
+text: 10 bytes, 7 scalars, 8 UTF-16 units

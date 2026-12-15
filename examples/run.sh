@@ -40,8 +40,10 @@ done
 dotnet "$cli" run examples/report-bench.cameo json > "$output"
 dotnet "$cli" run examples/report-bench.cameo html "$output" | grep -F 'Regression comparison' >/dev/null
 
-dotnet "$cli" check --strict examples/cookbook.cameo examples/profile-kernel.cameo examples/list-bench.cameo
+dotnet "$cli" check --strict examples/31-unicode.cameo examples/cookbook.cameo examples/profile-kernel.cameo examples/list-bench.cameo
 for mode in --hermetic --jit; do
+  dotnet "$cli" run "$mode" examples/31-unicode.cameo > "$output"
+  diff "${diff_flags[@]}" examples/31-unicode.expected "$output"
   dotnet "$cli" run "$mode" examples/cookbook.cameo > "$output"
   diff "${diff_flags[@]}" examples/cookbook.expected "$output"
   [[ $(dotnet "$cli" run "$mode" examples/profile-kernel.cameo | tr -d '\r') == 5000150000 ]]

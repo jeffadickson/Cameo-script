@@ -1860,3 +1860,28 @@ RELATIONS:
   VALUE: benchmarks/allocations/Program.cs
 - TYPE: File
   VALUE: benchmarks/allocations/README.md
+
+[REQUIREMENT]
+UID: CAMEO-TEXT-001
+STATUS: Draft
+TITLE: Preserve binary data and measure Unicode text explicitly
+STATEMENT: >>>
+The managed runtime shall preserve arbitrary bytes in strings and immutable bytes values, reject malformed UTF-8 when validating text, reject non-scalar rune values, and distinguish octet, scalar and UTF-16 code-unit lengths. Existing byte indexing and utf16 interoperability shall remain available. The cookbook and numbered example shall demonstrate these contracts in hermetic and JIT modes.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/TextValues.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/StdlibRegistry.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/Utf8Lib.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Stdlib/StringLib.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Types/prelude/stdlib.d.tl
+- TYPE: File
+  VALUE: tests/Cameo.Tests/TextValueTests.cs
+- TYPE: File
+  VALUE: examples/31-unicode.cameo
+- TYPE: File
+  VALUE: examples/run.sh

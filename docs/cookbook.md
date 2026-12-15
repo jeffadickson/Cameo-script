@@ -490,3 +490,37 @@ The result contains one assignment per line. The separator appears only
 between rows. Reuse the same compiled template and snapshot to print the
 same input again. A new snapshot binds its own names. Validate names as
 identifiers in your application before using the output as source code.
+
+## 24. Count text and preserve binary data
+
+A wire format may limit bytes while a .NET API measures UTF-16 units.
+Validate the incoming packet once and use the count each consumer expects.
+
+```cameo
+// Count the same message in three coordinate systems.
+let greeting = "Hello 🌍"
+let packet: bytes = bytes.new(greeting)
+let validated: utf8 = packet.decode()
+let globe: rune = rune.new(127757)
+test.expectEq(validated.tostring(), "Hello " .. globe.tostring())
+test.expectEq(validated.utf16Length(), utf16.new(greeting).len())
+print($"text: {packet.byteLength()} bytes, {validated.runeLength()} scalars, {validated.utf16Length()} UTF-16 units")
+```
+
+The output is `text: 10 bytes, 7 scalars, 8 UTF-16 units`. The globe takes
+four UTF-8 bytes and two UTF-16 units. The six ASCII characters use one of each.
+
+For binary data, keep the original bytes until you know their encoding.
+
+```cameo
+let payload = bytes.new(string.char(0, 255, 65))
+test.expectEq(payload.byteLength(), 3)
+test.expectEq(string.byte(payload.tostring(), 2), 255)
+```
+
+Calling `payload.decode()` here would fail at byte 2. Use `BytesBuffer` when
+you need a writable stream. Use `bytes` for an immutable payload.
+
+Run [the complete example](../examples/31-unicode.cameo) with
+`cameo run --hermetic examples/31-unicode.cameo` or
+`cameo run --jit examples/31-unicode.cameo`.

@@ -9,6 +9,31 @@ and freestanding C++20 `Cameo.Embed` toolchain. Cameo uses `.cameo` files, the `
 See [docs/spec-v1.md](spec-v1.md) for the formal Cameo 1.0 specification (EBNF grammar,
 operator precedence, static type rules, hermeticity contract, and `Cameo.Embed` matrix).
 
+## Strings
+
+An ordinary `string` carries bytes. Source text uses UTF-8, while file contents and
+`string.char` can contain any byte, including zero. Existing `len()` and string
+offsets count bytes. Use the following managed types to express stronger contracts.
+
+| Type | Construct | Read |
+| --- | --- | --- |
+| `bytes` | `bytes.new(raw)` | `byteLength()`, `tostring()` for the original bytes, `decode()` for strict UTF-8 |
+| `utf8` | `utf8.new(raw)` | `byteLength()`, `runeLength()`, `utf16Length()`, `tostring()` |
+| `rune` | `rune.new(127757)` | `codepoint()` returns the scalar, `tostring()` its UTF-8 encoding |
+| `utf16` | `utf16.new(raw)` | `len()` counts UTF-16 code units, `tostring()` encodes to UTF-8 |
+
+The three length methods also work on ordinary strings. `byteLength()` accepts
+any contents. The other two scan the input and raise an error at the first
+malformed sequence, with a one-based byte position. Validate once with
+`utf8.new` when reading several lengths. The immutable value caches the counts.
+The existing `utf8.len`, `utf8.codes` and other library functions still take
+ordinary strings. Use `value.tostring()` to pass a validated value to them.
+
+A rune is one Unicode scalar, U+0000 through U+10FFFF excluding U+D800–U+DFFF.
+A displayed character can contain multiple scalars. For example, `"e" .. utf8.char(769)`
+has two scalars even when displayed as one accented letter. Counting never normalizes text.
+See [the Unicode recipe](cookbook.md#24-count-text-and-preserve-binary-data).
+
 ## Formatting engineering values
 
 For a **SharpUnits quantity**, keep its unit attached. `tostring(q)` and
@@ -133,7 +158,7 @@ print(answer) // 42
 ```
 
 Direct dot calls automatically supply their receiver across built-in instance types:
-`Future<T>`, `Result<T, E>`, `Query<T>`, `string`, `FILE`, `FloatArray`, `utf16`, `Regex`,
+`Future<T>`, `Result<T, E>`, `Query<T>`, `string`, `FILE`, `FloatArray`, `bytes`, `rune`, `utf8`, `utf16`, `Regex`,
 `Stream`, `Sink`, `Process`, `Watcher`, `HttpSession`, and `Connection`.
 Static/module calls remain ordinary (`Future.parallel(...)`, `Query.from(...)`,
 `Result.fromPair(...)`, `string.upper(...)`, `json.decode(...)`), and in type-checked Cameo
@@ -412,7 +437,7 @@ APIs; awaiting host work never authorizes another thread to touch VM state.
 
 ## Reference programs
 
-`examples` contains 30 numbered programs plus [cookbook](cookbook.md), report, verification and performance scripts.
+`examples` contains 31 numbered programs plus [cookbook](cookbook.md), report, verification and performance scripts.
 
 1. File organizer: asynchronous directory listing and a sorted, reviewable plan;
    it does not move files.
@@ -438,9 +463,9 @@ script (`17-embed-axi-debug.cameo`) targeting `Cameo.Embed` and the zero-heap st
 
 Examples 18–29 cover functional modeling, build graphs, expression evaluation,
 protocols, ETL, simulation, tail calls, hardware configuration, RTOS supervision,
-telemetry, binary frames and [reports](report.md). Example 30 composes futures and checks child failures.
+telemetry, binary frames and [reports](report.md). Example 30 composes futures and checks child failures. [Example 31](../examples/31-unicode.cameo) measures Unicode text and preserves binary data.
 
-`bash examples/run.sh` verifies all 30 through CLI, embedded compiler or host entries
+`bash examples/run.sh` verifies all 31 through CLI, embedded compiler or host entries
 after building. The automated suite also checks malformed fixture and denied-network paths.
 No live internet service or GUI toolkit is required.
 

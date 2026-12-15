@@ -82,7 +82,7 @@ public static class EmbedCompiler
         "Dict", "List", "Set", "units", "SharpUnits", "safenum", "FloatArray",
         "io", "os", "fs", "aio", "db", "print", "require", "Future",
         "sandbox", "jit", "parallel", "json", "csv", "xml", "regex",
-        "crypto", "utf16", "cli", "debug", "dofile", "loadfile", "load",
+        "crypto", "utf16", "utf8", "bytes", "rune", "cli", "debug", "dofile", "loadfile", "load",
     };
 
     private sealed class CameoSourceLanguage : ISourceLanguage

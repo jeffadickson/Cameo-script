@@ -230,6 +230,7 @@ public readonly struct Value : IEquatable<Value>
         ValueKind.Table => "table: 0x" + RuntimeHelpers.GetHashCode(O).ToString("x8"),
         ValueKind.Function => (O is NativeFunction ? "builtin: 0x" : "function: 0x") + RuntimeHelpers.GetHashCode(O).ToString("x8"),
         ValueKind.Thread => "thread: 0x" + RuntimeHelpers.GetHashCode(O).ToString("x8"),
+        ValueKind.Userdata when O is Stdlib.TextValue text => text.Raw,
         ValueKind.Userdata => O is Utf16String w ? LuaText.Encode(w.Text) : (O is IUserdata u ? u.TypeName : "userdata") + ": 0x" + RuntimeHelpers.GetHashCode(O).ToString("x8"),
         _ => "?",
     };

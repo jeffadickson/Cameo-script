@@ -14,13 +14,14 @@ public static class Utf8Lib
 
     public static void Open(LuaState L)
     {
-        var u = Table.Library(9);
+        var u = Table.Library(14);
         L.Register(u, "char", Char);
         L.Register(u, "codepoint", Codepoint);
         L.Register(u, "len", Len);
         L.Register(u, "offset", Offset);
         L.Register(u, "codes", Codes);
         u.SetStr("charpattern", "[\0-\x7F\xC2-\xFD][\x80-\xBF]*");
+        TextValues.Open(L, u);
         L.Globals.SetStr("utf8", u);
         L.LoadedModules.SetStr("utf8", u);
     }
@@ -33,7 +34,7 @@ public static class Utf8Lib
 
     /// <summary>Decodes one sequence at byte index i (0-based). Returns its length, or 0 if invalid.</summary>
     // Verified: verification/Utf8.dfy, lemmas RoundTrip and NoOverlong
-    private static int Decode(string s, int i, bool strict, out long code)
+    internal static int Decode(string s, int i, bool strict, out long code)
     {
         code = 0;
         if (i >= s.Length) return 0;

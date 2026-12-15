@@ -118,7 +118,12 @@ alive.
 
 ## Strings at the boundary
 
-VM strings are byte strings holding UTF-8 (see [language.md](language.md#strings)).
+VM strings hold arbitrary bytes with UTF-8 as the text convention (see [Strings](language.md#strings)).
+For binary results, return `payload.tostring()` from Cameo and read
+`LuaText.ToBytes(result.AsString)` in C#. Calling `ToText()` on malformed
+input replaces invalid sequences. Validate with `utf8.new(raw)` or
+`bytes.new(raw).decode()` before handing text to a host that requires valid Unicode.
+The wrappers reuse immutable VM strings. They do not borrow external byte buffers.
 `Value.FromText(text)` / `value.ToText()` convert between .NET text and VM strings (UTF-8),
 and `Value.FromUtf16(state, text)` hands a .NET string over as `utf16` without copying. In
 native functions use `c.CheckText(i)` and `c.ReturnText(s)`. `Value.FromString` and the
@@ -151,7 +156,7 @@ A host chooses how much of the library a program gets, with `CameoRuntimeOptions
 
 | Level | Contents |
 | --- | --- |
-| `Standard` | The Lua 5.4 standard library only |
+| `Standard` | Core libraries including `string`, `bytes`, `rune`, `utf8`, `utf16` and `BytesBuffer` |
 | `Extended` | plus what only computes: string/table/utf8 helpers, `json`, `csv`, `regex`, `base64`/`hex`/`crypto`, `Query`, `FloatArray`, `time` |
 | `All` (default) | plus what reaches outside the VM: futures and workers, `aio`, `fs`, `db`, `cli`, `sandbox` |
 

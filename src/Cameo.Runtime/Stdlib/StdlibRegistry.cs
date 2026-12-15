@@ -48,11 +48,14 @@ public static class StdlibRegistry
         L.Globals.ReserveEmptyHash(libraries == CameoLibraries.Standard ? 64 : 128);
         L.LoadedModules.ReserveEmptyHash(libraries switch
         {
-            CameoLibraries.Standard => 18,
-            CameoLibraries.All => 40,
-            _ => 30
+            CameoLibraries.Standard => 20,
+            CameoLibraries.All => 42,
+            _ => 32
         });
         L.Utf16Meta.ReserveEmptyHash(8);
+        L.Utf8Meta.ReserveEmptyHash(4);
+        L.BytesMeta.ReserveEmptyHash(4);
+        L.RuneMeta.ReserveEmptyHash(4);
         BaseLib.Open(L, sandboxed, hermetic);
         CoroutineLib.Open(L);
         StringLib.Open(L);
@@ -117,10 +120,10 @@ public static class StdlibRegistry
         // never limits on additional registrations from a host.
         L.SnapshotStdlib(libraries switch
         {
-            CameoLibraries.Standard => 256,
-            CameoLibraries.All => 736,
-            CameoLibraries.Sandboxed => 640,
-            _ => 544
+            CameoLibraries.Standard => 280,
+            CameoLibraries.All => 760,
+            CameoLibraries.Sandboxed => 664,
+            _ => 568
         });
     }
 }

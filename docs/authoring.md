@@ -36,7 +36,7 @@ attempts += 1
 ```
 
 Built-in instance methods (`Future`, `Result`, `Query`, `string`, `FILE`, `FloatArray`,
-`utf16`, `Regex`, `Stream`, `Sink`, `Process`, `Watcher`, `HttpSession`, and `Connection`)
+`bytes`, `rune`, `utf8`, `utf16`, `Regex`, `Stream`, `Sink`, `Process`, `Watcher`, `HttpSession`, and `Connection`)
 support direct dot calls in Cameo: `job.get()`, `result.isOk()`, `text.trim().upper()`,
 and `Query.from(items).where(...).toList()`. Static/module calls (`Future.parallel(...)`,
 `Query.from(...)`, `Result.fromPair(...)`, `string.upper(...)`, `json.decode(...)`) keep

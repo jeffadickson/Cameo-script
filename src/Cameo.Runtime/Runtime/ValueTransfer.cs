@@ -61,6 +61,8 @@ internal sealed class ValueTransfer
                 return Value.FromTable(CopyTable(v.AsTable));
             case ValueKind.Function:
                 return Value.FromFunction(CopyFunction(v.AsFunction));
+            case ValueKind.Userdata when v.O is Stdlib.TextValue text:
+                return Value.FromUserdata(text.Transfer(_to));
             case ValueKind.Userdata when v.O is Utf16String u:
                 return Value.FromUtf16(_to, u.Text);
             case ValueKind.Userdata when v.O is Stdlib.FloatArray a:
