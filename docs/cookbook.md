@@ -524,3 +524,26 @@ you need a writable stream. Use `bytes` for an immutable payload.
 Run [the complete example](../examples/31-unicode.cameo) with
 `cameo run --hermetic examples/31-unicode.cameo` or
 `cameo run --jit examples/31-unicode.cameo`.
+
+## 25. Calculate power from Python with SharpUnits
+
+Build [the Native AOT example](../examples/native-aot/README.md) and start
+Python in `examples/native-aot`. Set `library` to the full path of the
+published `CameoNative.dll` or `libCameoNative.so`.
+
+```python
+from cameo_native import Cameo, CameoError
+
+cameo = Cameo(library)
+watts = cameo.run('return (12V * 250mA).in_unit("W").value')
+print(f"{watts:g} W")  # 3 W
+
+try:
+    cameo.run('return (12V + 250mA).value')
+except CameoError as error:
+    print(error.status, error)  # 2, incompatible dimensions
+```
+
+Cameo checks the units before Python receives a float. Keep the quantity
+intact through the calculation and choose the output unit in the script.
+[The two-load script](../examples/native-aot/power.cameo) returns 9 W.

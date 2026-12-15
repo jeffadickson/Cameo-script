@@ -1,0 +1,8 @@
+// Two loads on a 12 V supply. Return the total in watts to the host.
+fn watts(current: SharpUnits.Quantity) -> number {
+    return (12V * current).in_unit("W").value
+}
+let loads = [250mA, 500mA]
+let label = utf8.new("Power 🌍")
+test.expectEq(label.runeLength(), 7)
+return watts(loads[0]) + watts(loads[1])

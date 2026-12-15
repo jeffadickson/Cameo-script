@@ -31,6 +31,7 @@ def create_config() -> ProjectConfig:
             "editors/vscode/extension.js",
             "embed/cameo_embed/run.sh",
             "examples/lib/**",
+            "examples/native-aot/**",
             "examples/config/**",
             "examples/template-host/Program.cs",
             "examples/run.sh",

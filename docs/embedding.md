@@ -4,6 +4,7 @@ The shared VM is a library (`src/Cameo.Runtime`, no dependencies outside the bas
 small embedding API in `ScriptEngine`. This page covers the API, the permissions and library
 levels a host controls, and the design of the virtual machine.
 
+* [Python and Native AOT with SharpUnits](../examples/native-aot/README.md)
 * [The embedding API](#the-embedding-api)
 * [Strings at the boundary](#strings-at-the-boundary)
 * [Permissions](#permissions)

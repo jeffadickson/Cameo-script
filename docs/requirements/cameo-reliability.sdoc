@@ -1885,3 +1885,34 @@ RELATIONS:
   VALUE: examples/31-unicode.cameo
 - TYPE: File
   VALUE: examples/run.sh
+
+[REQUIREMENT]
+UID: CAMEO-AOT-001
+STATUS: Draft
+TITLE: Evaluate checked Cameo source from Python through Native AOT
+STATEMENT: >>>
+For trusted UTF-8 source the proof of concept shall run an isolated hermetic Cameo engine through a C calling convention, preserve SharpUnits dimensional checks and return one numeric result in an explicitly selected unit. It shall distinguish invalid input, compilation, execution and result failures without writing a numeric result on failure. Test a 12 V supply at 250 mA, a two-load function with Unicode and a collection, typed JSON and incompatible dimensions. Compare process launch, first and repeated evaluation, memory and file sizes with a managed baseline using the same checked source.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: examples/native-aot/Evaluation.cs
+- TYPE: File
+  VALUE: examples/native-aot/Exports.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Types/TypeChecker.Exprs.cs
+- TYPE: File
+  VALUE: examples/native-aot/cameo_native.py
+- TYPE: File
+  VALUE: examples/native-aot/power.cameo
+- TYPE: File
+  VALUE: examples/native-aot/tests/BoundaryTests.cs
+- TYPE: File
+  VALUE: examples/native-aot/test_native.py
+- TYPE: File
+  VALUE: examples/native-aot/baseline/Program.cs
+- TYPE: File
+  VALUE: examples/native-aot/benchmark.py
+- TYPE: File
+  VALUE: examples/native-aot/worker.py
+- TYPE: File
+  VALUE: examples/native-aot/README.md

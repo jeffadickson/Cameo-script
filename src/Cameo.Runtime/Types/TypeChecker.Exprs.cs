@@ -1978,6 +1978,11 @@ public sealed partial class TypeChecker
         }
     }
 
+    // Schema names are JSON string literals. Encode directly so Native AOT does not
+    // need reflection-based serializer metadata when lowering json/csv.decodeAs<T>.
+    private static string SchemaString(string value) =>
+        "\"" + System.Text.Json.JsonEncodedText.Encode(value).ToString() + "\"";
+
     private string SerializeDecodeSchema(TType t, HashSet<RecordType> visiting)
     {
         t = Widen(t);
@@ -2012,7 +2017,7 @@ public sealed partial class TypeChecker
                 {
                     if (!first) sb.Append(',');
                     first = false;
-                    sb.Append(System.Text.Json.JsonSerializer.Serialize(kv.Key)).Append(':').Append(kv.Value);
+                    sb.Append(SchemaString(kv.Key)).Append(':').Append(kv.Value);
                 }
                 sb.Append("}}");
             }
@@ -2022,7 +2027,7 @@ public sealed partial class TypeChecker
                 for (int i = 0; i < e.Order.Count; i++)
                 {
                     if (i > 0) sb.Append(',');
-                    sb.Append(System.Text.Json.JsonSerializer.Serialize(e.Order[i]));
+                    sb.Append(SchemaString(e.Order[i]));
                 }
                 sb.Append("]}");
             }
@@ -2044,7 +2049,7 @@ public sealed partial class TypeChecker
             {
                 var sb = new System.Text.StringBuilder();
                 sb.Append("{\"k\":\"rec\",\"name\":")
-                  .Append(System.Text.Json.JsonSerializer.Serialize(rec.Name))
+                  .Append(SchemaString(rec.Name))
                   .Append(",\"ro\":").Append(rec.IsReadonly ? "true" : "false")
                   .Append(",\"fields\":[");
                 bool first = true;
@@ -2057,7 +2062,7 @@ public sealed partial class TypeChecker
                         || (ft is UnionType fu && fu.Members.Any(IsNil));
                     if (!first) sb.Append(',');
                     first = false;
-                    sb.Append("{\"n\":").Append(System.Text.Json.JsonSerializer.Serialize(fname))
+                    sb.Append("{\"n\":").Append(SchemaString(fname))
                       .Append(",\"opt\":").Append(opt ? "true" : "false")
                       .Append(",\"t\":").Append(SerializeDecodeSchema(ft, visiting))
                       .Append('}');

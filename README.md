@@ -2,7 +2,7 @@
 
 **Cameo** is a statically typed, deterministic, embeddable scripting language and toolchain on .NET 11 — with a companion zero-heap freestanding C++20 embedded target (**`Cameo.Embed`**) designed for hardware bring-up, register/AXI bus debugging, and real-time firmware (such as [NexRT](https://github.com/jeffadickson/rtos)).
 
-[Unicode and binary data](docs/language.md#strings) · [Runnable Unicode example](examples/31-unicode.cameo) · [Library guide](docs/libraries.md) · [Cookbook](docs/cookbook.md) · [Report API](docs/report-api.md)
+[Python Native AOT example](examples/native-aot/README.md) · [Unicode and binary data](docs/language.md#strings) · [Runnable Unicode example](examples/31-unicode.cameo) · [Library guide](docs/libraries.md) · [Cookbook](docs/cookbook.md) · [Report API](docs/report-api.md)
 
 ## Cameo-config
 
