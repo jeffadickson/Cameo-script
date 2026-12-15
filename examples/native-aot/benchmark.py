@@ -30,6 +30,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("library", type=Path)
     parser.add_argument("baseline", type=Path)
+    parser.add_argument("--prepared", action="store_true",
+                        help="also run both hosts with one checked program per process")
     parser.add_argument("--rounds", type=int, default=7)
     parser.add_argument("--iterations", type=int, default=500)
     args = parser.parse_args()
@@ -41,6 +43,9 @@ def main():
         "python_aot": [sys.executable, "-B", root / "worker.py", args.library, script],
         "managed": ["dotnet", args.baseline, script],
     }
+    if args.prepared:
+        commands.update({name + "_prepared": [*command, "--prepared"]
+                         for name, command in list(commands.items())})
     samples = {name: [] for name in commands}
     for trial in range(args.rounds):
         # Reverse the order on alternating rounds to spread cache and load effects.

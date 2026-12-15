@@ -1916,3 +1916,34 @@ RELATIONS:
   VALUE: examples/native-aot/worker.py
 - TYPE: File
   VALUE: examples/native-aot/README.md
+
+[REQUIREMENT]
+UID: CAMEO-AOT-002
+STATUS: Draft
+TITLE: Reuse checked programs in the numeric Python host
+STATEMENT: >>>
+The native host shall let a caller prepare a checked script once and invoke it repeatedly on its owning thread, including a fixed-arity function with changing binary64 inputs. Each prepared program shall own a private hermetic engine. The host shall retain the existing fresh evaluation contract and restore the execution budget between calls. Failure shall leave result and handle outputs unchanged. A closed or foreign-thread token shall not authorize invocation or disposal. Profile checking and execution separately and compare repeated calls, allocations and correctness against fresh evaluation.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: examples/native-aot/Evaluation.cs
+- TYPE: File
+  VALUE: examples/native-aot/Exports.cs
+- TYPE: File
+  VALUE: examples/native-aot/cameo_native.py
+- TYPE: File
+  VALUE: examples/native-aot/watts.cameo
+- TYPE: File
+  VALUE: examples/native-aot/tests/BoundaryTests.cs
+- TYPE: File
+  VALUE: examples/native-aot/test_native.py
+- TYPE: File
+  VALUE: examples/native-aot/benchmark.py
+- TYPE: File
+  VALUE: examples/native-aot/worker.py
+- TYPE: File
+  VALUE: examples/native-aot/baseline/Program.cs
+- TYPE: File
+  VALUE: examples/native-aot/sweep.py
+- TYPE: File
+  VALUE: examples/native-aot/profile.md

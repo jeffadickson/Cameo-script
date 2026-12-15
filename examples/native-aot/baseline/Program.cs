@@ -2,18 +2,24 @@ using System.Diagnostics;
 using System.Globalization;
 using CameoNative;
 
-// Match the Python workload, including fresh engine, checking and disposal on each call.
+// Match the Python workload. Include preparation in the first latency measurement.
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 byte[] source = File.ReadAllBytes(args[0]);
-int iterations = int.Parse(args[1]);
+int iterations = int.Parse(args[^1]);
+long start = Stopwatch.GetTimestamp();
+using var prepared = args.Contains("--prepared") ? Prepare() : null;
+Prepared Prepare()
+{
+    var (program, _, detail) = Prepared.Create(source, false);
+    return program ?? throw new InvalidOperationException(detail);
+}
 double Run()
 {
-    var (status, number, error) = Evaluation.Run(source);
+    var (status, number, error) = prepared == null ? Evaluation.Run(source) : prepared.Invoke([]);
     if (status != 0) throw new InvalidOperationException(error);
     return number;
 }
 
-long start = Stopwatch.GetTimestamp();
 double first = Run();
 Console.WriteLine($"{first:R} {Stopwatch.GetElapsedTime(start).TotalMilliseconds:R}");
 Console.Out.Flush();

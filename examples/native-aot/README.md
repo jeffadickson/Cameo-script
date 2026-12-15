@@ -2,8 +2,8 @@
 
 [Benchmark results and verification](measurements.md)
 
-This proof of concept runs **trusted scripts** in a fresh, checked hermetic
-Cameo VM for each call. The native library includes the source compiler,
+This proof of concept runs **trusted scripts** in a checked hermetic
+Cameo VM. Use `run` for fresh state or `compile` for repeated work. The native library includes the source compiler,
 bytecode interpreter and SharpUnits. Python needs only [ctypes](https://docs.python.org/3/library/ctypes.html)
 and the platform library. The managed reference program needs .NET 11.
 
@@ -17,11 +17,41 @@ print(f"{watts:g} W")  # 3 W
 
 Read [power.cameo](power.cameo) as UTF-8 bytes and pass them to `run` for
 a 9 W calculation. It uses a function, zero-based list and a Unicode check.
-Each call includes parsing, checking, bytecode compilation, execution and disposal.
+Each `run` includes parsing, checking, bytecode compilation, execution and disposal.
 The IL JIT is disabled. Assembly loading, arbitrary .NET host registration,
 HDF5, async I/O, general object exchange and untrusted execution are outside
 this experiment. The VM step limit is one million. It does not bound parsing,
 native functions, allocations or elapsed time.
+
+## Compile once for repeated calls
+
+```python
+from pathlib import Path
+
+with cameo.compile(Path("power.cameo").read_bytes()) as power:
+    print(power(), power())  # 9.0 9.0
+
+with cameo.compile(Path("watts.cameo").read_bytes(), function=True) as watts:
+    print(watts(12, 250), watts(12, 500))  # 3.0 6.0
+```
+
+The first form checks and compiles the script once. Each call runs the chunk
+with new locals in the same VM. The second form runs the module once and
+keeps its returned function. Use fixed-arity `number` parameters and supply
+all arguments as binary64 numbers. [watts.cameo](watts.cameo) attaches
+volts and milliamperes inside the script so SharpUnits checks the equation.
+Both forms require exactly one numeric result per call.
+
+Use a separate context per thread. Always exit the context or call `close()`
+on its creating thread. Closing twice from Python is harmless. Each prepared
+program has its own VM. Globals and captured state can persist across calls,
+including mutations made before a runtime error. Each invocation resets the
+step budget. Close and prepare again to discard state. No implicit script
+cache or cross-thread VM sharing is used.
+
+Add `--prepared` to the benchmark commands below to measure all four modes.
+The first result includes preparation. See [the native profile](profile.md)
+for measured allocation, latency and instruction counts.
 
 ## Build and run
 
@@ -62,14 +92,24 @@ python3 -B examples/native-aot/benchmark.py "$out/native/libCameoNative.so" "$ou
 ## ABI and limitations
 
 The [shared library](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/libraries)
-must stay loaded for the process lifetime. Both functions use cdecl.
+must stay loaded for the process lifetime. All functions use cdecl.
 
 ```c
 #include <stdint.h>
 int32_t cameo_eval_v1(const uint8_t *source, int32_t length, double *result,
                       uint8_t *error, int32_t capacity);
 int64_t cameo_allocated_v1(void);
+int32_t cameo_prepare_v1(const uint8_t *source, int32_t length, int32_t function,
+                         int64_t *handle, uint8_t *error, int32_t capacity);
+int32_t cameo_invoke_v1(int64_t handle, const double *arguments, int32_t count,
+                        double *result, uint8_t *error, int32_t capacity);
+int32_t cameo_close_v1(int64_t handle);
 ```
+
+Use function mode 0 for a chunk or 1 for a returned function. A successful
+prepare writes a new opaque handle. Invoke and close it only on that thread.
+The argument pointer may be null when count is zero. Status 6 indicates
+an unknown, closed or foreign-thread handle. Close releases the VM.
 
 Pass distinct, valid, caller-owned buffers for the whole call. Source lengths
 are in bytes. The non-null error buffer must have at least one byte and receives
@@ -79,7 +119,7 @@ argument or UTF-8, 2 compilation failure, 3 runtime failure or abort, 4 unexpect
 result shape and 5 unexpected host failure. The Python wrapper raises
 `CameoError` with a `status` attribute. Return one number. Integer values beyond
 the binary64 exact integer range can lose precision. A quantity must first be
-converted to the desired unit and reduced to its numeric value. The second
+converted to the desired unit and reduced to its numeric value. The allocation
 export measures managed bytes allocated on the current thread for benchmarking.
 
 The compiler emits typed JSON and CSV schemas using `JsonEncodedText` because

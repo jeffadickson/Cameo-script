@@ -547,3 +547,18 @@ except CameoError as error:
 Cameo checks the units before Python receives a float. Keep the quantity
 intact through the calculation and choose the output unit in the script.
 [The two-load script](../examples/native-aot/power.cameo) returns 9 W.
+
+When many measurements use the same calculation, check and compile once.
+[watts.cameo](../examples/native-aot/watts.cameo) accepts volts and
+milliamperes and returns watts.
+
+```python
+from pathlib import Path
+
+with cameo.compile(Path("watts.cameo").read_bytes(), function=True) as watts:
+    for current_ma in (125, 250, 500):
+        print(watts(12, current_ma))  # 1.5, 3.0, 6.0
+```
+
+The context owns a private VM. Use it on the creating thread. Captured
+variables persist until the context closes.

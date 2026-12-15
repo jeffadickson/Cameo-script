@@ -27,22 +27,25 @@ def peak_bytes():
 
 
 if __name__ == "__main__":
-    library, script, count = sys.argv[1:]
+    library, script, *options, count = sys.argv[1:]
     iterations = int(count)
     source = Path(script).read_bytes()
     # Include the shared-library load in launch latency, outside first evaluation.
     cameo = Cameo(library)
     start = time.perf_counter_ns()
-    first = cameo.run(source)
+    program = cameo.compile(source) if "--prepared" in options else None
+    first = program() if program else cameo.run(source)
     print(first, (time.perf_counter_ns() - start) / 1e6, flush=True)
     if iterations:
         for _ in range(50):
-            cameo.run(source)
+            program() if program else cameo.run(source)
         total = 0.0
         before = cameo.allocated()
         start = time.perf_counter_ns()
         for _ in range(iterations):
-            total += cameo.run(source)
+            total += program() if program else cameo.run(source)
         elapsed = time.perf_counter_ns() - start
         allocated = cameo.allocated() - before
         print(total, elapsed / iterations / 1e3, allocated / iterations, peak_bytes())
+    if program:
+        program.close()

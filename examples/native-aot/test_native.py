@@ -1,5 +1,6 @@
 """Exercise the published shared library from CPython, including the failure ABI."""
 import ctypes as ct
+from concurrent.futures import ThreadPoolExecutor
 import random
 import sys
 import unittest
@@ -12,6 +13,81 @@ class NativeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.host = Cameo(library)
+
+    def test_prepared_power(self):
+        source = Path(__file__).with_name("power.cameo").read_bytes()
+        with self.host.compile(source) as program:
+            for _ in range(25):
+                self.assertEqual(program(), 9.0)
+            with self.assertRaises(CameoError) as error:
+                program(4)
+            self.assertEqual(error.exception.status, 1)
+        program.close()
+        with self.assertRaises(CameoError) as error:
+            program()
+        self.assertEqual(error.exception.status, 6)
+
+    def test_varying_inputs(self):
+        source = Path(__file__).with_name("watts.cameo").read_bytes()
+        rng = random.Random(15122026)
+        with self.host.compile(source, function=True) as watts:
+            for _ in range(128):
+                v, ma = rng.randrange(1, 51), rng.randrange(5000)
+                self.assertAlmostEqual(watts(v, ma), v * ma / 1000, delta=1e-12)
+            with self.assertRaises(CameoError) as error:
+                watts(12)
+            self.assertEqual(error.exception.status, 1)
+            self.assertEqual(watts(12, 250), 3)
+
+    def test_recovery_and_step_limit(self):
+        with self.host.compile("""
+            fn apply(x: number) -> number {
+                if x < 0 { error("negative") }
+                if x == 0 { while true {} }
+                return x * 2
+            }
+            return apply
+        """, function=True) as apply:
+            for x in (-1, 0, 0):
+                with self.assertRaises(CameoError) as error:
+                    apply(x)
+                self.assertEqual(error.exception.status, 3)
+                self.assertEqual(apply(21), 42)
+
+    def test_reject_bad_preparation(self):
+        for source, status in [(b"\xff", 1), ("return (", 2), ('error("oops")', 3),
+                               ("return 1", 4), ("fn text(s: string) -> number { return 1 } return text", 4),
+                               ("return (12V + 1A).value", 2)]:
+            with self.subTest(source=source):
+                with self.assertRaises(CameoError) as error:
+                    self.host.compile(source, function=True)
+                self.assertEqual(error.exception.status, status)
+
+    def test_captured_state_is_private(self):
+        source = """
+            var n = 0
+            fn next(x: number) -> number {
+                n = n + 1
+                return x + n
+            }
+            return next
+        """
+        with self.host.compile(source, function=True) as a, self.host.compile(source, function=True) as b:
+            self.assertEqual([a(3), a(3), b(3)], [4, 5, 4])
+
+    def test_independent_owners(self):
+        def worker(foreign):
+            with self.assertRaises(CameoError) as error:
+                foreign()
+            self.assertEqual(error.exception.status, 6)
+            with self.assertRaises(CameoError):
+                foreign.close()
+            with self.host.compile("return 99") as local:
+                return local()
+
+        with self.host.compile("return 42") as program, ThreadPoolExecutor(2) as pool:
+            self.assertEqual(list(pool.map(worker, [program, program])), [99, 99])
+            self.assertEqual(program(), 42)
 
     def test_power(self):
         self.assertEqual(self.host.run('return (12V * 250mA).in_unit("W").value'), 3.0)

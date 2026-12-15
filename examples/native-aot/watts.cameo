@@ -1,0 +1,9 @@
+// Python supplies SI volts and milliamperes as numbers. Attach units at the boundary.
+// Resolve fixed unit literals once when the module is prepared.
+let volt = 1V
+let milliamp = 1mA
+
+fn watts(volts: number, milliamps: number) -> number {
+    return (volts * volt * milliamps * milliamp).in_unit("W").value
+}
+return watts
