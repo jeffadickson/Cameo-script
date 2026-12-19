@@ -21,6 +21,8 @@
     <InternalsVisibleTo Include="Cameo.Hdf5" />
     <InternalsVisibleTo Include="Cameo.Units" />
     <InternalsVisibleTo Include="Cameo.SafeNumerics" />
+    <InternalsVisibleTo Include="Cameo.Jaq" />
+    <InternalsVisibleTo Include="Cameo.Jaq.Tests" />
     <InternalsVisibleTo Include="Cameo.Tests" />
   </ItemGroup>
   <!-- Keep the image private to this configuration and target framework. -->
@@ -37,4 +39,7 @@
       <FileWrites Include="$(IntermediateOutputPath)prelude.bin" />
     </ItemGroup>
   </Target>
+  <ItemGroup>
+    <PackageReference Include="System.Numerics.Tensors" Version="11.0.0" />
+  </ItemGroup>
 </Project>

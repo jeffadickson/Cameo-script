@@ -535,6 +535,18 @@ global record FloatArray
    median: function(self): number
    quantile: function(self, number): number
    dot: function(self, FloatArray): number
+   dotSimd: function(self, FloatArray): number
+   sumSimd: function(self): number
+   norm: function(self): number
+   sumOfSquares: function(self): number
+   cosineSimilarity: function(self, FloatArray): number
+   distance: function(self, FloatArray): number
+   softmax: function(self): FloatArray
+   sigmoid: function(self): FloatArray
+   tanh: function(self): FloatArray
+   relu: function(self): FloatArray
+   normalize: function(self): FloatArray
+   fma: function(self, FloatArray | number, FloatArray | number): FloatArray
 
    addInPlace: function(self, FloatArray | number): FloatArray
    subInPlace: function(self, FloatArray | number): FloatArray

@@ -320,6 +320,15 @@ public sealed partial class LuaState
     /// <summary>Number of bytecode steps (loop back-edges and calls) executed under the active <see cref="CameoRuntimeOptions.MaxSteps"/> budget.</summary>
     public long StepsExecuted => StepBudget > 0 ? Math.Max(0, StepBudget - _stepsRemaining) : 0;
 
+    internal long StepsRemaining => _stepsRemaining;
+
+    internal void ConsumeSteps(long steps)
+    {
+        if (StepBudget <= 0 || steps <= 0) return;
+        _stepsRemaining -= steps;
+        if (_stepsRemaining <= 0) CheckAbortOrStep();
+    }
+
     internal void ResetStepBudget() => _stepsRemaining = StepBudget > 0 ? StepBudget : long.MaxValue;
 
     /// <summary>Optional hook registered by <c>Cameo.Jit</c> for automatic hot-function compilation.</summary>

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>preview</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <JaqNetDir Condition="'$(JaqNetDir)' == ''">../../../JaqNet</JaqNetDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Cameo.Jaq.Tests" />
+    <ProjectReference Include="../Cameo.Runtime/Cameo.Runtime.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(JaqNetPackageVersion)' == ''">
+    <ProjectReference Include="$(JaqNetDir)/src/JaqNet/JaqNet.csproj" />
+    <ProjectReference Include="$(JaqNetDir)/src/JaqNet.Formats/JaqNet.Formats.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(JaqNetPackageVersion)' != ''">
+    <PackageReference Include="JaqNet" Version="$(JaqNetPackageVersion)" />
+    <PackageReference Include="JaqNet.Formats" Version="$(JaqNetPackageVersion)" />
+  </ItemGroup>
+</Project>
