@@ -29,11 +29,31 @@ public sealed partial class CameoConfig
         {
             // Publish exactly what JsonSchema.Net evaluated. Bound the extra
             // retained schema text per snapshot, including embedded defaults.
-            Json = instance.GetRawText();
+            Json = Letters(instance.GetRawText());
             if (contract.Length <= 4096 && Encoding.UTF8.GetByteCount(Json) <= ConfigSource.MaxInputBytes)
                 validatedContract = contract;
         }
-        else Json = Canonical(source.Root)!.ToJsonString();
+        else Json = Letters(Canonical(source.Root)!.ToJsonString());
+    }
+
+    // Write letters outside ASCII as themselves instead of \u escapes. Control characters,
+    // line separators, lone surrogates and the HTML-sensitive ASCII characters stay escaped.
+    internal static string Letters(string json)
+    {
+        if (!json.Contains("\\u", StringComparison.Ordinal)) return json;
+        var text = new StringBuilder(json.Length);
+        for (int i = 0; i < json.Length; i++)
+        {
+            if (json[i] != '\\') { text.Append(json[i]); continue; }
+            int first = Unit(i), second = char.IsHighSurrogate((char)Math.Max(0, first)) ? Unit(i + 6) : -1;
+            if (second >= 0 && char.IsLowSurrogate((char)second)) { text.Append((char)first).Append((char)second); i += 11; }
+            else if (first >= 0xA0 && !char.IsSurrogate((char)first) && first is not (0x2028 or 0x2029)) { text.Append((char)first); i += 5; }
+            else text.Append(json[i]).Append(json[++i]);
+        }
+        return text.ToString();
+
+        int Unit(int at) => at + 6 <= json.Length && json[at] == '\\' && json[at + 1] == 'u' &&
+            ushort.TryParse(json.AsSpan(at + 2, 4), System.Globalization.NumberStyles.AllowHexSpecifier, null, out ushort value) ? value : -1;
     }
 
     private static bool IsOrdered(JsonElement node)
@@ -84,7 +104,7 @@ public sealed partial class CameoConfig
             throw Failure("A configuration must evaluate successfully and return exactly one record");
         try
         {
-            string json = engine.State.Call(encode, done.Values[0])[0].AsString;
+            string json = LuaText.Decode(engine.State.Call(encode, done.Values[0])[0].AsString);
             return ConfigSource.Parse(list && json.StartsWith('[') ? "{\"r\":" + json + "}" : json, file);
         }
         catch (Exception ex) when (ex is LuaException or LuaAbortException or InvalidOperationException)

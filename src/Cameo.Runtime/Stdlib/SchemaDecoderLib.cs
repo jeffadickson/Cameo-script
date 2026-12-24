@@ -14,7 +14,7 @@ internal static class SchemaDecoderLib
 {
     internal static int DecodeJsonAs(ref CallContext c)
     {
-        string text = c.CheckString(0);
+        string text = c.CheckText(0);
         string schemaJson = c.CheckString(1);
         LuaState L = c.L;
 
@@ -39,7 +39,7 @@ internal static class SchemaDecoderLib
 
     internal static int DecodeCsvAs(ref CallContext c)
     {
-        string text = c.CheckString(0);
+        string text = c.CheckText(0);
         string schemaJson = c.CheckString(1);
         LuaState L = c.L;
 
@@ -82,7 +82,7 @@ internal static class SchemaDecoderLib
                 {
                     if (opt || IsOptionalSchema(ftype))
                     {
-                        rec.SetStr(fname, Value.Nil);
+                        rec.SetStr(LuaText.Encode(fname), Value.Nil);
                         continue;
                     }
                     return c.Return(ResultLib.CreateValue(L, false, Value.FromTable(
@@ -92,7 +92,7 @@ internal static class SchemaDecoderLib
                 string cell = cells[colIdx];
                 if (!TryDecodeCsvCell(cell, ftype, path, out Value parsed, out Table? err))
                     return c.Return(ResultLib.CreateValue(L, false, Value.FromTable(err!)));
-                rec.SetStr(fname, parsed);
+                rec.SetStr(LuaText.Encode(fname), parsed);
             }
             if (isReadonly) CollectionsLib.FreezeValue(Value.FromTable(rec), new HashSet<object>(ReferenceEqualityComparer.Instance));
             list.Items.Add(Value.FromTable(rec));
@@ -265,7 +265,7 @@ internal static class SchemaDecoderLib
                         {
                             if (opt || IsOptionalSchema(ftype))
                             {
-                                rec.SetStr(fname, Value.Nil);
+                                rec.SetStr(LuaText.Encode(fname), Value.Nil);
                                 continue;
                             }
                             err = MakeError("missing_field", path.Append('.').Append(fname), $"missing required field '{fname}'");
@@ -275,7 +275,7 @@ internal static class SchemaDecoderLib
                         if (!TryDecodeJsonElement(L, propVal, ftype, path, out Value fv, out err))
                             return false;
                         path.Length = parent;
-                        rec.SetStr(fname, fv);
+                        rec.SetStr(LuaText.Encode(fname), fv);
                     }
                     if (ro) CollectionsLib.FreezeValue(Value.FromTable(rec), new HashSet<object>(ReferenceEqualityComparer.Instance));
                     val = Value.FromTable(rec);

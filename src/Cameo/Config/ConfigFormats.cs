@@ -131,7 +131,11 @@ public static partial class ConfigFormats
             string text = format switch
             {
                 "toml" => TomlSerializer.Serialize((TomlTable)data),
-                "yaml" => new SerializerBuilder().WithQuotingNecessaryStrings().Build().Serialize(data),
+                // YamlDotNet escapes characters beyond U+FFFF, such as emoji; write them as themselves.
+                "yaml" => System.Text.RegularExpressions.Regex.Replace(
+                    new SerializerBuilder().WithQuotingNecessaryStrings().Build().Serialize(data),
+                    @"(?<!\\)((?:\\\\)*)\\U([0-9A-F]{8})", m => int.Parse(m.Groups[2].ValueSpan, System.Globalization.NumberStyles.HexNumber) is > 0xFFFF and <= 0x10FFFF and int scalar
+                        ? m.Groups[1].Value + char.ConvertFromUtf32(scalar) : m.Value),
                 _ => throw ConfigSchema.Invalid("Expected json, yaml, toml or header")
             };
             if (!JsonNode.DeepEquals(JsonNode.Parse(model.Json), Parse(text, "export." + format).Root))

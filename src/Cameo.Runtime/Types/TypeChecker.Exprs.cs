@@ -1981,7 +1981,7 @@ public sealed partial class TypeChecker
     // Schema names are JSON string literals. Encode directly so Native AOT does not
     // need reflection-based serializer metadata when lowering json/csv.decodeAs<T>.
     private static string SchemaString(string value) =>
-        "\"" + System.Text.Json.JsonEncodedText.Encode(value).ToString() + "\"";
+        "\"" + System.Text.Json.JsonEncodedText.Encode(LuaText.Decode(value)).ToString() + "\"";
 
     private string SerializeDecodeSchema(TType t, HashSet<RecordType> visiting)
     {
