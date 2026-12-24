@@ -274,4 +274,83 @@ public class FloatArrayTests
         Assert.True(r[2].AsBool && r[3].AsBool);
         Assert.False(r[4].AsBool);
     }
+
+    [Fact]
+    public void Tensor_primitives_methods_work_on_normal_empty_zero_frozen_and_hermetic_arrays()
+    {
+        using var engine = CameoEngine.CreateHermetic();
+        Value[] r = engine.RunString("""
+            let a = FloatArray.from([3.0, 4.0])
+            let b = FloatArray.from([6.0, 8.0])
+            let z = FloatArray.from([0.0, 0.0, 0.0])
+            let e = FloatArray.new(0)
+            let v = FloatArray.from([-2.0, 0.0, 3.0])
+            let frozen = FloatArray.from([1.0, 2.0, 3.0])
+            freeze(frozen)
+            return a.norm(),
+                   a.sumOfSquares(),
+                   a.sumSimd(),
+                   a.dotSimd(b),
+                   a.cosineSimilarity(b),
+                   a.distance(b),
+                   a.normalize(),
+                   z.normalize(),
+                   e.norm(),
+                   e.sumOfSquares(),
+                   e.sumSimd(),
+                   e.dotSimd(e),
+                   e.cosineSimilarity(e),
+                   e.distance(e),
+                   v.relu(),
+                   v.sigmoid(),
+                   v.tanh(),
+                   FloatArray.from([1.0, 2.0, 3.0]).softmax().sum(),
+                   a.fma(b, FloatArray.from([1.0, 2.0])),
+                   a.fma(b, 5.0),
+                   a.fma(2.0, FloatArray.from([1.0, 2.0])),
+                   a.fma(2.0, 5.0),
+                   frozen.norm(),
+                   (2.0 * a - 1.0),
+                   (12.0 / a)
+            """);
+
+        Assert.Equal(5.0, r[0].N, 10);
+        Assert.Equal(25.0, r[1].N, 10);
+        Assert.Equal(7.0, r[2].N, 10);
+        Assert.Equal(50.0, r[3].N, 10);
+        Assert.Equal(1.0, r[4].N, 10);
+        Assert.Equal(5.0, r[5].N, 10);
+        Assert.Equal([0.6, 0.8], Data(r[6]));
+        Assert.Equal([0.0, 0.0, 0.0], Data(r[7]));
+        Assert.Equal(0.0, r[8].N);
+        Assert.Equal(0.0, r[9].N);
+        Assert.Equal(0.0, r[10].N);
+        Assert.Equal(0.0, r[11].N);
+        Assert.Equal(0.0, r[12].N);
+        Assert.Equal(0.0, r[13].N);
+        Assert.Equal([0.0, 0.0, 3.0], Data(r[14]));
+        Assert.Equal(1.0 / (1.0 + Math.Exp(2.0)), Data(r[15])[0], 10);
+        Assert.Equal(0.5, Data(r[15])[1], 10);
+        Assert.Equal(Math.Tanh(3.0), Data(r[16])[2], 10);
+        Assert.Equal(1.0, r[17].N, 10);
+        Assert.Equal([19.0, 34.0], Data(r[18]));
+        Assert.Equal([23.0, 37.0], Data(r[19]));
+        Assert.Equal([7.0, 10.0], Data(r[20]));
+        Assert.Equal([11.0, 13.0], Data(r[21]));
+        Assert.Equal(Math.Sqrt(14.0), r[22].N, 10);
+        Assert.Equal([5.0, 7.0], Data(r[23]));
+        Assert.Equal([4.0, 3.0], Data(r[24]));
+    }
+
+    [Theory]
+    [InlineData("return FloatArray.new(2):dotSimd(FloatArray.new(3))", "different lengths")]
+    [InlineData("return FloatArray.new(2):cosineSimilarity(FloatArray.new(3))", "different lengths")]
+    [InlineData("return FloatArray.new(2):distance(FloatArray.new(3))", "different lengths")]
+    [InlineData("return FloatArray.new(2):fma(FloatArray.new(3), 1)", "different lengths")]
+    [InlineData("return FloatArray.new(2):fma(1, FloatArray.new(3))", "different lengths")]
+    public void Tensor_primitives_reject_mismatched_lengths(string src, string expected)
+    {
+        var ex = Assert.Throws<LuaException>(() => Run(src));
+        Assert.Contains(expected, ex.Message, StringComparison.Ordinal);
+    }
 }

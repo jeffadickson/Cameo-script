@@ -1,5 +1,5 @@
 using System.Buffers.Binary;
-using System.Numerics;
+using System.Numerics.Tensors;
 using System.Runtime.InteropServices;
 using Cameo.Runtime.Vm;
 
@@ -41,7 +41,7 @@ public static class FloatArrayLib
 {
     public static void Open(LuaState L)
     {
-        var lib = Table.Library(37);
+        var lib = Table.Library(49);
         L.Register(lib, "new", static (ref CallContext c) =>
         {
             int n = CheckLength(ref c, 0);
@@ -144,12 +144,23 @@ public static class FloatArrayLib
         L.RegisterInstance<FloatArray>(m, "tobytes", ToBytes);
 
         // element-wise maths, each returning a new array
-        L.RegisterInstance<FloatArray>(m, "abs", static (ref CallContext c) => Map(ref c, Math.Abs));
-        L.RegisterInstance<FloatArray>(m, "sqrt", static (ref CallContext c) => Map(ref c, Math.Sqrt));
+        L.RegisterInstance<FloatArray>(m, "abs", static (ref CallContext c) => MapSpan(ref c, static (a, r) => TensorPrimitives.Abs(a, r)));
+        L.RegisterInstance<FloatArray>(m, "sqrt", static (ref CallContext c) => MapSpan(ref c, static (a, r) => TensorPrimitives.Sqrt(a, r)));
         L.RegisterInstance<FloatArray>(m, "sin", static (ref CallContext c) => Map(ref c, Math.Sin));
         L.RegisterInstance<FloatArray>(m, "cos", static (ref CallContext c) => Map(ref c, Math.Cos));
         L.RegisterInstance<FloatArray>(m, "exp", static (ref CallContext c) => Map(ref c, Math.Exp));
         L.RegisterInstance<FloatArray>(m, "log", static (ref CallContext c) => Map(ref c, Math.Log));
+        L.RegisterInstance<FloatArray>(m, "softmax", static (ref CallContext c) => MapSpan(ref c, static (a, r) => TensorPrimitives.SoftMax(a, r)));
+        L.RegisterInstance<FloatArray>(m, "sigmoid", static (ref CallContext c) => MapSpan(ref c, static (a, r) => TensorPrimitives.Sigmoid(a, r)));
+        L.RegisterInstance<FloatArray>(m, "tanh", static (ref CallContext c) => MapSpan(ref c, static (a, r) => TensorPrimitives.Tanh(a, r)));
+        L.RegisterInstance<FloatArray>(m, "relu", static (ref CallContext c) => MapSpan(ref c, static (a, r) => TensorPrimitives.Max(a, 0.0, r)));
+        L.RegisterInstance<FloatArray>(m, "normalize", static (ref CallContext c) => MapSpan(ref c, static (a, r) =>
+        {
+            double norm = TensorPrimitives.Norm(a);
+            if (norm == 0.0) r.Clear();
+            else TensorPrimitives.Divide(a, norm, r);
+        }));
+        L.RegisterInstance<FloatArray>(m, "fma", Fma);
         L.RegisterInstance<FloatArray>(m, "clamp", static (ref CallContext c) =>
         {
             double[] a = Check(ref c, 0).Data;
@@ -175,6 +186,11 @@ public static class FloatArrayLib
 
         // reductions
         L.RegisterInstance<FloatArray>(m, "sum", static (ref CallContext c) => c.Return(Sum(Check(ref c, 0).Data)));
+        L.RegisterInstance<FloatArray>(m, "sumSimd", static (ref CallContext c) =>
+        {
+            double[] a = Check(ref c, 0).Data;
+            return c.Return(a.Length == 0 ? 0.0 : TensorPrimitives.Sum(a));
+        });
         L.RegisterInstance<FloatArray>(m, "mean", static (ref CallContext c) =>
         {
             double[] a = NonEmpty(ref c);
@@ -186,6 +202,16 @@ public static class FloatArrayLib
         {
             double[] a = NonEmpty(ref c);
             return c.Return(Math.Sqrt(Dot(a, a) / a.Length));
+        });
+        L.RegisterInstance<FloatArray>(m, "norm", static (ref CallContext c) =>
+        {
+            double[] a = Check(ref c, 0).Data;
+            return c.Return(a.Length == 0 ? 0.0 : TensorPrimitives.Norm(a));
+        });
+        L.RegisterInstance<FloatArray>(m, "sumOfSquares", static (ref CallContext c) =>
+        {
+            double[] a = Check(ref c, 0).Data;
+            return c.Return(a.Length == 0 ? 0.0 : TensorPrimitives.SumOfSquares(a));
         });
         // variance(a): population variance (divides by n)
         L.RegisterInstance<FloatArray>(m, "variance", static (ref CallContext c) =>
@@ -200,6 +226,24 @@ public static class FloatArrayLib
             double[] a = Check(ref c, 0).Data, b = Check(ref c, 1).Data;
             if (a.Length != b.Length) throw c.ArgError(1, $"arrays have different lengths ({a.Length} and {b.Length})");
             return c.Return(Dot(a, b));
+        });
+        L.RegisterInstance<FloatArray>(m, "dotSimd", static (ref CallContext c) =>
+        {
+            double[] a = Check(ref c, 0).Data, b = Check(ref c, 1).Data;
+            if (a.Length != b.Length) throw c.ArgError(1, $"arrays have different lengths ({a.Length} and {b.Length})");
+            return c.Return(a.Length == 0 ? 0.0 : TensorPrimitives.Dot(a, b));
+        });
+        L.RegisterInstance<FloatArray>(m, "cosineSimilarity", static (ref CallContext c) =>
+        {
+            double[] a = Check(ref c, 0).Data, b = Check(ref c, 1).Data;
+            if (a.Length != b.Length) throw c.ArgError(1, $"arrays have different lengths ({a.Length} and {b.Length})");
+            return c.Return(a.Length == 0 ? 0.0 : TensorPrimitives.CosineSimilarity(a, b));
+        });
+        L.RegisterInstance<FloatArray>(m, "distance", static (ref CallContext c) =>
+        {
+            double[] a = Check(ref c, 0).Data, b = Check(ref c, 1).Data;
+            if (a.Length != b.Length) throw c.ArgError(1, $"arrays have different lengths ({a.Length} and {b.Length})");
+            return c.Return(a.Length == 0 ? 0.0 : TensorPrimitives.Distance(a, b));
         });
         L.RegisterInstance<FloatArray>(m, "std", static (ref CallContext c) =>
         {
@@ -337,6 +381,41 @@ public static class FloatArrayLib
         return Ret(ref c, r);
     }
 
+    private delegate void SpanUnaryOp(ReadOnlySpan<double> src, Span<double> dst);
+
+    private static int MapSpan(ref CallContext c, SpanUnaryOp op)
+    {
+        double[] a = Check(ref c, 0).Data;
+        if (a.Length == 0) return Ret(ref c, Array.Empty<double>());
+        var r = new double[a.Length];
+        op(a, r);
+        return Ret(ref c, r);
+    }
+
+    private static int Fma(ref CallContext c)
+    {
+        double[] a = Check(ref c, 0).Data;
+        FloatArray? mb = c[1].O as FloatArray;
+        double mk = 0;
+        if (mb is null && !Number(c[1], out mk)) throw c.TypeError(1, "FloatArray or number");
+        FloatArray? ab = c[2].O as FloatArray;
+        double ak = 0;
+        if (ab is null && !Number(c[2], out ak)) throw c.TypeError(2, "FloatArray or number");
+        if (mb is not null && mb.Length != a.Length) throw c.ArgError(1, $"arrays have different lengths ({a.Length} and {mb.Length})");
+        if (ab is not null && ab.Length != a.Length) throw c.ArgError(2, $"arrays have different lengths ({a.Length} and {ab.Length})");
+        if (a.Length == 0) return Ret(ref c, Array.Empty<double>());
+        var r = new double[a.Length];
+        if (mb is not null && ab is not null) TensorPrimitives.MultiplyAdd(a, mb.Data, ab.Data, r);
+        else if (mb is not null) TensorPrimitives.MultiplyAdd(a, mb.Data, ak, r);
+        else if (ab is not null) TensorPrimitives.MultiplyAdd(a, mk, ab.Data, r);
+        else
+        {
+            TensorPrimitives.Multiply(a, mk, r);
+            TensorPrimitives.Add(r, ak, r);
+        }
+        return Ret(ref c, r);
+    }
+
     private static int Extreme(ref CallContext c, bool min)
     {
         double[] a = NonEmpty(ref c);
@@ -350,43 +429,34 @@ public static class FloatArrayLib
 
     private enum Op { Add, Sub, Mul, Div }
 
-    // Element-wise a op b with Vector<double> (the JIT turns this into AVX/NEON), then a scalar tail.
+    // Element-wise a op b via System.Numerics.Tensors.TensorPrimitives (0-ULP IEEE-754 SIMD).
     private static void Apply(Op op, ReadOnlySpan<double> a, ReadOnlySpan<double> b, Span<double> r)
     {
-        int i = 0, w = Vector<double>.Count;
-        if (Vector.IsHardwareAccelerated)
+        switch (op)
         {
-            for (; i <= a.Length - w; i += w)
-            {
-                var x = new Vector<double>(a.Slice(i));
-                var y = new Vector<double>(b.Slice(i));
-                (op switch { Op.Add => x + y, Op.Sub => x - y, Op.Mul => x * y, _ => x / y }).CopyTo(r.Slice(i));
-            }
+            case Op.Add: TensorPrimitives.Add(a, b, r); break;
+            case Op.Sub: TensorPrimitives.Subtract(a, b, r); break;
+            case Op.Mul: TensorPrimitives.Multiply(a, b, r); break;
+            default: TensorPrimitives.Divide(a, b, r); break;
         }
-        for (; i < a.Length; i++)
-            r[i] = op switch { Op.Add => a[i] + b[i], Op.Sub => a[i] - b[i], Op.Mul => a[i] * b[i], _ => a[i] / b[i] };
     }
 
     private static void Apply(Op op, ReadOnlySpan<double> a, double k, Span<double> r)
     {
-        int i = 0, w = Vector<double>.Count;
-        if (Vector.IsHardwareAccelerated)
+        switch (op)
         {
-            var y = new Vector<double>(k);
-            for (; i <= a.Length - w; i += w)
-            {
-                var x = new Vector<double>(a.Slice(i));
-                (op switch { Op.Add => x + y, Op.Sub => x - y, Op.Mul => x * y, _ => x / y }).CopyTo(r.Slice(i));
-            }
+            case Op.Add: TensorPrimitives.Add(a, k, r); break;
+            case Op.Sub: TensorPrimitives.Subtract(a, k, r); break;
+            case Op.Mul: TensorPrimitives.Multiply(a, k, r); break;
+            default: TensorPrimitives.Divide(a, k, r); break;
         }
-        for (; i < a.Length; i++)
-            r[i] = op switch { Op.Add => a[i] + k, Op.Sub => a[i] - k, Op.Mul => a[i] * k, _ => a[i] / k };
     }
 
     // number op array, for the two operators that do not commute
     private static void ApplyReversed(Op op, double k, ReadOnlySpan<double> a, Span<double> r)
     {
-        for (int i = 0; i < a.Length; i++) r[i] = op == Op.Sub ? k - a[i] : k / a[i];
+        if (op == Op.Sub) TensorPrimitives.Subtract(k, a, r);
+        else TensorPrimitives.Divide(k, a, r);
     }
 
     private static double Sum(ReadOnlySpan<double> a)

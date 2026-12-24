@@ -199,6 +199,15 @@ public static class JsonLib
         }
     }
 
+    internal static Value GetNullSentinel(LuaState L) =>
+        L.JsonShared is Shared s ? Value.FromTable(s.Null) : Value.Nil;
+
+    internal static bool IsNullSentinel(LuaState L, in Value v) =>
+        L.JsonShared is Shared s && v.O is Table t && ReferenceEquals(t, s.Null);
+
+    internal static Table? GetArrayMeta(LuaState L) =>
+        (L.JsonShared as Shared)?.ArrayMeta;
+
     private static string KindName(JsonErrorKind kind) => kind switch
     {
         JsonErrorKind.Syntax => "syntax",

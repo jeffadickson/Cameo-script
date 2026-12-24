@@ -62,4 +62,13 @@ for job in "$managed" "$examples" "$other"; do
   wait "$job" || status=1
 done
 if (( status )); then exit "$status"; fi
+
+echo "== Cameo.Jaq optional bridge"
+JAQNET_PATH="${JAQNET_DIR:-$ROOT/../JaqNet}"
+if [ -f "$JAQNET_PATH/src/JaqNet/JaqNet.csproj" ]; then
+  dotnet test "$ROOT/tests/Cameo.Jaq.Tests/Cameo.Jaq.Tests.csproj" -c Release -p:JaqNetDir="$JAQNET_PATH" --verbosity minimal
+else
+  echo "skipped (JaqNet not found at $JAQNET_PATH)"
+fi
+
 echo "all checks passed"

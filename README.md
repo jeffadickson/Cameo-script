@@ -60,7 +60,7 @@ its independent zero-heap checks.
 - **Scientific & engineering standard libraries**:
   - Native physical unit literals (`2.5V`, `100nF`, `4.7kOhm`, `40mm`) and ISO 80000 compile-time dimension/affine safety (`Cameo.Units` / [SharpUnits](https://github.com/jeffadickson/SharpUnits), including `units.range` and `units.tol`).
   - Checked/saturating/wrapping integers, SIMD batch ops, Q32.32 `Fixed64`, and IEEE 754 `Decimal64`/`Decimal128` (`Cameo.SafeNumerics` / [SharpSafeNumerics](https://github.com/jeffadickson/SharpSafeNumerics)).
-  - `FloatArray` (SIMD vector math, stats, quantiles, 1D interpolation, freeze), HDF5 (`Cameo.Hdf5`), GTKWave `.fst` waveforms (`Cameo.Fst`), and IL JIT tiering (`Cameo.Jit`).
+  - `FloatArray` (SIMD `System.Numerics.Tensors.TensorPrimitives` vector math, activations, `fma`, `cosineSimilarity`, `distance`, `norm`, stats, quantiles, 1D interpolation, freeze), HDF5 (`Cameo.Hdf5`), GTKWave `.fst` waveforms (`Cameo.Fst`), and IL JIT tiering (`Cameo.Jit`).
 - **Hardware & formal verification core (`CAMEO-HL-001..005`)**:
   - Signed arithmetic right shift `>>>` / `>>>=` (across .NET VM, IL JIT, C++20 `Cameo.Embed`/NexRT, and Rust), first-class compile-time-checked arbitrary-width bitvectors `Bv<N>` / `SInt<N>`, hermetic `bit.*` intrinsics (`bv`, `sint`, `bits`, `concat`, `rep`, `zext`, `sext`, `popcnt`, `ashr`, `clz`, `ctz`, `rotl`, `rotr`, `bswap`, `reverse`), declaration `@attributes`, canonical type-checked JSON AST export (`cameo ast [--no-check]`, schema [`docs/schemas/cameo.ast.v1.schema.json`](docs/schemas/cameo.ast.v1.schema.json)), [`formal.d.tl`](src/Cameo.Runtime/Types/prelude/formal.d.tl) temporal/verification prelude, and synchronized Rust crate [`rust/cameo-parser`](rust/cameo-parser) with differential conformance tests.
 - **Structured file I/O & everyday stdlib**:
@@ -84,6 +84,7 @@ its independent zero-heap checks.
 | `src/Cameo.Hdf5` | HDF5 scientific data I/O |
 | `src/Cameo.Units` | Physical units bridge (`external/SharpUnits`) |
 | `src/Cameo.SafeNumerics` | Safe integers, `Fixed64`, `Decimal64`/`128` bridge (`external/SharpSafeNumerics`) |
+| `src/Cameo.Jaq` | Optional `jaq` bridge (adjacent `JAQNET_DIR` / `JaqNet` package; kept outside `Cameo.slnx`) exposing compiled filters, `JaqShaper`, `JaqNet.Formats`, and `JaqLibraries.Linq`/`Tensor` |
 | `src/Cameo.Netlist` | Zero-dependency hierarchical `.spicenet` (`spice.netlist.v3`) IR, dual SHA-256 provenance, polyglot `.spice.svg`, `velosim.netlist.v1`/`rtl.v1`, Circuit JSON & PCB DRC |
 | `src/Cameo.Cosim` | Target-agnostic co-simulation contracts (`ICosimModel`, `CosimHub`, checkpoint/rollback, TCP/NDJSON listeners, DRAM/SPI/I2C/AXI4 behavioral mocks) |
 | `src/Cameo.Netlist.Scripting` | Hermetic Cameo 1.0 + ISO 80000 `SharpUnits` netlist scripting frontend (`net.*`) and `CameoScriptMockModel` |

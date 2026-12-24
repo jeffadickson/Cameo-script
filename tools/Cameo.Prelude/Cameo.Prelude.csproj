@@ -18,4 +18,7 @@
     <EmbeddedResource Include="$(RuntimeSource)/Types/prelude/*.d.tl"
                       LogicalName="Cameo.Runtime.Types.prelude.%(Filename)%(Extension)" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="System.Numerics.Tensors" Version="11.0.0" />
+  </ItemGroup>
 </Project>
