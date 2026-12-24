@@ -33,6 +33,7 @@ internal static class AstWalk
                 foreach (CompClause cl in c.Clauses)
                 {
                     yield return cl.Iterable;
+                    if (cl.Limit != null) yield return cl.Limit;
                     if (cl.Filter != null) yield return cl.Filter;
                 }
                 yield return c.Body;
@@ -44,6 +45,7 @@ internal static class AstWalk
                 foreach (CompClause cl in sc.Clauses)
                 {
                     yield return cl.Iterable;
+                    if (cl.Limit != null) yield return cl.Limit;
                     if (cl.Filter != null) yield return cl.Filter;
                 }
                 yield return sc.Body;
@@ -55,6 +57,7 @@ internal static class AstWalk
                 foreach (CompClause cl in dc.Clauses)
                 {
                     yield return cl.Iterable;
+                    if (cl.Limit != null) yield return cl.Limit;
                     if (cl.Filter != null) yield return cl.Filter;
                 }
                 yield return dc.Key;

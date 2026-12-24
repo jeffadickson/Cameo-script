@@ -92,7 +92,7 @@ print(job.get())
 ```
 
 `fn` follows existing local-function scope: recursion is lexical, names are not
-automatically exported or forward-hoisted. Parameters and returns use existing
+automatically exported. Bodies may use top-level functions defined further down; statements may not. Parameters and returns use existing
 types, with `->` introducing return annotations. Multi-step functions retain
 ordinary checking rules; expression-function inference is not silently applied.
 Annotate named functions that return values with `-> type` (or a return list);

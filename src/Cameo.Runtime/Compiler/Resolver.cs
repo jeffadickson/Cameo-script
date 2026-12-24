@@ -15,6 +15,8 @@ internal sealed class LocalSym
     public bool IsCameoLet;
     /// <summary>Assigned after its declaration.</summary>
     public bool Reassigned;
+    /// <summary>Top-level Cameo function used by a function above its definition: its box exists from the start of the file.</summary>
+    public bool Forward;
     public LocalSym(string name, FuncInfo owner) { Name = name; Owner = owner; }
 }
 
@@ -26,6 +28,8 @@ internal sealed class FuncInfo
     /// <summary>Variables of enclosing functions used by this function, in upvalue-index order.</summary>
     public readonly List<LocalSym> Upvalues = new();
     public readonly Dictionary<LocalSym, int> UpvalueIndex = new();
+    /// <summary>The <see cref="LocalSym.Forward"/> functions this one defines.</summary>
+    public List<LocalSym>? Forwards;
     public FuncInfo(FuncInfo? parent, FunctionBody body) { Parent = parent; Body = body; }
 
     public int UpvalueFor(LocalSym sym)
@@ -57,13 +61,15 @@ internal sealed class Resolver
     private readonly string _file;
     private Scope _scope = null!;
     private FuncInfo _func = null!;
+    // Top-level Cameo functions by name; see TypeChecker.FileScope, which must see the same functions.
+    private readonly Dictionary<string, (LocalFunctionStat Stat, LocalSym Sym)> _topLevel = new();
 
     private Resolver(string file) { _file = file; }
 
     public static void Resolve(Chunk chunk)
     {
         var r = new Resolver(chunk.FileName);
-        r.Function(chunk.Main);
+        r.Function(chunk.Main, chunk.IsCameo);
     }
 
     private CameoSyntaxException Error(Node n, string msg) => new(new Diagnostic(_file, n.Line, n.Col, msg));
@@ -81,22 +87,36 @@ internal sealed class Resolver
         {
             if (s.Vars.TryGetValue(name, out LocalSym? sym))
             {
-                if (sym.Owner != _func)
-                {
-                    sym.Captured = true;
-                    // every function between the owner and the user needs the upvalue
-                    for (FuncInfo? f = _func; f != null && f != sym.Owner; f = f.Parent) f.UpvalueFor(sym);
-                }
+                Capture(sym);
                 return sym;
             }
         }
+        // a function body may use a top-level function that is defined further down
+        if (_func.Parent != null && _topLevel.TryGetValue(name, out var later))
+        {
+            if (!later.Sym.Forward)
+            {
+                later.Sym.Forward = true;
+                (later.Sym.Owner.Forwards ??= new()).Add(later.Sym);
+            }
+            Capture(later.Sym);
+            return later.Sym;
+        }
         return null;
+    }
+
+    private void Capture(LocalSym sym)
+    {
+        if (sym.Owner == _func) return;
+        sym.Captured = true;
+        // every function between the owner and the user needs the upvalue
+        for (FuncInfo? f = _func; f != null && f != sym.Owner; f = f.Parent) f.UpvalueFor(sym);
     }
 
     private void Push() => _scope = new Scope(_scope, _func);
     private void Pop() => _scope = _scope.Parent!;
 
-    private void Function(FunctionBody body)
+    private void Function(FunctionBody body, bool cameoFile = false)
     {
         FuncInfo savedFunc = _func;
         Scope savedScope = _scope;
@@ -110,6 +130,10 @@ internal sealed class Resolver
             if (p.Default != null) Expression(p.Default);
             p.Symbol = Declare(p.Name);
         }
+        if (cameoFile)
+            foreach (Stat s in body.Body.Stats)
+                if (s is LocalFunctionStat { ExtensionMethodName: null } f)
+                    _topLevel.TryAdd(f.Name.Name, (f, new LocalSym(f.Name.Name, _func)));
         BlockNoScope(body.Body);
         _func = savedFunc;
         _scope = savedScope;
@@ -203,7 +227,10 @@ internal sealed class Resolver
                 Function(f.Body);
                 break;
             case LocalFunctionStat lf:
-                lf.Name.Symbol = Declare(lf.Name.Name);
+                if (_topLevel.TryGetValue(lf.Name.Name, out var top) && top.Stat == lf)
+                    lf.Name.Symbol = _scope.Vars[lf.Name.Name] = top.Sym;
+                else
+                    lf.Name.Symbol = Declare(lf.Name.Name);
                 Function(lf.Body);
                 break;
             case GlobalFunctionStat gf:
@@ -529,6 +556,7 @@ internal sealed class Resolver
         foreach (CompClause cl in clauses)
         {
             Expression(cl.Iterable);
+            if (cl.Limit != null) Expression(cl.Limit);
             Push();
             pushed++;
             foreach (AttribName n in cl.Vars) n.Symbol = Declare(n.Name);

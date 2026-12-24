@@ -505,6 +505,7 @@ local record StandardLibrary
    arg: {string}
    assert: function<A, B>(A, ? B, ...: any): A --[[special_function]]
    unwrap: function<T, E>(T, ? E, ...: any): T
+   caller: function(? integer): string
 
    collectgarbage: function(? CollectGarbageCommand): number
    collectgarbage: function(CollectGarbageSetValue, integer): number
@@ -562,6 +563,7 @@ global assert <const> = StandardLibrary.assert
 global unwrap <const> = StandardLibrary.unwrap
 global collectgarbage <const> = StandardLibrary.collectgarbage
 global dofile <const> = StandardLibrary.dofile
+global caller <const> = StandardLibrary.caller
 global error <const> = StandardLibrary.error
 global getmetatable <const> = StandardLibrary.getmetatable
 global load <const> = StandardLibrary.load

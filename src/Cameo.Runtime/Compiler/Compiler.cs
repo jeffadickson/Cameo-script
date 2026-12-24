@@ -246,6 +246,12 @@ public sealed class BytecodeCompiler
             if (sym.Captured) Emit(OpCode.NewBox, sym.Reg);
             fs.LocVars.Add((sym.Name, sym.Reg, 0, -1));
         }
+        foreach (LocalSym forward in info.Forwards ?? [])
+        {
+            int reg = Alloc();
+            Emit(OpCode.LoadNil, reg, 0);
+            DeclareLocal(forward, reg);
+        }
         BlockStats(body.Body);
         fs.Line = body.EndLine > 0 ? body.EndLine : fs.Line;
         if (fs.Block!.TbcReg >= 0) Emit(OpCode.Close, 0);
@@ -434,6 +440,13 @@ public sealed class BytecodeCompiler
             case LocalFunctionStat lf:
                 {
                     var sym = (LocalSym)lf.Name.Symbol!;
+                    if (sym.Forward)
+                    {
+                        int fn = Alloc();
+                        ClosureTo(lf.Body, FuncName(lf.Name.Name, lf.Body), fn, lf);
+                        Emit(OpCode.SetBox, sym.Reg, fn);
+                        break;
+                    }
                     int reg = Alloc();
                     if (sym.Captured)
                     {
@@ -813,13 +826,13 @@ public sealed class BytecodeCompiler
             case TableExpr t: return t.Items.Select(it => FindUse(it.Key, syms) ?? FindUse(it.Value, syms)).FirstOrDefault(x => x != null);
             case CameoListExpr l: return l.Items.Select(it => FindUse(it, syms)).FirstOrDefault(x => x != null);
             case CameoListCompExpr c:
-                return c.Clauses.Select(cl => FindUse(cl.Iterable, syms) ?? FindUse(cl.Filter, syms)).FirstOrDefault(x => x != null) ?? FindUse(c.Body, syms);
+                return c.Clauses.Select(cl => FindUse(cl.Iterable, syms) ?? FindUse(cl.Limit, syms) ?? FindUse(cl.Filter, syms)).FirstOrDefault(x => x != null) ?? FindUse(c.Body, syms);
             case CameoSetExpr se: return se.Items.Select(it => FindUse(it, syms)).FirstOrDefault(x => x != null);
             case CameoSetCompExpr sc:
-                return sc.Clauses.Select(cl => FindUse(cl.Iterable, syms) ?? FindUse(cl.Filter, syms)).FirstOrDefault(x => x != null) ?? FindUse(sc.Body, syms);
+                return sc.Clauses.Select(cl => FindUse(cl.Iterable, syms) ?? FindUse(cl.Limit, syms) ?? FindUse(cl.Filter, syms)).FirstOrDefault(x => x != null) ?? FindUse(sc.Body, syms);
             case CameoDictExpr d: return d.Entries.Select(kv => FindUse(kv.Key, syms) ?? FindUse(kv.Value, syms)).FirstOrDefault(x => x != null);
             case CameoDictCompExpr dc:
-                return dc.Clauses.Select(cl => FindUse(cl.Iterable, syms) ?? FindUse(cl.Filter, syms)).FirstOrDefault(x => x != null) ?? FindUse(dc.Key, syms) ?? FindUse(dc.Value, syms);
+                return dc.Clauses.Select(cl => FindUse(cl.Iterable, syms) ?? FindUse(cl.Limit, syms) ?? FindUse(cl.Filter, syms)).FirstOrDefault(x => x != null) ?? FindUse(dc.Key, syms) ?? FindUse(dc.Value, syms);
             case CameoSliceExpr sl: return FindUse(sl.Object, syms) ?? FindUse(sl.Start, syms) ?? FindUse(sl.End, syms);
             case CameoIfExpr ie:
                 return ie.Branches.Select(br => FindUse(br.Cond, syms) ?? FindUse(br.ExprBody, syms)).FirstOrDefault(x => x != null);
@@ -1008,6 +1021,18 @@ public sealed class BytecodeCompiler
             RunDefersPreserving(_fs.ActiveTop);
             if (hasTbc) Emit(OpCode.Close, 0);
             Emit(OpCode.Return, 0, 1);
+            return;
+        }
+        if (r.FixedCount > 0)
+        {
+            // the last call gives more values than are declared: keep the declared ones
+            int first = _fs.FreeReg;
+            for (int i = 0; i < n - 1; i++) ExprTo(r.Values[i], Alloc());
+            Multi(r.Values[n - 1], r.FixedCount - (n - 1));
+            SetLine(r);
+            RunDefersPreserving(first + r.FixedCount);
+            if (hasTbc) Emit(OpCode.Close, 0);
+            Emit(OpCode.Return, first, r.FixedCount + 1);
             return;
         }
         if (n == 1)
@@ -1472,6 +1497,11 @@ public sealed class BytecodeCompiler
             return;
         }
         CompClause cl = clauses[clauseIndex];
+        if (cl.Limit != null)
+        {
+            CompileCompRange(clauses, clauseIndex, emitBody);
+            return;
+        }
         int savedActive = _fs.ActiveTop;
         int @base = _fs.FreeReg;
         int arity = cl.IterCount > 0 ? cl.IterCount : (cl.Vars.Count == 1 ? 1 : 2);
@@ -1519,6 +1549,40 @@ public sealed class BytecodeCompiler
         int loop = Emit(OpCode.TForLoop, @base);
         PatchJump(loop, bodyStart);
 
+        _fs.ActiveTop = savedActive;
+        _fs.FreeReg = @base;
+    }
+
+    /// <summary>The clause <c>for i in lo..hi</c>: the same numeric loop as the statement, with no iterator.</summary>
+    private void CompileCompRange(List<CompClause> clauses, int clauseIndex, Action emitBody)
+    {
+        CompClause cl = clauses[clauseIndex];
+        int savedActive = _fs.ActiveTop;
+        int @base = Alloc(4);
+        ExprTo(cl.Iterable, @base);
+        ExprTo(cl.Limit!, @base + 1);
+        Emit(OpCode.LoadInt, @base + 2, 1);
+        _fs.FreeReg = @base + 4;
+        _fs.ActiveTop = @base + 4;
+        SetLine(cl);
+        int prep = Emit(OpCode.ForPrep, @base);
+        int bodyStart = Pc;
+        EnterBlock(false);
+        DeclareLocal((LocalSym)cl.Vars[0].Symbol!, @base + 3);
+        var skip = new List<int>();
+        if (cl.Filter != null)
+        {
+            SetLine(cl.Filter);
+            CondJump(cl.Filter, false, skip);
+        }
+        CompileCompLoop(clauses, clauseIndex + 1, emitBody);
+        PatchHere(skip);
+        LeaveBlock();
+        _fs.ActiveTop = @base + 4;
+        SetLine(cl);
+        int loop = Emit(OpCode.ForLoop, @base);
+        PatchJump(loop, bodyStart);
+        PatchJump(prep, Pc);
         _fs.ActiveTop = savedActive;
         _fs.FreeReg = @base;
     }

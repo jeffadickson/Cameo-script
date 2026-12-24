@@ -156,11 +156,13 @@ public class CameoSurfaceTests
 
     [Theory]
     [InlineData(true)] [InlineData(false)]
-    public void Named_functions_are_local_and_do_not_forward_hoist(bool check)
+    public void Named_functions_are_local_and_bodies_see_later_top_level_ones(bool check)
     {
         using var engine = new CameoEngine(new CameoRuntimeOptions { TypeCheck = check });
         Assert.IsNotType<RunCompleted>(engine.TryRunString("do { fn hidden() -> integer { return 42 } } return hidden()").Value);
-        Assert.IsNotType<RunCompleted>(engine.TryRunString("fn before() -> integer { return after() } fn after() -> integer { return 42 } return before()").Value);
+        Assert.Equal(42, engine.RunString("fn before() -> integer { return after() } fn after() -> integer { return 42 } return before()")[0].I);
+        Assert.IsNotType<RunCompleted>(engine.TryRunString("let early = after() fn after() -> integer { return 42 } return early").Value);
+        Assert.IsNotType<RunCompleted>(engine.TryRunString("do { fn before() -> integer { return after() } fn after() -> integer { return 42 } return before() }").Value);
     }
 
     [Fact]

@@ -43,6 +43,8 @@ public sealed class ParamTypeNode
     public string? Name;
     public TypeNode Type = null!;
     public bool Optional;
+    /// <summary>A parameter group (<c>..look: Style</c>): see <see cref="Param.IsGroup"/>.</summary>
+    public bool IsGroup;
 }
 
 public sealed class FunctionTypeNode : TypeNode
@@ -69,6 +71,17 @@ public sealed class RecordField : Node
     public MacroExp? Macro;
     /// <summary>Cameo optional record field (<c>name?: T</c>): nullable and may be omitted in literals.</summary>
     public bool IsOptional;
+    /// <summary>Cameo computed property (<c>get name -> T { ... }</c>): read like a field, never stored or assigned.</summary>
+    public bool IsComputed;
+}
+
+/// <summary>An <c>operator</c> or <c>get</c> member of a Cameo record.</summary>
+public sealed class CameoMetaMember : Node
+{
+    /// <summary>The metamethod (<c>__add</c>) or the property name.</summary>
+    public string Name = "";
+    public bool IsGetter;
+    public FunctionBody Body = null!;
 }
 
 public sealed class NestedTypeDecl : Node
@@ -112,6 +125,8 @@ public sealed class RecordTypeNode : TypeNode
     public string? CameoRecordId;
     /// <summary>Inline <c>fn</c> / <c>static fn</c> method bodies parsed inside a Cameo braced record.</summary>
     public List<FunctionStat>? CameoMethodStats;
+    /// <summary>Operators and computed properties of a Cameo record: functions that live in its metatable.</summary>
+    public List<CameoMetaMember>? CameoMetaMembers;
     /// <summary>True for Cameo <c>readonly record</c> declarations (immutable, structural equality, hashable).</summary>
     public bool IsReadonly;
     /// <summary>True for Cameo <c>union Name { ... }</c> algebraic discriminated unions.</summary>
@@ -332,6 +347,8 @@ public sealed class CompClause : Node
 {
     public List<AttribName> Vars = new();
     public Expr Iterable = null!;
+    /// <summary>Set for a numeric range <c>for i in lo..hi</c>: the last value (inclusive); <see cref="Iterable"/> is the first.</summary>
+    public Expr? Limit;
     public Expr? Filter;
     /// <summary>Set by the type checker: 1 for <c>__cameo_iter1</c>, 2 for <c>__cameo_iter2</c>, 0 if unchecked.</summary>
     public int IterCount;
@@ -526,6 +543,9 @@ public sealed class Param : Node
     public string Name = "";
     public TypeNode? Type;
     public bool Optional;
+    /// <summary>Last parameter written <c>..look: Style</c>: a call may name the fields of the record <c>Style</c>
+    /// as if they were parameters.</summary>
+    public bool IsGroup;
     /// <summary>Optional default value expression (<c>fn f(x: integer = 10)</c>), evaluated when caller omits or passes nil.</summary>
     public Expr? Default;
     /// <summary>The implicit <c>self</c> of <c>function R:method()</c>.</summary>
@@ -727,6 +747,8 @@ public sealed class ReturnStat : Stat
     public LocalStat? CameoTrySource;
     /// <summary>Expected return count from the enclosing function signature (used when defers run before returning).</summary>
     public int ExpectedReturnCount;
+    /// <summary>Set by the type checker when the final call yields more values than the function declares: how many to return.</summary>
+    public int FixedCount;
 }
 /// <summary><c>break</c>, or <c>break name</c> for the enclosing loop labelled <c>::name::</c> (an extension).</summary>
 public sealed class BreakStat : Stat { public string? Label; }

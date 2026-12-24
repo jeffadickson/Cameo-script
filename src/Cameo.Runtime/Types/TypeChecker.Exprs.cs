@@ -249,6 +249,14 @@ public sealed partial class TypeChecker
         return PrimType.Any;
     }
 
+    /// <summary>Checks a value that becomes an element or a branch result. Against a known type a string
+    /// literal keeps its value, so that it can be a member of an enum; only inference widens it.</summary>
+    private TType CheckElement(Expr e, TType? expected)
+    {
+        TType t = CheckExpr(e, expected);
+        return expected != null ? t : Widen(t);
+    }
+
     private TType CheckCameoList(CameoListExpr list, TType? expected)
     {
         TType? elemExpected = ExpectedListElement(expected);
@@ -261,7 +269,7 @@ public sealed partial class TypeChecker
         {
             Expr item = list.Items[i];
             bool spread = list.Spreads?.Contains(i) == true;
-            TType t = Widen(CheckExpr(item, spread ? expected : elemExpected));
+            TType t = CheckElement(item, spread ? expected : elemExpected);
             if (spread)
             {
                 var element = ExpectedListElement(t);
@@ -288,6 +296,17 @@ public sealed partial class TypeChecker
             foreach (CompClause cl in clauses)
             {
                 _scope = cur;
+                if (cl.Limit != null)
+                {
+                    TType vt = CheckRangeEnds(cl.Iterable, cl.Limit);
+                    cur = new Scope(cur);
+                    var rv = new VarInfo { Name = cl.Vars[0].Name, Type = vt };
+                    Track(cur, rv, cl.Vars[0], "variable");
+                    cur.Declare(rv);
+                    _scope = cur;
+                    if (cl.Filter != null) CheckExpr(cl.Filter);
+                    continue;
+                }
                 TType iterType = CheckExpr(cl.Iterable);
                 List<TType> varTypes;
                 if (TryGetCameoIterableTypes(iterType, cl.Vars.Count, out var elemTypes))
@@ -346,7 +365,7 @@ public sealed partial class TypeChecker
         TType? elemExpected = ExpectedListElement(expected);
         try
         {
-            bodyType = Widen(CheckExpr(comp.Body, elemExpected));
+            bodyType = CheckElement(comp.Body, elemExpected);
             if (elemExpected != null)
                 AssignCheck(comp.Body, bodyType, elemExpected, "in list comprehension");
         }
@@ -368,7 +387,7 @@ public sealed partial class TypeChecker
         TType? inferred = null;
         foreach (Expr item in set.Items)
         {
-            TType t = Widen(CheckExpr(item, elemExpected));
+            TType t = CheckElement(item, elemExpected);
             if (elemExpected != null)
             {
                 AssignCheck(item, t, elemExpected, "in set literal");
@@ -389,7 +408,7 @@ public sealed partial class TypeChecker
         TType? elemExpected = ExpectedCollectionElement(expected, _setDefinition);
         try
         {
-            bodyType = Widen(CheckExpr(comp.Body, elemExpected));
+            bodyType = CheckElement(comp.Body, elemExpected);
             if (elemExpected != null)
                 AssignCheck(comp.Body, bodyType, elemExpected, "in set comprehension");
         }
@@ -411,8 +430,8 @@ public sealed partial class TypeChecker
         TType? keyInf = null, valInf = null;
         foreach (var (k, v) in dict.Entries)
         {
-            TType kt = Widen(CheckExpr(k, keyExp));
-            TType vt = Widen(CheckExpr(v, valExp));
+            TType kt = CheckElement(k, keyExp);
+            TType vt = CheckElement(v, valExp);
             if (keyExp != null) AssignCheck(k, kt, keyExp, "in dict literal key");
             else keyInf = MergeInferredElement(keyInf, kt);
             if (valExp != null) AssignCheck(v, vt, valExp, "in dict literal value");
@@ -432,8 +451,8 @@ public sealed partial class TypeChecker
         TType kt, vt;
         try
         {
-            kt = Widen(CheckExpr(comp.Key, keyExp));
-            vt = Widen(CheckExpr(comp.Value, valExp));
+            kt = CheckElement(comp.Key, keyExp);
+            vt = CheckElement(comp.Value, valExp);
             if (keyExp != null) AssignCheck(comp.Key, kt, keyExp, "in dict comprehension key");
             if (valExp != null) AssignCheck(comp.Value, vt, valExp, "in dict comprehension value");
         }
@@ -500,7 +519,7 @@ public sealed partial class TypeChecker
                 }
                 _scope = new Scope(branchScope);
                 if (br.BlockBody != null) CheckBlockIn(br.BlockBody, _scope);
-                TType brT = Widen(CheckExpr(br.ExprBody, concreteExpected));
+                TType brT = CheckElement(br.ExprBody, concreteExpected);
                 if (concreteExpected != null)
                     AssignCheck(br.ExprBody, brT, concreteExpected, "in if expression");
                 else
@@ -530,7 +549,13 @@ public sealed partial class TypeChecker
             if (ftype == null)
             {
                 CheckExpr(val);
-                Err(val, $"record '{rec.Name}' has no field '{field}'");
+                Err(val, $"record '{rec.Name}' has no field '{field}'{Spelling.Hint(field, LiteralFieldNames(srcT))}");
+                continue;
+            }
+            if (rec.Computed?.Contains(field) == true)
+            {
+                CheckExpr(val);
+                Err(val, $"'{field}' is a computed property of record '{rec.Name}' and cannot be given a value");
                 continue;
             }
             if (rec.CameoMethodNames != null && rec.CameoMethodNames.Contains(field))
@@ -687,7 +712,7 @@ public sealed partial class TypeChecker
                         UnionCaseInfo? ucase = targetUnion.UnionCases.FirstOrDefault(c => c.Name == p.CaseName);
                         if (ucase == null)
                         {
-                            Err(p, $"union '{targetUnion.Name}' has no case '{p.CaseName}'");
+                            Err(p, $"union '{targetUnion.Name}' has no case '{p.CaseName}'{Spelling.Hint(p.CaseName, targetUnion.UnionCases.Select(c => c.Name))}");
                             continue;
                         }
                         p.ResolvedUnionId = targetUnion.UnionId;
@@ -738,7 +763,7 @@ public sealed partial class TypeChecker
                     {
                         TType? ft = LookupField(recTarget, fname, false);
                         if (ft == null && AsRecord(recTarget, out var rr, out _))
-                            Err(p, $"record '{rr.Name}' has no field '{fname}'");
+                            Err(p, $"record '{rr.Name}' has no field '{fname}'{Spelling.Hint(fname, AllFieldNames(recTarget))}");
                         if (expLit != null) CheckExpr(expLit);
                         if (binding != null)
                         {
@@ -779,7 +804,7 @@ public sealed partial class TypeChecker
                 if (arm.ExprBody != null)
                 {
                     TType? targetExp = !match.IsStatement && expected != null && !IsUnknown(expected) && !IsAny(expected) && expected is not TypeVar ? expected : null;
-                    TType armT = Widen(CheckExpr(arm.ExprBody, targetExp));
+                    TType armT = CheckElement(arm.ExprBody, targetExp);
                     if (!match.IsStatement)
                     {
                         if (targetExp != null)
@@ -858,7 +883,7 @@ public sealed partial class TypeChecker
                     Prim.Thread => new KindTest(TypeKindTest.Thread),
                     _ => null,
                 };
-            case StringLitType or EnumType:
+            case StringLitType or EnumType or UnionType { IsStringLiterals: true }:
                 return new KindTest(TypeKindTest.String);
             case FuncType or PolyType:
                 return new KindTest(TypeKindTest.Function);
@@ -940,12 +965,16 @@ public sealed partial class TypeChecker
 
     private bool IsLooseUnionVar(Expr? e) => e is NameExpr n && Look(_scope, n.Name) is { LooseUnion: true };
 
+    /// <summary>The name an unknown key most likely stands for (Teal's own messages stay as tl words them).</summary>
+    private string KeyHint(string key, IEnumerable<string> known) => _isCameo ? Spelling.Hint(key, known) : "";
+
     private string InvalidKeyMsg(string lit, Expr? objExpr, TType ot)
     {
         bool iface = AsRecord(ot, out var r, out _) && r.IsInterface;
-        if (objExpr is NameExpr on)
-            return iface ? $"invalid key '{lit}' in '{on.Name}' of interface type {Disp(ot)}" : $"invalid key '{lit}' in record '{on.Name}' of type {Disp(ot)}";
-        return iface ? $"invalid key '{lit}' in interface type {Disp(ot)}" : $"invalid key '{lit}' in record of type {Disp(ot)}";
+        string at = objExpr is NameExpr on
+            ? iface ? $"in '{on.Name}' of interface type {Disp(ot)}" : $"in record '{on.Name}' of type {Disp(ot)}"
+            : iface ? $"in interface type {Disp(ot)}" : $"in record of type {Disp(ot)}";
+        return $"invalid key '{lit}' {at}{KeyHint(lit, AllFieldNames(ot).Concat(r?.Nested.Keys ?? Enumerable.Empty<string>()))}";
     }
 
     private TType IndexType(Node at, TType ot, Expr key, Expr? objExpr, bool write)
@@ -970,7 +999,7 @@ public sealed partial class TypeChecker
                         Err(at, lit != null ? IndexKeyMsg(lit, objExpr, ot) : $"cannot index a value of type {Disp(ot)}");
                         return PrimType.Unknown;
                 }
-            case StringLitType or EnumType:
+            case StringLitType or EnumType or UnionType { IsStringLiterals: true }:
                 return IndexString(at, key, lit);
             case RecordType or InstType or QuantityType or BitVecType:
                 {
@@ -1143,7 +1172,7 @@ public sealed partial class TypeChecker
         {
             TType? f = LookupField(_stringLib, lit);
             if (f != null) return f;
-            Err(key, $"invalid key '{lit}' in type string");
+            Err(key, $"invalid key '{lit}' in type string{KeyHint(lit, AllFieldNames(_stringLib))}");
             return PrimType.Unknown;
         }
         if (lit == null) CheckExpr(key);
@@ -1172,6 +1201,7 @@ public sealed partial class TypeChecker
             if (provided != null && provided.Contains(fieldName)) continue;
             if (rec.OptionalFields != null && rec.OptionalFields.Contains(fieldName)) continue;
             if (rec.CameoMethodNames != null && rec.CameoMethodNames.Contains(fieldName)) continue;
+            if (rec.Computed?.Contains(fieldName) == true) continue;
             TType? ft = LookupField(exp, fieldName);
             if (ft == null || IsNil(ft) || IsAny(ft) || IsUnknown(ft)) continue;
             if (ft is UnionType u && u.Members.Any(IsNil)) continue;
@@ -1260,7 +1290,13 @@ public sealed partial class TypeChecker
                             if (ft == null)
                             {
                                 CheckExpr(it.Value);
-                                Err(it, ctx.Length > 0 ? $"{ctx}unknown field {ks.Value}" : $"in record field: unknown field {ks.Value}");
+                                Err(it, $"{(ctx.Length > 0 ? ctx : "in record field: ")}unknown field {ks.Value}{KeyHint(ks.Value, LiteralFieldNames(exp))}");
+                                continue;
+                            }
+                            if (rec.Computed?.Contains(ks.Value) == true)
+                            {
+                                CheckExpr(it.Value);
+                                Err(it, $"'{ks.Value}' is a computed property of record '{rec.Name}' and cannot be given a value");
                                 continue;
                             }
                             if (_cameoMode && rec.IsInterface && ft is FuncType { SelfNamed: true } mft)
@@ -1666,7 +1702,7 @@ public sealed partial class TypeChecker
             if (IsNil(lt0)) return Widen(rt0);
             if (IsNil(rt0)) return Widen(lt0);
             TType cl = Widen(nonNilLeft), cr = Widen(rt0);
-            if (Assignable(cr, cl)) return cl;
+            if (Assignable(rt0, cl)) return cl;
             if (Assignable(cl, cr)) return cr;
             return MakeUnion(new[] { cl, cr });
         }
@@ -2056,7 +2092,7 @@ public sealed partial class TypeChecker
                 foreach (string fname in rec.FieldOrder)
                 {
                     if (!rec.Fields.TryGetValue(fname, out TType? ft)) continue;
-                    if (ft is FuncType or PolyType) continue;
+                    if (ft is FuncType or PolyType || rec.Computed?.Contains(fname) == true) continue;
                     if (subst != null) ft = Subst(ft, subst);
                     bool opt = rec.OptionalFields?.Contains(fname) == true
                         || (ft is UnionType fu && fu.Members.Any(IsNil));
@@ -2297,7 +2333,7 @@ public sealed partial class TypeChecker
                 extCall.ExtensionCalleeName = extLocalName;
                 extCall.ExtensionCalleeRef = new NameExpr { Name = extLocalName, Line = extCall.Line, Col = extCall.Col };
                 extCall.DotDispatch = CameoDotDispatch.Function;
-                return Apply(at, extSig!, args, recvT, expected);
+                return Apply(at, extSig!, ResolveNamedArgs(at, extSig!, args, recvT, commit: true), recvT, expected);
             }
         }
         TType ct = CheckExpr(callee);
@@ -2480,7 +2516,7 @@ public sealed partial class TypeChecker
         {
             CheckArgsLoosely(mc.Args);
             if (IsStringLike(w) || AsRecord(w, out _, out _))
-                Err(mc, IsStringLike(w) ? $"invalid key '{mc.Name}' in type string" : InvalidKeyMsg(mc.Name, mc.Object, ot));
+                Err(mc, IsStringLike(w) ? $"invalid key '{mc.Name}' in type string{KeyHint(mc.Name, _stringLib != null ? AllFieldNames(_stringLib) : [])}" : InvalidKeyMsg(mc.Name, mc.Object, ot));
             else Err(mc, IndexKeyMsg(mc.Name, mc.Object, ot));
             return UnknownMulti();
         }
@@ -2540,24 +2576,35 @@ public sealed partial class TypeChecker
         else if (at is MethodCallExpr mce) mce.ArgNames = null;
     }
 
+    /// <summary>The fields a literal of this record type may set.</summary>
+    private IEnumerable<string> LiteralFieldNames(TType t)
+    {
+        AsRecord(t, out var rec, out _);
+        return AllFieldNames(t).Where(n => rec?.CameoMethodNames?.Contains(n) != true && rec?.Computed?.Contains(n) != true);
+    }
+
     private List<Expr> ResolveNamedArgs(Node at, FuncType f, List<Expr> args, TType? self, bool commit)
     {
         List<string?>? argNames = GetArgNames(at);
-        if (argNames == null) return args;
+        int paramOffset = (self != null && f.Params.Count > 0) ? 1 : 0;
+        int userParamCount = Math.Max(0, f.Params.Count - paramOffset);
+        // A parameter group (`..look: Style`) is filled even when the call names none of its fields.
+        int group = f.HasGroup && f.VarArg == null ? userParamCount - 1 : -1;
+        if (argNames == null && (group < 0 || args.Count > group)) return args;
         if (f.ParamNames == null)
         {
             Err(at, "cannot use named arguments: callee parameter names are not known");
             return args;
         }
-        int paramOffset = (self != null && f.Params.Count > 0) ? 1 : 0;
-        int userParamCount = Math.Max(0, f.Params.Count - paramOffset);
+        int errorsBefore = _silentErrors;
         var slots = new Expr?[userParamCount];
         var assigned = new bool[userParamCount];
         var extra = new List<Expr>();
+        List<(string Name, Expr Value)>? grouped = null;
 
         for (int i = 0; i < args.Count; i++)
         {
-            string? name = i < argNames.Count ? argNames[i] : null;
+            string? name = argNames != null && i < argNames.Count ? argNames[i] : null;
             if (name == null)
             {
                 if (i < userParamCount)
@@ -2577,9 +2624,17 @@ public sealed partial class TypeChecker
                 {
                     if (f.ParamNames[p] == name) { found = p - paramOffset; break; }
                 }
+                if (found < 0 && group >= 0 && LookupField(f.Params[^1], name) != null)
+                {
+                    if (grouped != null && grouped.Exists(g => g.Name == name)) Err(args[i], $"duplicate argument for parameter '{name}'");
+                    else (grouped ??= []).Add((name, args[i]));
+                    continue;
+                }
                 if (found < 0 || found >= userParamCount)
                 {
-                    Err(args[i], $"unknown named argument '{name}'");
+                    IEnumerable<string> known = f.ParamNames.Skip(paramOffset).OfType<string>();
+                    if (group >= 0) known = known.Concat(LiteralFieldNames(f.Params[^1]));
+                    Err(args[i], $"unknown named argument '{name}'{Spelling.Hint(name, known)}");
                     continue;
                 }
                 if (assigned[found])
@@ -2589,6 +2644,27 @@ public sealed partial class TypeChecker
                 }
                 slots[found] = args[i];
                 assigned[found] = true;
+            }
+        }
+
+        if (group >= 0)
+        {
+            if (!assigned[group])
+            {
+                var record = new TableExpr { Line = at.Line, Col = at.Col };
+                foreach (var (name, value) in grouped ?? [])
+                    record.Items.Add(new TableItem
+                    {
+                        Kind = TableItemKind.Named, Value = value, Line = value.Line, Col = value.Col,
+                        Key = new StringExpr { Value = name, Line = value.Line, Col = value.Col },
+                    });
+                slots[group] = record;
+                assigned[group] = true;
+            }
+            else if (grouped != null)
+            {
+                // a whole record and single fields: the fields replace those of the record
+                slots[group] = new CameoWithExpr { Source = slots[group]!, Updates = grouped, Line = at.Line, Col = at.Col };
             }
         }
 
@@ -2610,7 +2686,8 @@ public sealed partial class TypeChecker
             resolved.Add(slots[k] ?? new NilExpr { Line = at.Line, Col = at.Col });
         resolved.AddRange(extra);
 
-        if (commit)
+        // A trial run (see Silently) that found a mistake leaves the call as it is, so that the real run reports it.
+        if (commit && (_silent == 0 || _silentErrors == errorsBefore))
         {
             args.Clear();
             args.AddRange(resolved);
@@ -2721,7 +2798,7 @@ public sealed partial class TypeChecker
             return new FuncType
             {
                 TypeParams = tps, Params = f.Params, Optional = f.Optional, ParamNames = f.ParamNames, VarArg = f.VarArg, Returns = f.Returns,
-                RetVarArg = f.RetVarArg, IsMethod = f.IsMethod, SelfNamed = f.SelfNamed, IsMacroExp = f.IsMacroExp, Macro = f.Macro, MacroFile = f.MacroFile, LaxArity = f.LaxArity,
+                RetVarArg = f.RetVarArg, IsMethod = f.IsMethod, SelfNamed = f.SelfNamed, IsMacroExp = f.IsMacroExp, Macro = f.Macro, MacroFile = f.MacroFile, LaxArity = f.LaxArity, HasGroup = f.HasGroup,
             };
         }
         if (field is PolyType p)
@@ -2750,7 +2827,12 @@ public sealed partial class TypeChecker
         for (int i = 0; i < p.Length; i++)
         {
             char c = p[i];
-            if (c == '%') { i++; continue; }
+            if (c == '%')
+            {
+                // %bxy names two delimiter characters, which are not captures even when they are ()
+                i += i + 1 < p.Length && p[i + 1] == 'b' ? 3 : 1;
+                continue;
+            }
             if (c == '[')
             {
                 i++;

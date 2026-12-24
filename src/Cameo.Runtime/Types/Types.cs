@@ -110,6 +110,8 @@ public sealed class FuncType : TType
     public string? MacroFile;
     /// <summary>Declared with arity checking disabled / unknown arity (e.g. unannotated).</summary>
     public bool LaxArity;
+    /// <summary>The last parameter is a parameter group: named arguments may name the fields of its record type.</summary>
+    public bool HasGroup;
 
     public int MinArgs
     {
@@ -160,6 +162,8 @@ public sealed class UnionType : TType
 {
     public List<TType> Members;
     public UnionType(List<TType> m) { Members = m; }
+    /// <summary>What <c>s == "a" || s == "b"</c> narrows a string to: at run time still a string.</summary>
+    public bool IsStringLiterals => Members.TrueForAll(static m => m is StringLitType);
     public override string Show() => string.Join(" | ", Members.Select(m => m.Show()));
 }
 
@@ -203,6 +207,8 @@ public sealed class RecordType : TType
     public HashSet<string>? OptionalFields;
     /// <summary>Names of inline Cameo methods attached via the record metatable (not required in table literals).</summary>
     public HashSet<string>? CameoMethodNames;
+    /// <summary>Names of computed properties (<c>get name -> T</c>): readable, but not part of a literal or a <c>with</c>.</summary>
+    public HashSet<string>? Computed;
     /// <summary>True for Cameo <c>readonly record</c> types (immutable, structural equality, hashable).</summary>
     public bool IsReadonly;
     /// <summary>True for Cameo <c>union</c> discriminated unions.</summary>

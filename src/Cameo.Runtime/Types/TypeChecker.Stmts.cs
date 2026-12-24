@@ -1,3 +1,4 @@
+using Cameo.Runtime.Vm;
 using Cameo.Runtime.Syntax;
 
 namespace Cameo.Runtime.Types;
@@ -686,16 +687,22 @@ public sealed partial class TypeChecker
         return scope;
     }
 
-    private void CheckForNum(ForNumStat s)
+    /// <summary>Checks the ends (and step) of a numeric loop; the result is the type of its variable.</summary>
+    private TType CheckRangeEnds(Expr start, Expr limit, Expr? step = null)
     {
-        TType a = CheckExpr(s.Start), b = CheckExpr(s.Limit);
-        TType? c = s.Step != null ? CheckExpr(s.Step) : null;
-        foreach (var (t, e) in new[] { (a, s.Start), (b, s.Limit) })
+        TType a = CheckExpr(start), b = CheckExpr(limit);
+        TType? c = step != null ? CheckExpr(step) : null;
+        foreach (var (t, e) in new[] { (a, start), (b, limit) })
             if (!IsNumeric(Widen(t)) && !IsUnknown(t) && !(t is TypeVar))
                 Err(e, $"expected a number, got {Disp(t)}");
-        if (c != null && !IsNumeric(Widen(c)) && !IsUnknown(c)) Err(s.Step!, $"expected a number, got {Disp(c)}");
+        if (c != null && !IsNumeric(Widen(c)) && !IsUnknown(c)) Err(step!, $"expected a number, got {Disp(c)}");
         bool isInt = IsPrim(a, Prim.Integer) && (c == null || IsPrim(c, Prim.Integer));
-        TType vt = IsUnknown(a) ? PrimType.Unknown : isInt ? PrimType.Integer : PrimType.Number;
+        return IsUnknown(a) ? PrimType.Unknown : isInt ? PrimType.Integer : PrimType.Number;
+    }
+
+    private void CheckForNum(ForNumStat s)
+    {
+        TType vt = CheckRangeEnds(s.Start, s.Limit, s.Step);
         var scope = LoopScope(s.Body, _scope, new[] { s.Var.Name });
         var loopVar = new VarInfo { Name = s.Var.Name, Type = vt };
         Track(scope, loopVar, s.Var, "variable");
@@ -740,7 +747,7 @@ public sealed partial class TypeChecker
                 valType = LookupField(modType, item.ExportName);
                 rec.Nested.TryGetValue(item.ExportName, out typeDef);
                 if (valType == null && typeDef == null)
-                    Err(item, $"module '{s.Module}' has no export '{item.ExportName}'");
+                    Err(item, $"module '{s.Module}' has no export '{item.ExportName}'{Spelling.Hint(item.ExportName, AllFieldNames(modType).Concat(rec.Nested.Keys))}");
             }
             else if (IsUnknown(modType) || IsAny(modType))
             {
@@ -980,6 +987,15 @@ public sealed partial class TypeChecker
         }
     }
 
+    /// <summary>The result type of a function whose type is inferred and that returns in several places.</summary>
+    private TType JoinReturns(TType a, TType b)
+    {
+        if (IsNil(a) || IsUnknown(a)) return b;
+        if (IsNil(b) || IsUnknown(b)) return a;
+        static bool Literal(TType t) => t is StringLitType or UnionType { IsStringLiterals: true };
+        return Literal(a) && Literal(b) ? UnionKeepLits(a, b) : UnifyBranchType(Widen(a), Widen(b));
+    }
+
     private void CheckReturn(ReturnStat s)
     {
         if (_deferDepth > 0)
@@ -1008,6 +1024,8 @@ public sealed partial class TypeChecker
         }
         if (ctx.Infer)
         {
+            // A bare `return` leaves early without a value; it does not decide the result type.
+            if (s.Values.Count == 0) return;
             // Only Cameo expression functions opt into this branch. Inspect source arity
             // before the explicit ParenExpr lowering erases companion return values.
             Expr expression = s.Values[0];
@@ -1019,7 +1037,7 @@ public sealed partial class TypeChecker
                 Err(expression, "CAMEO002: expression body must have one known, fixed single result; use a full function ... end with explicit result types to select or forward multiple values, or annotate the called function to establish its result types");
             // Keep literal precision so a context returning an enum can accept its case.
             // Generic inference may widen later; erasing it here loses valid callbacks.
-            ctx.Inferred = new List<TType> { values.First };
+            ctx.Inferred = [ctx.Inferred is [var earlier] ? JoinReturns(earlier, values.First) : values.First];
             s.Values[0].TypeInfo = values.First;
             return;
         }
@@ -1035,7 +1053,9 @@ public sealed partial class TypeChecker
             // the last value may be a call producing several (or zero) values
             bool lastMulti = s.Values.Count > 0 && IsMultiExpr(s.Values[^1]);
             int given = lastMulti ? (vals.VarTail || s.Values[^1] is VarargExpr ? 0 : vals.Types.Count) : s.Values.Count;
-            if (given > sig.Returns.Count && !sig.RetVarArg)
+            if (_isCameo && lastMulti && given > sig.Returns.Count && s.Values.Count <= sig.Returns.Count && !sig.RetVarArg)
+                s.FixedCount = sig.Returns.Count; // as in an assignment, the call's further values are dropped
+            else if (given > sig.Returns.Count && !sig.RetVarArg)
                 Err(s, $"in return value: excess return values, expected {sig.Returns.Count} ({string.Join(", ", sig.Returns.Select(Disp))}), got {given} ({string.Join(", ", vals.Types.Take(given).Select(Disp))})");
         }
         if (sig.Returns.Count > 1 && s.Values.Count == 1 && s.Values[0] is BinaryExpr { Op: BinaryOp.And or BinaryOp.Or } andOr
@@ -1053,7 +1073,7 @@ public sealed partial class TypeChecker
 
     // ------------------------------------------------------------------ functions
 
-    private FuncType CheckFunction(FunctionBody fb, FuncType? expected, TType? selfType, Action<FuncType>? beforeBody, Scope? parent = null, bool declared = false)
+    private FuncType CheckFunction(FunctionBody fb, FuncType? expected, TType? selfType, Action<FuncType>? beforeBody, Scope? parent = null, bool declared = false, bool signatureOnly = false)
     {
         if (expected != null && expected.IsBare) expected = null;
         var fs = WidenedScope(parent ?? _scope);
@@ -1096,6 +1116,11 @@ public sealed partial class TypeChecker
 
             if (fb.IsExpressionFunction && (IsUnknown(pt) || IsAny(pt)))
                 Err(p, $"CAMEO001: expression parameter needs a concrete annotation or a known callback context; for '{p.Name}', replace {p.Name} with {p.Name}: <concrete type> (placeholder: supply the actual type), or pass the expression directly to a callback with known parameter types; use function ... end for unchecked parameters");
+            if (p.IsGroup)
+            {
+                if (AsRecord(pt, out _, out _)) sig.HasGroup = true;
+                else if (!IsUnknown(pt)) Err(p, $"parameter group '{p.Name}' needs a record type, got {Disp(pt)}");
+            }
             sig.Params.Add(pt);
             sig.Optional.Add(p.Optional);
             sig.ParamNames.Add(p.Name);
@@ -1124,6 +1149,7 @@ public sealed partial class TypeChecker
         // expression-function marker enables inference; it cannot arise from Teal parsing.
         _ = declared;
         beforeBody?.Invoke(sig);
+        if (signatureOnly) return sig;
         _funcs.Push(ctx);
         int savedDefer = _deferDepth;
         int savedDeferLoop = _deferLoopDepth;

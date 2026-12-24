@@ -168,29 +168,7 @@ internal static class SqlErrors
     internal static string Near(string name, IEnumerable<string> known)
     {
         string[] all = known.ToArray();
-        string? best = all.FirstOrDefault(k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase));
-        int least = Math.Max(1, name.Length / 3) + 1;
-        if (best == null) foreach (string k in all) { int d = Distance(name.ToLowerInvariant(), k.ToLowerInvariant(), least); if (d < least) { least = d; best = k; } }
+        string? best = Spelling.Closest(name, all);
         return best != null ? $", did you mean '{best}'?" : all.Length is > 0 and <= 12 ? $" (there are: {string.Join(", ", all)})" : "";
-    }
-
-    private static int Distance(string a, string b, int limit)
-    {
-        if (Math.Abs(a.Length - b.Length) >= limit || a.Length > 200 || b.Length > 200) return limit;
-        // Insertions, deletions, replacements and swapped neighbours.
-        int[] before = [], row = new int[b.Length + 1];
-        for (int j = 0; j <= b.Length; j++) row[j] = j;
-        for (int i = 1; i <= a.Length; i++)
-        {
-            var next = new int[b.Length + 1];
-            next[0] = i;
-            for (int j = 1; j <= b.Length; j++)
-            {
-                next[j] = Math.Min(Math.Min(row[j], next[j - 1]) + 1, row[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
-                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) next[j] = Math.Min(next[j], before[j - 2] + 1);
-            }
-            (before, row) = (row, next);
-        }
-        return row[b.Length];
     }
 }

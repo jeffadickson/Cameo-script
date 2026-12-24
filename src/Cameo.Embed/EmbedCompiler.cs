@@ -233,6 +233,12 @@ public static class EmbedCompiler
         {
             if (options.TypeCheck && captureLang.LastChunk is { } checkedChunk)
             {
+                foreach (Stat s in checkedChunk.Body.Stats)
+                    if (s is TypeDeclStat { Def: RecordTypeNode { CameoMetaMembers: { Count: > 0 } members } })
+                        diagnostics.Add(new("CAMEOEMB001",
+                            "Operators and computed properties of a record need a metatable and are excluded from Cameo.Embed; use a method",
+                            fileName, members[0].Line, members[0].Col));
+                if (diagnostics.Count > 0) return new(null, diagnostics);
                 LowerReadonlyRecordsAndUnionsForEmbed(checkedChunk);
                 proto = BytecodeCompiler.Compile(checkedChunk, intrinsics: true);
             }
@@ -1342,7 +1348,7 @@ public static class EmbedCompiler
                         "List comprehensions allocate dynamic heap lists and are excluded from Cameo.Embed; use numeric 'for' loops",
                         fileName, lce.Line, lce.Col));
                     CheckExpr(lce.Body);
-                    foreach (CompClause cl in lce.Clauses) { CheckExpr(cl.Iterable); CheckExpr(cl.Filter); }
+                    foreach (CompClause cl in lce.Clauses) { CheckExpr(cl.Iterable); CheckExpr(cl.Limit); CheckExpr(cl.Filter); }
                     break;
                 case CameoSetExpr se:
                     diags.Add(new("CAMEOEMB001",
@@ -1355,7 +1361,7 @@ public static class EmbedCompiler
                         "Set comprehensions allocate dynamic heap sets and are excluded from Cameo.Embed",
                         fileName, sce.Line, sce.Col));
                     CheckExpr(sce.Body);
-                    foreach (CompClause cl in sce.Clauses) { CheckExpr(cl.Iterable); CheckExpr(cl.Filter); }
+                    foreach (CompClause cl in sce.Clauses) { CheckExpr(cl.Iterable); CheckExpr(cl.Limit); CheckExpr(cl.Filter); }
                     break;
                 case CameoDictExpr de:
                     diags.Add(new("CAMEOEMB001",
@@ -1369,7 +1375,7 @@ public static class EmbedCompiler
                         fileName, dce.Line, dce.Col));
                     CheckExpr(dce.Key);
                     CheckExpr(dce.Value);
-                    foreach (CompClause cl in dce.Clauses) { CheckExpr(cl.Iterable); CheckExpr(cl.Filter); }
+                    foreach (CompClause cl in dce.Clauses) { CheckExpr(cl.Iterable); CheckExpr(cl.Limit); CheckExpr(cl.Filter); }
                     break;
                 case CameoSliceExpr sle:
                     diags.Add(new("CAMEOEMB001",

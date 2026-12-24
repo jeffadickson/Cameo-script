@@ -282,6 +282,7 @@ internal sealed class MacroExpander
                 foreach (CompClause cl in c.Clauses)
                 {
                     cl.Iterable = expr(cl.Iterable);
+                    if (cl.Limit != null) cl.Limit = expr(cl.Limit);
                     if (cl.Filter != null) cl.Filter = expr(cl.Filter);
                 }
                 c.Body = expr(c.Body);
@@ -293,6 +294,7 @@ internal sealed class MacroExpander
                 foreach (CompClause cl in sc.Clauses)
                 {
                     cl.Iterable = expr(cl.Iterable);
+                    if (cl.Limit != null) cl.Limit = expr(cl.Limit);
                     if (cl.Filter != null) cl.Filter = expr(cl.Filter);
                 }
                 sc.Body = expr(sc.Body);
@@ -305,6 +307,7 @@ internal sealed class MacroExpander
                 foreach (CompClause cl in dc.Clauses)
                 {
                     cl.Iterable = expr(cl.Iterable);
+                    if (cl.Limit != null) cl.Limit = expr(cl.Limit);
                     if (cl.Filter != null) cl.Filter = expr(cl.Filter);
                 }
                 dc.Key = expr(dc.Key);

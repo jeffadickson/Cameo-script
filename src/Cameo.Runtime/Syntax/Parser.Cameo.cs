@@ -976,7 +976,7 @@ public sealed partial class Parser
             TypeNode pt = p.Type ?? (!isStatic && i == 0
                 ? At(new NameTypeNode { Names = ["self"] }, fnTok)
                 : AnyTypeNode(fnTok));
-            sig.Params.Add(new ParamTypeNode { Name = p.Name, Optional = p.Optional, Type = pt });
+            sig.Params.Add(new ParamTypeNode { Name = p.Name, Optional = p.Optional, IsGroup = p.IsGroup, Type = pt });
         }
         if (body.IsVarArg) sig.VarArg = body.VarArgType ?? AnyTypeNode(fnTok);
         sig.Returns.AddRange(body.Returns);
@@ -991,6 +991,75 @@ public sealed partial class Parser
             Body = body,
         }, fnTok);
         (r.CameoMethodStats ??= []).Add(fnStat);
+    }
+
+    // The operators a record can define, by the metamethod that implements each. `!=`, `>` and `>=`
+    // follow from their counterparts; `==` stays structural (readonly) or by identity (mut).
+    private static string? OperatorMetamethod(string op, bool unary) => unary
+        ? op switch { "-" => "__unm", "~" => "__bnot", "#" => "__len", _ => null }
+        : op switch
+        {
+            "+" => "__add", "-" => "__sub", "*" => "__mul", "/" => "__div", "~/" => "__idiv", "%" => "__mod", "**" => "__pow",
+            ".." => "__concat", "<" => "__lt", "<=" => "__le",
+            "&" => "__band", "|" => "__bor", "^" => "__bxor", "<<" => "__shl", ">>" => "__shr",
+            _ => null,
+        };
+
+    // Inside a braced `record`: `operator +(other: T) -> R { body }` and `operator -() -> R { body }`
+    private void ParseCameoRecordOperator(RecordTypeNode r, string recordName)
+    {
+        Token start = _toks[_p++]; // operator
+        Token op = _toks[_p++];
+        if (op.Text is "==" or "!=" or ">" or ">=")
+            throw Error(op.Text[0] == '>' ? $"define operator '{op.Text.Replace('>', '<')}' instead: '{op.Text}' follows from it" : $"operator '{op.Text}' cannot be defined: readonly records compare by their fields, mutable ones by identity", op);
+        FunctionBody body = ParseFunctionBody(start, $"{recordName} operator {op.Text}", isMethod: true, cameo: true);
+        int operands = body.Params.Count - 1;
+        string? meta = OperatorMetamethod(op.Text, unary: operands == 0);
+        if (meta == null || operands > 1 || body.IsVarArg || body.TypeParams != null)
+            throw Error($"operator '{op.Text}' cannot be defined with {operands} operand{(operands == 1 ? "" : "s")} besides 'self'", op);
+        if (operands == 1 && body.Params[1].Type == null) throw Error($"operator '{op.Text}' needs a type for its operand", op);
+        if (body.Returns.Count != 1 || body.ReturnsVarArg) throw Error($"operator '{op.Text}' needs one declared result: operator {op.Text}(...) -> Type", op);
+
+        var sig = At(new FunctionTypeNode(), start);
+        sig.Params.Add(new ParamTypeNode { Name = "self", Type = At(new NameTypeNode { Names = ["self"] }, start) });
+        if (operands == 1) sig.Params.Add(new ParamTypeNode { Name = body.Params[1].Name, Type = body.Params[1].Type! });
+        sig.Returns.AddRange(body.Returns);
+        if (r.Fields.Any(f => f.IsMetamethod && f.Name == meta)) throw Error($"operator '{op.Text}' is already defined in record '{recordName}'", op);
+        r.Fields.Add(At(new RecordField { Name = meta, IsMetamethod = true, Type = sig }, op));
+        (r.CameoMetaMembers ??= []).Add(At(new CameoMetaMember { Name = meta, Body = TakeSelfType(body, r, recordName) }, start));
+    }
+
+    // Inside a braced `record`: `get name -> T { body }`, a field computed from the others each time it is read
+    private void ParseCameoRecordGetter(RecordTypeNode r, string recordName)
+    {
+        Token start = _toks[_p++]; // get
+        Token name = ExpectName();
+        if (!AcceptCameoReturnArrow()) throw Error($"computed property '{name.Text}' needs a type: get {name.Text} -> Type {{ ... }}", name);
+        var body = At(new FunctionBody { Name = $"{recordName}.{name.Text}", HasReturnAnnotation = true }, start);
+        body.Params.Add(At(new Param { Name = "self" }, start));
+        body.Returns.Add(ParseType());
+        Token brace = ExpectOp("{");
+        body.Body = ParseBlock(true);
+        body.EndLine = Cur.Line;
+        ExpectClose("}", "{", brace);
+        r.Fields.Add(At(new RecordField { Name = name.Text, Type = body.Returns[0], IsComputed = true }, name));
+        (r.CameoMetaMembers ??= []).Add(At(new CameoMetaMember { Name = name.Text, IsGetter = true, Body = TakeSelfType(body, r, recordName) }, start));
+    }
+
+    // These functions live in the metatable, not in the record's own table: 'self' (and the record's
+    // type parameters) are written out, since nothing about their place says whose they are.
+    private static FunctionBody TakeSelfType(FunctionBody body, RecordTypeNode r, string recordName)
+    {
+        Param self = body.Params[0];
+        self.IsImplicitSelf = false;
+        var type = new NameTypeNode { Names = [recordName], Line = self.Line, Col = self.Col };
+        if (r.TypeParams is { Count: > 0 } tps)
+        {
+            body.TypeParams = new List<TypeParam>(tps);
+            type.TypeArgs = tps.Select(tp => (TypeNode)new NameTypeNode { Names = [tp.Name], Line = self.Line, Col = self.Col }).ToList();
+        }
+        self.Type = type;
+        return body;
     }
 
     private bool AtCameoMutRecord() => _allowExpressionFunctions
@@ -1017,7 +1086,7 @@ public sealed partial class Parser
         }, start);
 
         var methods = def.CameoMethodStats;
-        if (!isReadonly && methods is not { Count: > 0 })
+        if (!isReadonly && methods is not { Count: > 0 } && def.CameoMetaMembers == null)
             return [decl];
 
         string mtVar = "_\0mt-" + name.Text + "-" + start.Pos;
@@ -1105,6 +1174,24 @@ public sealed partial class Parser
 
         var stats = new List<Stat>((methods?.Count ?? 0) + 3) { decl, mtLocal, registerCall };
         if (methods != null) stats.AddRange(methods);
+        foreach (CameoMetaMember m in def.CameoMetaMembers ?? [])
+        {
+            Token at = start;
+            // __cameo_member(metatable, name, function, isGetter)
+            var call = new CallExpr
+            {
+                Line = m.Line, Col = m.Col,
+                Callee = At(new NameExpr { Name = "__cameo_member" }, at),
+                Args =
+                [
+                    At(new NameExpr { Name = mtVar }, at),
+                    At(new StringExpr { Value = m.Name }, at),
+                    new FunctionExpr { Body = m.Body, Line = m.Line, Col = m.Col },
+                    At(new BoolExpr { Value = m.IsGetter }, at),
+                ],
+            };
+            stats.Add(new CallStat { Call = call, Line = m.Line, Col = m.Col });
+        }
         return stats;
     }
 
@@ -1499,6 +1586,16 @@ public sealed partial class Parser
             }
             ExpectKw("in");
             Expr iterable = ParseExpr();
+            Expr? limit = null;
+            if (vars.Count == 1)
+            {
+                if (AcceptOp("..=")) limit = ParseExpr();
+                else if (SplitRange(iterable, out Expr low, out Expr high))
+                {
+                    iterable = low;
+                    limit = LastBefore(high, forTok);
+                }
+            }
             Expr? filter = null;
             if (IsKw("if"))
             {
@@ -1509,6 +1606,7 @@ public sealed partial class Parser
             {
                 Vars = vars,
                 Iterable = iterable,
+                Limit = limit,
                 Filter = filter,
             }, forTok));
         }

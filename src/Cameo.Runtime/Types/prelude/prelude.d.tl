@@ -66,3 +66,4 @@ global instanceof: function(any, any): boolean
 -- used by Cameo record declarations with inline methods; not meant to be called directly
 global __cameo_record: function(any, any, string, ? string, ? boolean)
 global __cameo_bless: function(any, any): any
+global __cameo_member: function(any, string, any, boolean)

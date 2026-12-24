@@ -15,6 +15,7 @@ public static class BaseLib
         L.Register(g, "tostring", ToString);
         L.Register(g, "tonumber", ToNumber);
         L.Register(g, "ipairs", IPairs);
+        L.Register(g, "caller", Caller);
         L.Register(g, "pairs", Pairs);
         L.Register(g, "next", Next);
         L.Register(g, "select", Select);
@@ -228,6 +229,21 @@ public static class BaseLib
             (c.L.CameoRecordMetas ??= new())[id] = instanceMeta;
             return c.Return();
         });
+        // __cameo_member(instanceMeta, name, function, isGetter): an operator or a computed property of a Cameo record.
+        L.Register(g, "__cameo_member", static (ref CallContext c) =>
+        {
+            Table meta = c.CheckTable(0);
+            string name = c.CheckString(1);
+            if (!c[3].IsTruthy)
+            {
+                meta.SetStr(name, c[2]);
+                return c.Return();
+            }
+            (meta.Getters ??= new Table()).SetStr(name, c[2]);
+            (meta.Setters ??= new Table()).SetStr(name, Value.FromFunction(new NativeFunction("readonly",
+                (ref CallContext _) => throw new LuaException($"cannot assign to computed property '{name}'")) { IsTransferable = true }));
+            return c.Return();
+        });
         // __cameo_bless(tbl, mtOrId): attaches a Cameo record's instance metatable to a table literal.
         L.Register(g, "__cameo_bless", static (ref CallContext c) =>
         {
@@ -429,10 +445,31 @@ public static class BaseLib
         return v.IsNil ? c.Return(Value.Nil) : c.Return(Value.FromInt(i), v);
     }));
 
+    // Lists are zero-based and may hold nil, so their items are counted instead of read up to the first nil.
+    private static readonly Value IPairsListIter = Value.FromFunction(new NativeFunction("ipairs_iter", static (ref CallContext c) =>
+    {
+        if (c[0].O is not LuaList list) throw c.TypeError(0, "List");
+        long i = c[1].I + 1;
+        return (ulong)i < (ulong)list.Items.Count ? c.Return(Value.FromInt(i), list.Items[(int)i]) : c.Return(Value.Nil);
+    }));
+
+    private static readonly Value MinusOne = Value.FromInt(-1);
+
     private static int IPairs(ref CallContext c)
     {
         c.CheckAny(0);
-        return c.Return(IPairsIter, c[0], Value.FromInt(0));
+        if (c[0].O is LuaList) return c.Return(IPairsListIter, c[0], MinusOne);
+        return c.Return(IPairsIter, c[0], c[0].O is FloatArray ? MinusOne : Value.FromInt(0));
+    }
+
+    // caller([level]): "file:line" of the call to the function that asks (level 1), of the call to that
+    // function's caller (level 2), and so on; "?" where no script function called.
+    private static int Caller(ref CallContext c)
+    {
+        long level = c.OptInt(0, 1);
+        if (level < 1) throw c.ArgError(0, "level must be at least 1");
+        return c.Return(level < int.MaxValue && c.L.GetCallerLocation((int)level + 1) is { } at
+            ? LuaText.Encode($"{at.File}:{at.Line}") : "?");
     }
 
     private static readonly Value NextFn = Value.FromFunction(new NativeFunction("next", Next));

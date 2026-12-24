@@ -164,6 +164,22 @@ declarations (`fn`, `record`, `interface`, `enum`) use pure brace syntax (`{ ...
 Teal (`.tl`) retains full Lua/Teal syntax. Return annotations use adjacent `->`, and function
 types accept both `fn(T) -> R` and `function(T): R`.
 
+Top-level `fn` functions of a file can call each other in any order, so mutual recursion
+needs no preparation:
+
+```text
+fn isEven(n: integer) -> boolean { return if n == 0 { true } else { isOdd(n - 1) } }
+fn isOdd(n: integer) -> boolean { return if n == 0 { false } else { isEven(n - 1) } }
+```
+
+Only function bodies look ahead. The statements of the file run from top to bottom, and there
+a function is known from its definition on. Calling a function that uses a later one before
+that later one is defined fails at run time (`attempt to call a nil value (upvalue 'isOdd')`).
+
+A `return` of a call gives as many values as the function declares: in a function that returns
+one `string`, `return string.gsub(s, "a", "b")` drops the count. Values that are written out
+(`return a, b`) must still match the declaration.
+
 Cameo uses C/Rust/SystemVerilog-coherent comments and operators:
 - Comments: `//` line comments and nestable `/* ... */` block comments (`//#pragma` for pragmas).
 - Logical & comparison: `!`, `&&`, `||`, `!=`, `==`, `<`, `<=`, `>`, `>=`, `=~`, `!~`.
@@ -193,6 +209,62 @@ Cameo adds:
   single-expression table-literal arrows `(x) => { a = x }`).
 - Expression-position `try`/`catch` (`return try expr`, `f(try expr)`) and multi-statement
   `catch` blocks alongside `catch kind`, `catch kind(e)`, `catch (e)`, and `catch _`.
+
+#### Operators and computed properties of records
+
+A braced `record` can say what an operator does and can compute a property from its fields:
+
+```text
+record Vec {
+    x: number
+    y: number
+    operator +(other: Vec) -> Vec { return Vec { x = self.x + other.x, y = self.y + other.y } }
+    operator -() -> Vec { return Vec { x = -self.x, y = -self.y } }
+    get length -> number { return math.sqrt(self.x ** 2 + self.y ** 2) }
+}
+let v = Vec { x = 3.0, y = 4.0 } + Vec { x = 0.0, y = 1.0 }
+print(v.x, v.length)
+```
+
+- Binary: `+ - * / ~/ % ** .. < <= & | ^ << >>`; unary: `- ~ #`. The operand and the result need
+  types, and the left operand is always the record. `>` and `>=` follow from `<` and `<=`. `==` cannot
+  be defined: immutable records compare by their fields, `mut` ones by identity.
+- A computed property is read like a field and computed at each read. It cannot be assigned, and it
+  has no place in a literal or in `with`.
+- Both work with type parameters (`operator +(other: Box<T>) -> Box<T>`) and in every profile except
+  `Cameo.Embed`, which rejects them. They need a record of their own, not one nested in another.
+
+#### Parameter groups
+
+`..name: Style` as the last parameter lets a call name the fields of the record `Style` as if they
+were parameters. Functions can share a set of options that way without repeating it:
+
+```text
+record Style { stroke?: string, width?: number }
+fn circle(at: Point, r: number = 1.0, ..look: Style) { draw(at, r, look.stroke ?? "black") }
+fn square(at: Point, ..look: Style) { circle(at, 2.0, look) }
+
+circle(p, stroke = "red", width = 2.0)
+circle(p, look = base, width = 3.0) // the fields of base, with another width
+```
+
+The group arrives as one record and is always there. Unknown names, duplicates, types and required
+fields are checked as in a record literal. (`...name: T` is something else: any number of `T` values.)
+
+#### Naming the caller in warnings and errors
+
+`caller()` gives `"file:line"` of the call to the function that asks, `caller(2)` of the call to that
+function's caller, and so on (`"?"` where no script function called). `error(message, 2)` does the same
+for an error; a library reports a warning, or several problems at once, like this:
+
+```text
+fn check(names: List<string>) {
+    let at = caller()
+    let problems: List<string> = [$"{at}: empty name at item {i}" for i, n in ipairs(names) if n == ""]
+    if #problems > 1 { error(problems.join("\n"), 0) }
+    if #problems == 1 { warn(problems[0]) }
+}
+```
 
 Use the [authoring guide](authoring.md) for canonical complete-script style, callback
 repairs and error handling. Prefer named business functions and one pipeline stage per
@@ -460,6 +532,13 @@ and `[expr for k, v in dict [if cond]]` construct typed `List<T>` values; direct
 `FloatArray`, and `Query` without `ipairs`/`pairs` (which continue to work unchanged).
 Because multi-line strings use `"""..."""`, nested list literals such as `[[1, 2], [3, 4]]`
 parse directly with no spaces required.
+
+A clause also takes a numeric range, as `for` does: `[i * i for i in 0..n]` (without `n`),
+`[i for i in 1..=n]` (with `n`). In a range `??` belongs to the end next to it: `0..n ?? 24`
+means `0..(n ?? 24)`.
+
+Lists are zero-based and may hold nil. `ipairs(list)` therefore gives every item from index 0 on, the
+same as `list.enumerate()`; on a Lua table `ipairs` still runs from 1 to the first nil.
 
 `freeze(v)` deeply and cycle-safely freezes `Table`, `List`, and `Dict` graphs, rejecting
 subsequent mutations (`set`, `push`, `sort`, `setmetatable`, etc.), and `isFrozen(v)`

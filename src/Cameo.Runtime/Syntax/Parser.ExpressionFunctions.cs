@@ -46,6 +46,12 @@ public sealed partial class Parser
                     if (depth == 0) break;
                     depth--;
                 }
+                else if (TokIsOp(_toks[k], ">>") || TokIsOp(_toks[k], ">>>"))
+                {
+                    // the end of nested type arguments: List<List<integer>>
+                    depth -= _toks[k].Text.Length;
+                    if (depth < 0) break;
+                }
                 else if (depth == 0 && TokIsOp(_toks[k], "=") && TokIsOp(_toks[k + 1], ">") && _toks[k].End == _toks[k + 1].Pos)
                     return true;
                 else if (depth == 0 && (_toks[k].Kind == TokenKind.Eof || TokIsOp(_toks[k], ";")))

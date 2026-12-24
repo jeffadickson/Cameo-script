@@ -38,7 +38,7 @@ internal class Scope
     public readonly Dictionary<string, VarInfo> Vars = new();
     protected static readonly VarInfo Deferred = new();
 
-    internal VarInfo? LookupHere(string name)
+    internal virtual VarInfo? LookupHere(string name)
     {
         if (!Vars.TryGetValue(name, out var value)) return null;
         return ReferenceEquals(value, Deferred) ? ((GlobalScope)this).Resolve(name) : value;
@@ -117,6 +117,13 @@ internal sealed class GlobalScope : Scope
         foreach (string name in PreludeImage.GlobalNames(tagged)) LookupHere(name);
         image = null;
     }
+}
+
+/// <summary>The top-level functions of a Cameo file by name, so that a function body can use one that is
+/// defined further down. Sits between the globals and the file's own scope.</summary>
+internal sealed class ForwardScope(Scope parent, Func<string, VarInfo?> find) : Scope(parent)
+{
+    internal override VarInfo? LookupHere(string name) => find(name);
 }
 
 internal sealed class FuncCtx
@@ -476,7 +483,7 @@ public sealed partial class TypeChecker
         if (Strict && chunk.StrictDiagnostics is { Count: > 0 } strictDiags)
             _errors.AddRange(strictDiags);
         LoadPragmas(chunk);
-        _scope = new Scope(_globals);
+        _scope = chunk.IsCameo ? FileScope(chunk.Body) : new Scope(_globals);
         _silent = 0;
         if (outer) _reportedModules = new HashSet<string>();
         var ctx = new FuncCtx { IsModule = true, HasVarArg = true, VarArg = PrimType.Any, Sig = new FuncType() };
@@ -674,7 +681,7 @@ public sealed partial class TypeChecker
         if (shadowCheck && !v.Name.StartsWith('_') && v.Name != "self")
         {
             VarInfo? prev = DeclOf(scope, v.Name);
-            if (prev != null && !ReferenceEquals(prev.DeclNode, nameAt))
+            if (prev is { IsForward: false } && !ReferenceEquals(prev.DeclNode, nameAt))
                 Warn(pos, $"{(kind == "function" ? "function" : "variable")} shadows previous declaration of '{v.Name}' (originally declared at {prev.Line}:{prev.Col})");
         }
         var t = new Tracked { Var = v, At = pos, Kind = kind, File = _file };
@@ -752,6 +759,27 @@ public sealed partial class TypeChecker
         if ((IsNominal(from) && IsNominal(to)) || (to is EnumType && IsPrim(from, Prim.String)))
             return $"{Disp(from)} is not a {Disp(to)}";
         return $"got {Disp(from)}, expected {Disp(to)}";
+    }
+
+    /// <summary>The scope of a file. Makes the top-level functions of a Cameo file known to function bodies above their definition.
+    /// Statements of the file itself run in order, so for them a function starts to exist where it is defined.</summary>
+    private Scope FileScope(Block file)
+    {
+        var pending = new Dictionary<string, LocalFunctionStat>();
+        foreach (Stat s in file.Stats)
+            if (s is LocalFunctionStat { ExtensionMethodName: null } f) pending.TryAdd(f.Name.Name, f);
+        if (pending.Count == 0) return new Scope(_globals);
+        var known = new Dictionary<string, VarInfo>();
+        Scope fileScope = null!;
+        return fileScope = new Scope(new ForwardScope(_globals, name =>
+        {
+            if (_funcs.Count <= 1 || !pending.TryGetValue(name, out LocalFunctionStat? f)) return null;
+            if (known.TryGetValue(name, out VarInfo? v)) return v;
+            known[name] = v = new VarInfo { Name = name, IsForward = true, DeclNode = f.Name, Line = f.Line, Col = f.Col, Type = PrimType.Unknown };
+            // Mistakes in the signature are reported where the function is defined.
+            Silently(() => v.Type = CheckFunction(f.Body, null, null, null, fileScope, signatureOnly: true));
+            return v;
+        }));
     }
 
     /// <summary>Scope lookup that resolves lazily declared type aliases.</summary>
@@ -846,10 +874,10 @@ public sealed partial class TypeChecker
     private static bool IsNil(TType t) => t is PrimType { Kind: Prim.Nil };
     private static bool IsPrim(TType t, Prim k) => t is PrimType p && p.Kind == k;
     private static bool IsNumeric(TType t) => t is PrimType { Kind: Prim.Integer or Prim.Number };
-    private static bool IsStringLike(TType t) => t is StringLitType || t is EnumType || IsPrim(t, Prim.String);
+    private static bool IsStringLike(TType t) => t is StringLitType || t is EnumType || IsPrim(t, Prim.String) || t is UnionType { IsStringLiterals: true };
 
     /// <summary>Drops literal-ness: the type a variable gets when initialised with this value.</summary>
-    private static TType Widen(TType t) => t is StringLitType ? PrimType.String : t;
+    private static TType Widen(TType t) => t is StringLitType or UnionType { IsStringLiterals: true } ? PrimType.String : t;
 
     private static TType MakeUnion(IEnumerable<TType> types)
     {
@@ -970,7 +998,7 @@ public sealed partial class TypeChecker
                     return new FuncType
                     {
                         TypeParams = f.TypeParams, Params = ps, Optional = f.Optional, ParamNames = f.ParamNames, VarArg = va, Returns = rs,
-                        RetVarArg = f.RetVarArg, IsMethod = f.IsMethod, SelfNamed = f.SelfNamed, IsMacroExp = f.IsMacroExp, Macro = f.Macro, MacroFile = f.MacroFile, LaxArity = f.LaxArity,
+                        RetVarArg = f.RetVarArg, IsMethod = f.IsMethod, SelfNamed = f.SelfNamed, IsMacroExp = f.IsMacroExp, Macro = f.Macro, MacroFile = f.MacroFile, LaxArity = f.LaxArity, HasGroup = f.HasGroup,
                     };
                 }
             case PolyType p:
@@ -1726,6 +1754,7 @@ public sealed partial class TypeChecker
         {
             ft.Params.Add(ResolveType(p.Type, s));
             ft.Optional.Add(p.Optional);
+            if (p.IsGroup) ft.HasGroup = true;
             if (anyName) ft.ParamNames!.Add(string.IsNullOrEmpty(p.Name) ? null : p.Name);
         }
         if (f.VarArg != null) ft.VarArg = ResolveType(f.VarArg, s);
@@ -1875,6 +1904,11 @@ public sealed partial class TypeChecker
         {
             if (f.Visibility != 0) (rec.Visibility ??= new())[f.Name] = f.Visibility;
             if (f.IsOptional) (rec.OptionalFields ??= new()).Add(f.Name);
+            if (f.IsComputed)
+            {
+                (rec.Computed ??= new()).Add(f.Name);
+                (rec.ReadOnly ??= new()).Add(f.Name);
+            }
         }
         if (node.CameoMethodStats is { Count: > 0 } mstats)
         {

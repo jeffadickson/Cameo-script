@@ -625,6 +625,36 @@ public sealed partial class Parser
         return s;
     }
 
+    /// <summary>
+    /// Splits the header of a numeric loop, <c>lo..hi</c>, into its ends. <c>..</c> binds tighter than
+    /// <c>??</c> (it also joins strings), so <c>0..n ?? 24</c> arrives as <c>(0..n) ?? 24</c>. A range is
+    /// never nil: there the default belongs to the end it is written next to.
+    /// </summary>
+    private static bool SplitRange(Expr e, out Expr low, out Expr high)
+    {
+        low = high = null!;
+        if (e is not BinaryExpr b) return false;
+        if (b.Op == BinaryOp.Concat && b.Left is not StringExpr && b.Right is not StringExpr)
+        {
+            (low, high) = (b.Left, b.Right);
+            return true;
+        }
+        if (b.Op != BinaryOp.Coalesce) return false;
+        BinaryExpr Default(Expr left, Expr right) => new() { Op = BinaryOp.Coalesce, Left = left, Right = right, Line = b.Line, Col = b.Col };
+        if (SplitRange(b.Left, out low, out high)) high = Default(high, b.Right);
+        else if (SplitRange(b.Right, out low, out high)) low = Default(b.Left, low);
+        else return false;
+        return true;
+    }
+
+    /// <summary>The last value of a range that ends before <paramref name="high"/>.</summary>
+    private static Expr LastBefore(Expr high, Token at) => At(new BinaryExpr
+    {
+        Left = high,
+        Op = BinaryOp.Sub,
+        Right = At(new NumberExpr { IsInteger = true, IntValue = 1 }, at),
+    }, at);
+
     private Stat ParseFor()
     {
         Token t = ExpectKw("for");
@@ -663,19 +693,13 @@ public sealed partial class Parser
                 }, t);
                 return numFor;
             }
-            if (!IsOp(",") && first is BinaryExpr { Op: BinaryOp.Concat } rangeBin
-                && rangeBin.Left is not StringExpr && rangeBin.Right is not StringExpr)
+            if (!IsOp(",") && SplitRange(first, out Expr low, out Expr high))
             {
                 var numFor = At(new ForNumStat
                 {
                     Var = f.Names[0],
-                    Start = rangeBin.Left,
-                    Limit = At(new BinaryExpr
-                    {
-                        Left = rangeBin.Right,
-                        Op = BinaryOp.Sub,
-                        Right = At(new NumberExpr { IsInteger = true, IntValue = 1 }, t),
-                    }, t),
+                    Start = low,
+                    Limit = LastBefore(high, t),
                     Body = ParseControlBody("do", "for", t),
                 }, t);
                 return numFor;
@@ -1142,8 +1166,9 @@ public sealed partial class Parser
                     if (AcceptOp(":")) fb.VarArgType = ParseType();
                     break;
                 }
+                bool group = _allowExpressionFunctions && AcceptOp("..");
                 Token n = ExpectName();
-                var prm = At(new Param { Name = n.Text }, n);
+                var prm = At(new Param { Name = n.Text, IsGroup = group }, n);
                 if (AcceptOp("?")) prm.Optional = true;
                 if (AcceptOp(":")) prm.Type = ParseType();
                 if (_allowExpressionFunctions && AcceptOp("="))
@@ -1152,6 +1177,8 @@ public sealed partial class Parser
                     prm.Optional = true;
                 }
                 fb.Params.Add(prm);
+                if (group && (prm.Type == null || prm.Optional || !IsOp(")")))
+                    throw Error($"a parameter group is the last parameter and names a record type: ..{n.Text}: Type", n);
             } while (AcceptOp(","));
         }
         ExpectClose(")", "(", open);
@@ -2315,6 +2342,16 @@ public sealed partial class Parser
                         ParseCameoRecordMethod(r, start.Text, isStatic: true);
                         continue;
                     }
+                    if (_allowExpressionFunctions && braced && !isInterface && t.Text == "operator" && nx.Kind == TokenKind.Op)
+                    {
+                        ParseCameoRecordOperator(r, start.Text);
+                        continue;
+                    }
+                    if (_allowExpressionFunctions && braced && !isInterface && t.Text == "get" && TokIsName(nx))
+                    {
+                        ParseCameoRecordGetter(r, start.Text);
+                        continue;
+                    }
                     if (t.Text == "userdata")
                     {
                         _p++;
@@ -2331,6 +2368,8 @@ public sealed partial class Parser
                     {
                         _p += 2;
                         r.NestedTypes.Add(At(new NestedTypeDecl { Name = nx.Text, Def = ParseRecordBody(nx, t.Text == "interface", braced: braced && _allowExpressionFunctions) }, t));
+                        if (r.NestedTypes[^1].Def is RecordTypeNode { CameoMetaMembers: not null })
+                            throw Error("operators and computed properties need a record declared on its own, not inside another record", nx);
                         continue;
                     }
                     if (t.Text == "enum" && TokIsName(nx))
