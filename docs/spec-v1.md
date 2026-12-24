@@ -27,7 +27,7 @@ Cameo 1.0 is a statically typed, deterministic, embeddable scripting language co
   - Integers: decimal (`42`), hex (`0x2A`).
   - Floats: `3.14`, `1e-6`, `0x1.8p2`. (In Cameo mode, `.` followed immediately by `.` is NOT consumed by number lexing so range patterns `0..=100` and `0..10` tokenize cleanly.)
   - Physical unit quantities: decimal/integer directly followed by an ISO 80000 unit suffix (e.g., `2.5V`, `100nF`, `4.7kOhm`, `50Ω`, `4.7µH`, `40mm`, `10ns`, `24h`), compiling to dimension-checked `SharpUnits.Quantity` values.
-  - Strings: `"..."`, `'...'`, multi-line raw `"""..."""`, interpolated `$"..."`, `$'...'`, `$"""..."""`.
+  - Strings: `"..."`, `'...'`, multi-line raw `"""..."""`, interpolated `$"..."`, `$'...'`, `$"""..."""`. With n dollars (`$$"..."`) a hole is written with n braces and shorter runs of braces are text. An interpolated string directly after a name or dotted path is a tagged template (Section 3).
   - Regex: `/pattern/flags` (contextually after `=~`, `!~`, or expression-start positions).
 
 ---
@@ -115,6 +115,7 @@ DictExpr      := "#{" [ Expr ":" Expr { "," Expr ":" Expr } [ "," ] ] "}"
                | "#{" Expr ":" Expr CompClauses "}" ;
 CompClauses   := { "for" Ident [ "," Ident ] "in" Expr [ "if" Expr ] }+ ;
 
+TaggedTemplate := Ident { "." Ident } InterpStringLit ;   (* no whitespace before the "$" *)
 SliceExpr     := PostfixExpr "[" [ Expr ] ":" [ Expr ] "]" ;
 ArrowExpr     := "(" [ ParamList ] ")" [ "->" TypeList ] "=>" ( BraceBlock | Expr ) ;
 ```
@@ -162,6 +163,14 @@ The suffix lowers to a typed `formatNumber` call inside the existing string
 formatter. Plain holes retain their original conversion. See the
 [language guide](language.md#formatting-engineering-values) for examples,
 raw string rules and the ownership contract of `snapshot<T>(T)`.
+
+`tag$"p0{e1}p1...{eN}pN"` is the call `tag([p0, ..., pN], [e1, ..., eN])`. The
+N+1 parts have escapes and doubled braces decoded. The N values are unconverted,
+except that a format suffix passes the formatted string, and each hole contributes
+exactly one value. Evaluate the tag, then the holes left to right, then call. The
+checker applies the ordinary call rules, with parts of type `List<string>`, and
+the result has the tag's return type. As a pipeline stage it is a complete
+expression whose result is called. Static Cameo.Embed rejects it (`CAMEOEMB001`).
 
 1. **Records:** Braced `record` declarations enforce all non-optional fields on literals (optional fields `field?: T` are nullable `T | nil` and omittable) and are **immutable by default**: field mutation is rejected at compile time, instances are auto-frozen at runtime, structural `==` and order-independent value hashing (usable as `Dict` keys and `Set` elements) are synthesized automatically, `expr with { ... }` copy-update preserves enum literal checking, and instances transfer cleanly across `parallel.map` / `Future.parallel` workers. Use `mut record` to opt in to mutable fields (`readonly record` is accepted as an alias for `record`).
 2. **Algebraic Discriminated Unions:** `union Name[<T>] { Case(f: T), Unit }` generates nominal tagged immutable values with structural `==`, value hashing, deterministic `tostring()`, generic instantiation (including polymorphic unit cases like `Option.None`), parallel worker transfer, and compile-time exhaustive `match` verification.
@@ -213,7 +222,7 @@ When running in `Hermetic` mode:
 | Non-recursive scalar-payload `union` + exhaustive `match` | Supported | Supported (lowered to tagged static tables, zero heap) |
 | `match` (literals, ranges, enums, union cases, guards) | Supported | Supported |
 | `Ptr` (incl. `try_read*`, `read*s`), `peek*`/`poke*`, `MemView` (`slice`/`sub`/`fill8`/`copy_from`/`equals`/`crc32`/`hexdump`), `axi.*`, `dbg.*`, `rtos.*`, fixed 0-based arrays `[ ... ]` (`arr[0]`, `arr.len()`, `#arr`) | Host simulation (`SimulatedEmbedHost`) | Native zero-heap C++20 opcodes & `.bss` pools |
-| Dynamic `List` heap ops (`push`/`map`/`filter`), `Dict`, `Set`, comprehensions, slicing `x[a:b]` | Supported | Rejected (`CAMEOEMB001`) |
+| Dynamic `List` heap ops (`push`/`map`/`filter`), `Dict`, `Set`, comprehensions, slicing `x[a:b]`, tagged templates | Supported | Rejected (`CAMEOEMB001`) |
 | Recursive/generic/heap-payload `union`, `with { ... }`, `units`, `safenum`, `{K: V}` maps | Supported | Rejected (`CAMEOEMB001` / `CAMEOEMB018`) |
 | Floats / `math.*` | Supported | Disabled by default (`--floats` opts in) |
 | AXI / `Ptr` writes | N/A | Allowed unless `--read-only` |
@@ -260,7 +269,7 @@ underlying bytes. For a `string` or `utf8`, `byteLength()` counts octets,
 `runeLength()` counts Unicode scalars and `utf16Length()` counts UTF-16
 code units. The latter two require valid UTF-8. See [Strings](language.md#strings).
 
-### Reference Example Gallery (`examples/run.sh` — 31 numbered programs with mode-specific checks)
+### Reference Example Gallery (`examples/run.sh` — 32 numbered programs with mode-specific checks)
 
 | Range | Area | Highlights |
 | --- | --- | --- |
@@ -282,5 +291,6 @@ code units. The latter two require valid UTF-8. See [Strings](language.md#string
 | `29` | Report Generation Module | `examples/lib/report.cameo` shipped as a real `export`/`import` module: typed `record` + `union` document AST, fluent immutable `with` builder, four pure `Writer`/`BytesBuffer` renderers (ASCII, Markdown, HTML, JSON), `test.table` probes, JSON decode/re-encode round-trip |
 | `30` | Async reports | Typed futures, ordered batches, first settlement, recovery and collected scope failures |
 | `31` | [Unicode](../examples/31-unicode.cameo) | Strict UTF-8, binary payloads, runes and UTF-16 lengths |
+| `32` | [Tagged templates](../examples/32-tagged-templates.cameo) | HTML escaping and SQL parameters from `tag$"..."`, nested and dotted tags |
 
 See [library search order and dependency rules](libraries.md). Shared example modules live in `examples/lib/` and resolve relative to the entry script (`import { ... } from "lib.report"` → `examples/lib/report.cameo`); example `29` renders its output through all four encoders with zero I/O inside the module.

@@ -1887,6 +1887,25 @@ RELATIONS:
   VALUE: examples/run.sh
 
 [REQUIREMENT]
+UID: CAMEO-TAG-001
+STATUS: Draft
+TITLE: Tagged template literals
+STATEMENT: >>>
+A name or dotted path directly followed by an interpolated string shall call that function with the N+1 decoded static parts and the N hole values, unconverted and evaluated once from left to right. The call shall be checked as an ordinary call with diagnostics positioned at the tag. The static embedded profile shall reject it.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Syntax/Lexer.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/Syntax/Parser.cs
+- TYPE: File
+  VALUE: rust/cameo-parser/src/parser.rs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CameoTaggedTemplateTests.cs
+- TYPE: File
+  VALUE: examples/32-tagged-templates.cameo
+
+[REQUIREMENT]
 UID: CAMEO-AOT-001
 STATUS: Draft
 TITLE: Evaluate checked Cameo source from Python through Native AOT

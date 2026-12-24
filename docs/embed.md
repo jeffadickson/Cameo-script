@@ -84,6 +84,7 @@ barriers, and runtime `set_axi_read_only(true)` lock):
 - Physical units (`units` / `SharpUnits`), `safenum`, `FloatArray`, `List`, `Dict` — `CAMEOEMB001`
 - Dynamic dictionaries/maps (`{K: V}`, `{ [k] = v }`, non-integer dynamic table writes) — `CAMEOEMB018`
 - Dynamic string concatenation / interpolation (`..`, `$"{...}"`) — `CAMEOEMB002`
+- Tagged templates (`tag$"..."`) — `CAMEOEMB001`
 - Varargs (`...`), generic iterators (`for x in ...`), `using`/`<close>`, unchecked dot calls — `CAMEOEMB003`–`CAMEOEMB006`
 - Floating-point constants/ops unless `--floats` / `AllowFloats = true` — `CAMEOEMB014`
 - Any AXI/Ptr writes (`write*`, `write*_at`, `rmw32`, `rmw_bits32_at`, `burst_write32`) when `--read-only` / `AllowMemWrites = false` — `CAMEOEMB019`

@@ -5,14 +5,15 @@ namespace Cameo.Templates;
 /// <summary>Explicit presentation locale. No process or thread culture is modified.</summary>
 internal sealed class TemplateLocale
 {
-    private readonly CultureInfo culture;
+    private readonly CultureInfo? culture;
     private readonly string locale;
 
-    internal TemplateLocale(string name)
+    internal TemplateLocale(string name, bool numbers = true)
     {
         if (name is not ("invariant" or "en-US" or "de-DE" or "fr-FR" or "es-ES" or "it-IT" or "pl-PL" or "ru-RU" or "ja-JP" or "ar-EG"))
             throw ConfigSchema.Invalid("Unsupported template locale");
         locale = name;
+        if (!numbers) return;
         try { culture = name == "invariant" ? CultureInfo.InvariantCulture : CultureInfo.GetCultureInfo(name); }
         catch (CultureNotFoundException) { throw ConfigSchema.Invalid("Locale unavailable on this host"); }
     }

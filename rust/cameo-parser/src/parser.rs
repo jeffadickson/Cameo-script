@@ -2,7 +2,7 @@
 //! `src/Cameo.Runtime/Syntax/Parser.cs` and `Parser.Cameo.cs`.
 
 use crate::ast::*;
-use crate::lexer::{Lexer, Token, TokenKind};
+use crate::lexer::{InterpPart, Lexer, Token, TokenKind};
 
 pub struct Parser {
     tokens: Vec<Token>,
@@ -963,6 +963,12 @@ impl Parser {
         let mut expr = self.parse_primary()?;
         loop {
             match self.peek().kind {
+                TokenKind::InterpStr { tagged: true, .. } if Self::is_tag_path(&expr) => {
+                    let tok = self.bump();
+                    if let TokenKind::InterpStr { parts, .. } = &tok.kind {
+                        expr = Self::tagged_template(expr, parts, tok.span);
+                    }
+                }
                 TokenKind::Dot => {
                     let sp = self.bump().span;
                     let (field, fsp) = self.expect_ident()?;
@@ -1082,59 +1088,99 @@ impl Parser {
         Ok(self.parse_call_args()?.into_iter().map(|a| a.expr).collect())
     }
 
-    // Match the reference AST for simple holes. Keep the original opaque
-    // representation for nested constructs outside this parser's subset.
-    fn interpolated(text: &str, span: Span) -> Result<Expr, (Span, String)> {
-        let node = |kind| Expr { kind, span, inferred_type: None };
-        let opaque = || node(ExprKind::Other("InterpStringExpr".into()));
-        let method = |s: String, name: &str, args| node(ExprKind::MethodCall {
-            object: Box::new(node(ExprKind::String(s))),
-            method: name.into(), args,
-        });
-        let mut fmt = String::new();
-        let mut args = Vec::new();
-        let mut chars = text.chars().peekable();
-        while let Some(c) = chars.next() {
-            match c {
-                '{' | '}' if chars.peek() == Some(&c) => { chars.next(); fmt.push(c); }
-                '}' => return Err((span, "unexpected closing brace".into())),
-                '%' => fmt.push_str("%%"),
-                '{' => {
-                    let mut hole = String::new();
-                    loop {
-                        match chars.next() {
-                            None => return Err((span, "unfinished interpolation".into())),
-                            Some('}') => break,
-                            Some('{') => return Ok(opaque()),
-                            Some(ch) => hole.push(ch),
-                        }
-                    }
-                    let (source, spec) = match hole.rsplit_once(':') {
-                        Some((expr, s)) if s == "," || ["eng", "si", "f", "e", "%"].iter().any(|suffix| {
-                            s.strip_suffix(suffix).is_some_and(|body| {
-                                let (width, prec) = body.split_once('.').unwrap_or((body, "0"));
-                                width.len() <= 2 && (1..=2).contains(&prec.len())
-                                    && width.bytes().chain(prec.bytes()).all(|b| b.is_ascii_digit())
-                            })
-                        }) => (expr, Some(s)),
-                        _ => (hole.as_str(), None),
-                    };
-                    let Ok(mut tokens) = Lexer::new(source).tokenize_all() else { return Ok(opaque()) };
-                    for token in &mut tokens { token.span = span; }
-                    let mut sub = Parser { tokens, pos: 0, exports: Vec::new() };
-                    let Ok(value) = sub.parse_expr(0) else { return Ok(opaque()) };
-                    if sub.peek().kind != TokenKind::Eof { return Ok(opaque()); }
-                    args.push(match spec {
-                        Some(s) => method(s.into(), "formatNumber", vec![value]),
-                        None => value,
-                    });
-                    fmt.push_str("%s");
+    /// Parses one hole and applies its numeric format suffix. `None` when the expression is
+    /// outside this parser's subset.
+    fn hole(hole: &str, at: Span) -> Option<Expr> {
+        let (source, spec) = match hole.rsplit_once(':') {
+            Some((expr, s)) if s == "," || ["eng", "si", "f", "e", "%"].iter().any(|suffix| {
+                s.strip_suffix(suffix).is_some_and(|body| {
+                    let (width, prec) = body.split_once('.').unwrap_or((body, "0"));
+                    width.len() <= 2 && (1..=2).contains(&prec.len())
+                        && width.bytes().chain(prec.bytes()).all(|b| b.is_ascii_digit())
+                })
+            }) => (expr, Some(s)),
+            _ => (hole, None),
+        };
+        let mut tokens = Lexer::new(source).tokenize_all().ok()?;
+        let in_file = |s: Span| Span { line: at.line + s.line - 1, col: if s.line == 1 { at.col + s.col - 1 } else { s.col } };
+        for token in &mut tokens {
+            token.span = in_file(token.span);
+            if let TokenKind::InterpStr { parts, .. } = &mut token.kind {
+                for part in parts {
+                    if let InterpPart::Hole(_, inner) = part { *inner = in_file(*inner); }
                 }
-                _ => fmt.push(c),
             }
         }
-        if args.is_empty() { return Ok(node(ExprKind::String(fmt.replace("%%", "%")))); }
-        Ok(method(fmt, "format", args))
+        let span = tokens[0].span;
+        let mut sub = Parser { tokens, pos: 0, exports: Vec::new() };
+        let value = sub.parse_expr(0).ok()?;
+        if sub.peek().kind != TokenKind::Eof { return None; }
+        Some(match spec {
+            Some(s) => Self::string_method(s.into(), "formatNumber", vec![value], span),
+            None => value,
+        })
+    }
+
+    fn string_method(receiver: String, name: &str, args: Vec<Expr>, span: Span) -> Expr {
+        let node = |kind| Expr { kind, span, inferred_type: None };
+        node(ExprKind::MethodCall { object: Box::new(node(ExprKind::String(receiver))), method: name.into(), args })
+    }
+
+    // Match the reference AST. Keep an opaque representation for constructs outside this
+    // parser's subset.
+    fn interpolated(parts: &[InterpPart], span: Span) -> Expr {
+        let node = |kind| Expr { kind, span, inferred_type: None };
+        let mut literal = String::new();
+        let mut fmt = String::new();
+        let mut args = Vec::new();
+        for part in parts {
+            match part {
+                InterpPart::Literal(text) => {
+                    literal.push_str(text);
+                    fmt.push_str(&text.replace('%', "%%"));
+                }
+                InterpPart::Hole(source, at) => {
+                    let Some(value) = Self::hole(source, *at) else {
+                        return node(ExprKind::Other("InterpStringExpr".into()));
+                    };
+                    args.push(value);
+                    fmt.push_str("%s");
+                }
+            }
+        }
+        if args.is_empty() { return node(ExprKind::String(literal)); }
+        Self::string_method(fmt, "format", args, span)
+    }
+
+    fn is_tag_path(e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Name(_) => true,
+            ExprKind::Index { object, is_dot: true, .. } => Self::is_tag_path(object),
+            _ => false,
+        }
+    }
+
+    // `tag$"text {expr} text"`: the N+1 static parts and the N hole values, kept apart.
+    fn tagged_template(tag: Expr, pieces: &[InterpPart], span: Span) -> Expr {
+        let node = |kind| Expr { kind, span, inferred_type: None };
+        let mut root = &tag;
+        while let ExprKind::Index { object, .. } = &root.kind { root = object; }
+        let start = root.span;
+        let mut parts = Vec::new();
+        let mut values = Vec::new();
+        let mut literal = String::new();
+        for piece in pieces {
+            match piece {
+                InterpPart::Literal(text) => literal.push_str(text),
+                InterpPart::Hole(source, at) => {
+                    parts.push(node(ExprKind::String(std::mem::take(&mut literal))));
+                    values.push(Self::hole(source, *at)
+                        .unwrap_or_else(|| node(ExprKind::Other("InterpHoleExpr".into()))));
+                }
+            }
+        }
+        parts.push(node(ExprKind::String(literal)));
+        Expr { kind: ExprKind::TaggedTemplate { tag: Box::new(tag), parts, values }, span: start, inferred_type: None }
     }
 
     fn parse_primary(&mut self) -> Result<Expr, (Span, String)> {
@@ -1164,9 +1210,9 @@ impl Parser {
                 self.bump();
                 Ok(Expr { kind: ExprKind::String(s), span: tok.span, inferred_type: None })
             }
-            TokenKind::InterpStr(text) => {
+            TokenKind::InterpStr { parts, .. } => {
                 self.bump();
-                Self::interpolated(&text, tok.span)
+                Ok(Self::interpolated(&parts, tok.span))
             }
             TokenKind::UnitLit(text) => {
                 self.bump();

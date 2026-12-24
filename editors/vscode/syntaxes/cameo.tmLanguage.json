@@ -3,6 +3,7 @@
   "scopeName": "source.cameo",
   "patterns": [
     { "include": "#comments" },
+    { "include": "#template-tag" },
     { "include": "#interpolated" },
     { "include": "#strings" },
     { "include": "#regex" },
@@ -25,8 +26,20 @@
       "end": "\\*/",
       "patterns": [{ "include": "#block-comment" }]
     },
+    "template-tag": {
+      "name": "entity.name.function.tagged-template.cameo",
+      "match": "\\b(?!(?:and|or|not|in|return|if|elseif|while|until|match|guard)\\$)[A-Za-z_]\\w*(?=\\$+[\"'])"
+    },
     "interpolated": {
       "patterns": [
+        {
+          "name": "string.interpolated.multiline.cameo", "begin": "\\$\\$\"\"\"", "end": "\"\"\"",
+          "patterns": [{ "include": "#double-braces" }]
+        },
+        {
+          "name": "string.interpolated.cameo", "begin": "\\$\\$\"", "end": "\"",
+          "patterns": [{ "include": "#escapes" }, { "include": "#double-braces" }]
+        },
         {
           "name": "string.interpolated.multiline.cameo", "begin": "\\$\"\"\"", "end": "\"\"\"",
           "patterns": [{ "include": "#braces" }]
@@ -54,6 +67,16 @@
             { "include": "$self" }
           ]
         }
+      ]
+    },
+    "double-braces": {
+      "begin": "\\{\\{", "end": "\\}\\}",
+      "beginCaptures": { "0": { "name": "punctuation.section.embedded.begin.cameo" } },
+      "endCaptures": { "0": { "name": "punctuation.section.embedded.end.cameo" } },
+      "contentName": "meta.embedded.cameo",
+      "patterns": [
+        { "name": "constant.numeric.format.cameo", "match": ":(?:,|[0-9]{0,2}(?:\\.[0-9]{1,2})?(?:f|e|%|eng|si))(?=\\}\\})" },
+        { "include": "$self" }
       ]
     },
     "strings": {

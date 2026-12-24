@@ -89,7 +89,7 @@ its independent zero-heap checks.
 | `src/Cameo.Netlist.Scripting` | Hermetic Cameo 1.0 + ISO 80000 `SharpUnits` netlist scripting frontend (`net.*`) and `CameoScriptMockModel` |
 | `embed/cameo_embed` | Standalone freestanding C++20 `StaticVm` + NexRT adapter (`cameo_embed_vm.hpp`, `cameo_embed_nexrt.hpp`) |
 | `rust/cameo-parser` | Zero-dependency Rust lexer, parser, and canonical `cameo.ast.v1` JSON AST crate with C# differential conformance tests |
-| `examples/` | 31 numbered Cameo 1.0 programs (all `fmt --check` verified) + managed `CameoHost` sample |
+| `examples/` | 32 numbered Cameo 1.0 programs (all `fmt --check` verified) + managed `CameoHost` sample |
 | `editors/vscode/` | VS Code syntax highlighting (`source.cameo`), save-time diagnostics, and built-in `cameo lsp` integration |
 | `docs/` | Cameo 1.0 specification (`spec-v1.md`), StrictDoc specs (`requirements/`), JSON Schemas (`schemas/`), language guide (`language.md`), embedded VM guide (`embed.md`) |
 | `tests/Cameo.Tests` | xUnit, CsCheck, and Hedgehog test suite |

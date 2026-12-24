@@ -995,6 +995,7 @@ public sealed partial class Parser
         var format = new System.Text.StringBuilder();
         var literal = new System.Text.StringBuilder();
         var args = new List<Expr>();
+        int hole = 0;
         foreach (var (isExpr, text) in t.Parts!)
         {
             if (!isExpr)
@@ -1003,37 +1004,87 @@ public sealed partial class Parser
                 format.Append(text.Replace("%", "%%"));
                 continue;
             }
-            try
-            {
-                // Only consume a complete numeric suffix. Colons inside literals,
-                // typed lambdas and method calls remain part of the expression.
-                int colon = _allowExpressionFunctions ? text.LastIndexOf(':') : -1;
-                string? spec = colon >= 0 && Stdlib.NumberPresentation.Valid(text[(colon + 1)..])
-                    ? text[(colon + 1)..] : null;
-                List<Token> toks = Lexer.Tokenize(spec == null ? text : text[..colon], _file, _allowExpressionFunctions);
-                foreach (Token st in toks) { st.Line = t.Line; st.Col = t.Col; }
-                var sub = new Parser(toks, this);
-                Expr value = sub.ParseExpr();
-                if (spec != null)
-                {
-                    var number = At(new MethodCallExpr { Object = At(new StringExpr { Value = spec }, t), Name = "formatNumber" }, t);
-                    number.Args.Add(value);
-                    value = number;
-                }
-                args.Add(value);
-                if (sub.Cur.Kind != TokenKind.Eof) throw sub.Error($"unexpected '{sub.Cur}'");
-            }
-            catch (CameoSyntaxException e)
-            {
-                Diagnostic d = e.Diagnostic;
-                throw new CameoSyntaxException(new Diagnostic(d.File, t.Line, t.Col, $"in interpolated '{{{text.Trim()}}}': {d.Message}"));
-            }
+            args.Add(ParseHole(t, text, hole++));
             format.Append("%s");
         }
         if (args.Count == 0) return At(new StringExpr { Value = literal.ToString() }, t);
         var call = At(new MethodCallExpr { Object = At(new StringExpr { Value = format.ToString() }, t), Name = "format" }, t);
         call.Args.AddRange(args);
         return call;
+    }
+
+    // The expression of one {hole}, with its numeric format suffix applied.
+    private Expr ParseHole(Token t, string text, int index)
+    {
+        var (line, col) = t.Holes![index];
+        (int Line, int Col) InFile(int l, int c) => (line + l - 1, l == 1 ? col + c - 1 : c);
+        bool placed = false;
+        try
+        {
+            // Only consume a complete numeric suffix. Colons inside literals,
+            // typed lambdas and method calls remain part of the expression.
+            int colon = _allowExpressionFunctions ? text.LastIndexOf(':') : -1;
+            string? spec = colon >= 0 && Stdlib.NumberPresentation.Valid(text[(colon + 1)..])
+                ? text[(colon + 1)..] : null;
+            List<Token> toks = Lexer.Tokenize(spec == null ? text : text[..colon], _file, _allowExpressionFunctions);
+            foreach (Token st in toks)
+            {
+                (st.Line, st.Col) = InFile(st.Line, st.Col);
+                for (int i = 0; i < (st.Holes?.Count ?? 0); i++) st.Holes![i] = InFile(st.Holes[i].Line, st.Holes[i].Col);
+            }
+            placed = true;
+            var sub = new Parser(toks, this);
+            Expr value = sub.ParseExpr();
+            if (spec != null)
+            {
+                var number = At(new MethodCallExpr { Object = At(new StringExpr { Value = spec }, toks[0]), Name = "formatNumber" }, toks[0]);
+                number.Args.Add(value);
+                value = number;
+            }
+            if (sub.Cur.Kind != TokenKind.Eof) throw sub.Error($"unexpected '{sub.Cur}'");
+            return value;
+        }
+        catch (CameoSyntaxException e)
+        {
+            Diagnostic d = e.Diagnostic;
+            var (atLine, atCol) = placed ? (d.Line, d.Col) : InFile(d.Line, d.Col);
+            throw new CameoSyntaxException(new Diagnostic(d.File, atLine, atCol, $"in interpolated '{{{text.Trim()}}}': {d.Message}"));
+        }
+    }
+
+    private static bool IsTagPath(Expr e) =>
+        e is NameExpr || (e is IndexExpr { IsDot: true, IsOptional: false, Key: StringExpr } path && IsTagPath(path.Object));
+
+    // tag$"text {expr} text" calls tag(parts, values): the N+1 decoded literal pieces, then the N
+    // hole values unconverted. The nodes sit at the start of the tag so diagnostics point there.
+    private Expr ParseTaggedTemplate(Expr tag, Token t)
+    {
+        Expr root = tag;
+        while (root is IndexExpr path) root = path.Object;
+        var parts = new CameoListExpr { Line = root.Line, Col = root.Col };
+        var values = new CameoListExpr { Line = root.Line, Col = root.Col };
+        string literal = "";
+        int hole = 0;
+        void AddPart() => parts.Items.Add(At(new StringExpr { Value = literal }, t));
+        foreach (var (isExpr, text) in t.Parts!)
+        {
+            if (!isExpr) { literal += text; continue; }
+            AddPart();
+            literal = "";
+            // Parentheses keep a call to exactly one value, whatever it returns.
+            Expr value = ParseHole(t, text, hole++);
+            values.Items.Add(value is CallExpr or MethodCallExpr or VarargExpr ? At(new ParenExpr { Inner = value }, t) : value);
+        }
+        AddPart();
+        return new CallExpr
+        {
+            Callee = tag,
+            Args = [parts, values],
+            CameoDotCall = tag is IndexExpr,
+            IsTaggedTemplate = true,
+            Line = root.Line,
+            Col = root.Col,
+        };
     }
 
     private Stat ParseExprStat()
@@ -1570,6 +1621,17 @@ public sealed partial class Parser
                 var call = At(new CallExpr { Callee = e, CameoDotCall = _allowExpressionFunctions && e is IndexExpr { IsDot: true } }, t);
                 call.Args.Add(At(new StringExpr { Value = t.Text }, t));
                 e = call;
+                continue;
+            }
+            if (_allowExpressionFunctions && t.Kind == TokenKind.Interp && _p > 0)
+            {
+                Token before = _toks[_p - 1];
+                bool adjacent = before.End == t.Pos;
+                if (!adjacent && (before.Line != t.Line || !IsTagPath(e))) break;
+                if (!adjacent) throw Error("no space is allowed between a template tag and its string (write 'tag$\"...\"')", t);
+                if (!IsTagPath(e)) throw Error("a template tag must be a name or a dotted path such as 'doc.markup'", t);
+                _p++;
+                e = ParseTaggedTemplate(e, t);
                 continue;
             }
             if (_allowExpressionFunctions && t.Kind == TokenKind.Name && t.Text == "with" && TokIsOp(PeekTok(), "{") && !AtControlHeaderTop())

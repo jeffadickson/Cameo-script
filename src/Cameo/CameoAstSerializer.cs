@@ -453,6 +453,15 @@ public static class CameoAstSerializer
             args.Add(ao);
         }
         obj["args"] = args;
+        if (ce.IsTaggedTemplate)
+        {
+            // List literals serialize without their items, so spell the template out.
+            obj["template"] = new JsonObject
+            {
+                ["parts"] = new JsonArray([.. ((CameoListExpr)ce.Args[0]).Items.Select(SerializeExpr)]),
+                ["values"] = new JsonArray([.. ((CameoListExpr)ce.Args[1]).Items.Select(SerializeExpr)]),
+            };
+        }
         return obj;
     }
 

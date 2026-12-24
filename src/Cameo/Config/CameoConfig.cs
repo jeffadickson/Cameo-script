@@ -63,7 +63,11 @@ public sealed partial class CameoConfig
     };
 
     /// <summary>Evaluate a checked record in a fresh hermetic engine with no ambient search roots.</summary>
-    public static ConfigSource Evaluate(string source, string file = "input.cameo", long steps = 1_000_000)
+    public static ConfigSource Evaluate(string source, string file = "input.cameo", long steps = 1_000_000) =>
+        Evaluate(source, file, steps, false);
+
+    // With `list` a returned list becomes { "r": [ … ] }.
+    internal static ConfigSource Evaluate(string source, string file, long steps, bool list)
     {
         ConfigException Failure(string message) => new(new ConfigIssue("CC020", "", message, file));
         if (steps < 1 || Encoding.UTF8.GetByteCount(source) > 4 * 1024 * 1024) throw Failure("Invalid source or step budget");
@@ -81,7 +85,7 @@ public sealed partial class CameoConfig
         try
         {
             string json = engine.State.Call(encode, done.Values[0])[0].AsString;
-            return ConfigSource.Parse(json, file);
+            return ConfigSource.Parse(list && json.StartsWith('[') ? "{\"r\":" + json + "}" : json, file);
         }
         catch (Exception ex) when (ex is LuaException or LuaAbortException or InvalidOperationException)
         {

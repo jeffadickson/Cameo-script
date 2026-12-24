@@ -24,10 +24,13 @@ public sealed partial class TemplateProgram
     // check belongs to this pair only. Weak keys let discarded inputs be collected.
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<CameoConfig, object> validated = new();
 
+    // One validator per program: JsonSchema.Net keeps every schema it builds in a global registry.
+    private readonly Lazy<CompiledConfigSchema> compiledContract;
+
     private object ValidateSnapshot(CameoConfig model)
     {
         if (!model.ValidatedAgainst(contractText))
-            ConfigSchema.Validate(ConfigSource.Parse(model.Json), contract);
+            compiledContract.Value.Validate(ConfigSource.Parse(model.Json));
         // The weak entry may hold plain strings, never a VM or rendered output.
         return (object?)projection?.Bind(model.Json) ?? gate;
     }
@@ -40,11 +43,12 @@ public sealed partial class TemplateProgram
         this.sites = sites;
         this.contract = contract;
         contractText = contract.ToJsonString();
+        compiledContract = new(() => ConfigSchema.Compile(contract));
     }
 
-    private static CameoEngine Engine(string data, Action<long, string>? emit, long steps = 100_000, string locale = "invariant")
+    private static CameoEngine Engine(string data, Action<long, string>? emit, long steps = 100_000, string locale = "invariant", bool numbers = true)
     {
-        var policy = new TemplateLocale(locale);
+        var policy = new TemplateLocale(locale, numbers);
         var engine = CameoEngine.CreateHermetic(maxSteps: steps);
         engine.State.Stdout = engine.State.Stderr = TextWriter.Null;
         engine.State.StdoutBytes = engine.State.StderrBytes = Stream.Null;
@@ -57,6 +61,7 @@ public sealed partial class TemplateProgram
             engine.Register("__ctOut", new Action<long,string>(static (_, _) => { }));
             engine.Register("__ctLocal", new Func<double,long,string>(policy.Number));
             engine.Register("__ctPlural", new Func<long,string>(policy.Category));
+            engine.DeclareGlobal("global __ctTypst: function(integer, any)");
         }
         else
         {
@@ -90,26 +95,40 @@ public sealed partial class TemplateProgram
     {
         var tree = TemplateSyntax.Compose(text, file, layouts);
         var spec = standardContract is null ? ConfigSchema.Closed(schema) : schema;
-        var builder = new Generator(partials, TemplateHtml.Enabled(text));
+        bool typst = TemplateSyntax.IsTypst(text);
+        var builder = new Generator(partials, TemplateHtml.Enabled(text)) { TypstMode = typst };
         var origin = new TemplateToken("schema", "", file, 1, 1);
         string type = builder.Type(spec, origin);
         builder.Line($"let __ctRoot = json.decodeAs<{type}>(__ctData).value()", origin);
+        if (typst && !spec["properties"]!.AsObject().ContainsKey("data")) builder.Line("let data = __ctRoot", origin);
         foreach (var field in spec["properties"]!.AsObject())
             builder.Line($"let {field.Key} = __ctRoot.{field.Key}", origin);
         builder.Emit(tree);
         using var engine = Engine("{}", null);
+        if (typst) TypstLibrary.Enable(engine.Runtime);
         try
         {
             var bytecode = engine.Compile(builder.Source.ToString(), file);
+            if (builder.Issues.Count > 0) throw new ConfigException(builder.Issues.ToArray());
             bool html = TemplateHtml.Enabled(text);
             var standard = standardContract is null
                 ? ConfigSchema.Standard(spec)
                 : JsonNode.Parse(standardContract)!.AsObject();
             return new(bytecode, builder.Map.ToArray(), standard, html,
-                html ? null : TextProjection.TryCompile(spec, tree));
+                html || typst ? null : TextProjection.TryCompile(spec, tree))
+            {
+                typst = typst ? builder.Typst : null,
+                Skeleton = typst ? builder.SkeletonText : null
+            };
         }
         catch (CameoCompileException ex)
         {
+            if (typst)
+                throw new ConfigException([.. builder.Issues, .. ex.Diagnostics.Where(d => !d.IsWarning).Select(d =>
+                {
+                    var at = builder.Map.ElementAtOrDefault(d.Line - 1) ?? origin;
+                    return new ConfigIssue("CTPL001", "", Friendly(LuaText.Decode(d.Message)), at.File, at.Line, at.Column);
+                }).Distinct()]);
             var error = ex.Diagnostics.First();
             var site = builder.Map.ElementAtOrDefault(error.Line - 1) ?? origin;
             throw site.Error(LuaText.Decode(error.Message));
@@ -283,7 +302,7 @@ public sealed partial class TemplateProgram
                 throw call.Error("Expected a known named partial");
             if (!active.Add(key) || active.Count > 16 || ++includes > 1000)
                 throw call.Error("Recursive or excessive partial expansion");
-            if (!parsed.TryGetValue(key, out var nodes)) parsed[key] = nodes = TemplateSyntax.Parse(source, key + ".partial.cameot");
+            if (!parsed.TryGetValue(key, out var nodes)) parsed[key] = nodes = TemplateSyntax.Parse(source, key + ".partial.cameot", TypstMode);
             if (call.Kind == "component") nodes = TemplateSyntax.Fill(invocation, nodes);
             var args = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var pair in Arguments(match.Groups[2].Value))
@@ -410,13 +429,22 @@ public sealed partial class TemplateProgram
         internal void Emit(IEnumerable<TemplateNode> nodes)
         {
             if (checkedHtml) TemplateHtml.Check(nodes);
-            foreach (var node in nodes)
+            var list = nodes as IReadOnlyList<TemplateNode> ?? nodes.ToArray();
+            for (int i = 0; i < list.Count; i++)
             {
+                var node = list[i];
+                char next = i + 1 < list.Count && list[i + 1].Token is { Kind: "text", Text: [var c, ..] } ? c : '\0';
+                Guarded(node.Token, () => Emit(node, next));
+            }
+        }
+
+        private void Emit(TemplateNode node, char next)
+        {
                 var tag = node.Token;
                 switch (tag.Kind)
                 {
-                    case "text": Line($"__ctOut({Map.Count}, \"\")", tag); break;
-                    case "print": Display(tag); break;
+                    case "text": Line($"__ctOut({Map.Count}, \"\")", tag); Static(tag); break;
+                    case "print": if (TypstMode) DisplayTypst(tag, next); else Display(tag); break;
                     case "block":
                         Line("if true {", tag);
                         Emit(node.Body);
@@ -448,6 +476,7 @@ public sealed partial class TemplateProgram
                         var (index, item, collection) = Loop(tag);
                         string counter = "__ctCount" + Map.Count;
                         bool count = index != null || node.Alternatives.Length > 0;
+                        var before = scanner?.Clone();
                         if (count)
                         {
                             Line("if true {", tag);
@@ -459,37 +488,51 @@ public sealed partial class TemplateProgram
                         foreach (var branch in node.Alternatives.Where(b => b.Token.Kind == "between"))
                         {
                             Line($"if {counter} > 0 {{", branch.Token);
+                            silent++;
                             Emit(branch.Body);
+                            silent--;
+                            if (before != null) Balanced(branch.Token, before, "The separator of this loop");
                             Line("}", branch.Token);
                         }
                         if (count) Line($"{counter} += 1", tag);
                         Emit(node.Body);
+                        if (before != null) Balanced(tag, before, "The body of this loop");
                         Line("}", tag);
                         foreach (var branch in node.Alternatives.Where(b => b.Token.Kind == "else"))
                         {
                             Line($"if {counter} == 0 {{", branch.Token);
+                            silent++;
                             Emit(branch.Body);
+                            silent--;
+                            if (before != null) Balanced(branch.Token, before, "This else");
                             Line("}", branch.Token);
                         }
                         if (count) Line("}", tag);
                         break;
                     }
                     case "plural":
+                    {
+                        var before = scanner?.Clone();
                         Line("if true {", tag);
                         Line($"let __ctCardinal: integer = {Expression(tag.Text, tag)}", tag);
                         Line("let __ctCategory = __ctPlural(__ctCardinal)", tag);
                         Line("if __ctCategory == \"one\" {", tag);
                         Emit(node.Body);
+                        if (before != null) Balanced(tag, before, "This plural form");
                         foreach (var alt in node.Alternatives)
                         {
                             // Category names are restricted to fixed tokens by the tree parser.
                             Line(alt.Token.Text.Length == 0 ? "} else {" :
                                 "} else if __ctCategory == \"" + alt.Token.Text + "\" {", alt.Token);
+                            silent++;
                             Emit(alt.Body);
+                            silent--;
+                            if (before != null) Balanced(alt.Token, before, "This plural form");
                         }
                         Line("}", tag);
                         Line("}", tag);
                         break;
+                    }
                     case "if":
                     {
                         // Explicit boolean annotations avoid inheriting truthiness for numbers.
@@ -501,7 +544,12 @@ public sealed partial class TemplateProgram
                             Line($"if {test} {{", site);
                         }
                         Open(tag.Text, tag);
+                        var before = scanner?.Clone();
                         Emit(node.Body);
+                        var arm = scanner;
+                        // Without an else the text continues where the block began.
+                        bool open = node.Alternatives.Length == 0 || node.Alternatives[^1].Token.Text.Length > 0;
+                        if (before != null && open) Balanced(tag, before, "This if block");
                         foreach (var branch in node.Alternatives)
                         {
                             Line("} else {", branch.Token);
@@ -510,14 +558,17 @@ public sealed partial class TemplateProgram
                                 if (++count > 24) throw branch.Token.Error("Too many conditional branches");
                                 Open(branch.Token.Text[3..], branch.Token);
                             }
+                            silent++;
+                            if (before != null) scanner = before.Clone();
                             Emit(branch.Body);
+                            silent--;
+                            if (before != null) Balanced(branch.Token, open ? before : arm!, "This branch does not match the first one: it");
                         }
                         while (count-- > 0) Line("}", tag);
                         break;
                     }
                     default: throw tag.Error("Unsupported directive " + tag.Kind);
                 }
-            }
         }
     }
 }

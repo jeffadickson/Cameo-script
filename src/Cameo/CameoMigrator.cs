@@ -83,6 +83,21 @@ internal static class CameoMigrator
                 continue;
             }
 
+            // $$"...{{expr}}..." exists only in Cameo, so there is nothing to migrate inside it
+            if (c == '$' && i + 1 < n && source[i + 1] == '$')
+            {
+                int q = i + 2;
+                while (q < n && source[q] == '$') q++;
+                if (q < n && source[q] is '"' or '\'')
+                {
+                    int end = Cameo.Runtime.Syntax.Lexer.SkipDollarString(source, i);
+                    sb.Append(source, i, end - i);
+                    i = end;
+                    prev = PrevKind.Value;
+                    continue;
+                }
+            }
+
             // Triple-quoted strings """...""" or $"""...""" (already migrated)
             if (c == '$' && i + 3 < n && source[i + 1] == '"' && source[i + 2] == '"' && source[i + 3] == '"')
             {

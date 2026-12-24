@@ -549,6 +549,9 @@ public sealed partial class TypeChecker
         return result;
     }
 
+    /// <summary>Modules supplied by the host. The type of each is the global record of the same name.</summary>
+    internal HashSet<string> HostModules { get; set; } = [];
+
     public CheckResult CheckModule(string name)
     {
         if (_modules.TryGetValue(name, out var cached)) return cached;
@@ -580,6 +583,7 @@ public sealed partial class TypeChecker
             {
                 "units" or "SharpUnits" or "sharpunits" => "SharpUnits",
                 "safenum" => "safenum",
+                _ when HostModules.Contains(name) => name,
                 _ => null,
             };
             if (builtin != null && _globals.Lookup(builtin)?.Type is { } bt)

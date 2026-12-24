@@ -149,6 +149,8 @@ public sealed class LuaList : IUserdata, IFreezable, IValueTransferable
     public Table? Metatable { get => _state.ListMeta; set { } }
     public bool IsFrozen => Frozen;
     public int Count => Items.Count;
+    /// <summary>The element at a zero-based position, for host functions that receive a List.</summary>
+    public Value this[int index] => Items[index];
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void CheckMutable() { if (Frozen) ThrowFrozen(); }

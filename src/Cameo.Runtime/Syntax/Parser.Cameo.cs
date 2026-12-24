@@ -14,7 +14,8 @@ public sealed partial class Parser
 
     private Expr LowerCameoPipe(Expr lhs, Expr stage, Token pipe)
     {
-        if (stage is CallExpr call)
+        // A tagged template already has all its arguments: like a grouped call, its result is the stage.
+        if (stage is CallExpr { IsTaggedTemplate: false } call)
         {
             ApplyPipeArg(lhs, call.Args, call.ArgNames, pipe);
             return call;

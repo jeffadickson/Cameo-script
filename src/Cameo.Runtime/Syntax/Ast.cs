@@ -256,6 +256,9 @@ public sealed class CallExpr : Expr
     public bool CameoDotCall;
     /// <summary>Cameo optional call (<c>fn?.(args)</c> or <c>obj?.m(args)</c>): evaluates to nil when target is nil.</summary>
     public bool IsOptional;
+    /// <summary>Written as a Cameo tagged template (<c>tag$"..."</c>). The arguments are always two
+    /// <see cref="CameoListExpr"/>s: the static parts, then the hole values.</summary>
+    public bool IsTaggedTemplate;
     /// <summary>Resolved dispatch selected by the type checker for <see cref="CameoDotCall"/>.</summary>
     public CameoDotDispatch DotDispatch;
     public Expr Callee = null!;

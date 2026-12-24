@@ -89,6 +89,58 @@ newline. Interpolated newlines participate in that calculation. Interpolation
 does no HTML escaping or SQL parameter binding. Use a renderer or parameters
 when values come from outside the program.
 
+### Text full of braces
+
+With `$$` a hole takes two braces, and single braces are ordinary text. That suits
+generated CSS, JSON, C, LaTeX and Typst:
+
+```cameo
+let gap = 4
+print($$"p { margin: {{gap}}px; }")     // p { margin: 4px; }
+```
+
+Three dollars ask for three braces, and so on. `$$'...'`, `$$"""..."""`, format suffixes
+(`{{x:.2f}}`) and tags (`css$$"..."`) work the same way. Such a string has no doubled-brace
+escape: to print two braces, use one more dollar. An error inside a hole is reported at its
+place inside the string.
+
+### Tagged templates
+
+A name or dotted path written directly before an interpolated string calls that
+function with the static text and the hole values kept apart:
+
+```cameo
+fn sql(parts: List<string>, values: List<any>) -> string {
+    return $"{parts.join("?")} -- {values.len()} bound"
+}
+let id = 7
+print(sql$"select * from runs where id = {id}")   // select * from runs where id = ? -- 1 bound
+```
+
+`tag$"a{x}b{y}"` means `tag(["a", "b", ""], [x, y])`. It works with `$"..."`,
+`$'...'` and `$"""..."""`.
+
+- `parts` always has one more element than `values`. Adjacent holes, or a hole at either
+  end, produce empty strings. Escapes and doubled braces are already decoded. Triple-quoted
+  text keeps its indentation, so a tag that wants it removed does that itself.
+- Values are passed as they are, with no `tostring`, so records, functions and host objects
+  arrive intact. A hole with a format suffix such as `{x:.2f}` passes the formatted string.
+  A hole that calls a function passes exactly one value (`nil` if it returns nothing).
+- The tag is evaluated first, then the holes once each from left to right, then the call.
+- It is checked as an ordinary call and has the tag's result type. Declare the tag as
+  `(parts: List<string>, values: List<any>) -> T`; a narrower element type such as
+  `List<string | number>` restricts what holes accept. A record's method works as
+  `doc.markup$"..."`.
+- No space is allowed before the `$`, and other expressions such as `f()$"..."` or
+  `a?.b$"..."` cannot be tags; bind them to a name first. Words that already begin a
+  statement or expression, such as `match`, keep that meaning.
+- In a pipeline, `x |> tag$"..."` calls the tag's result with `x`.
+
+Holes may contain tagged templates, including triple-quoted ones.
+[Example 32](../examples/32-tagged-templates.cameo) escapes HTML and binds parameters this way.
+For tags written in C#, see [embedding](embedding.md#template-tags-from-the-host).
+Tagged templates are not available in `Cameo.Embed`.
+
 ## Core Surface
 
 The [example gallery](proposed-gallery.md) distinguishes the brace-style slice from
@@ -437,7 +489,7 @@ APIs; awaiting host work never authorizes another thread to touch VM state.
 
 ## Reference programs
 
-`examples` contains 31 numbered programs plus [cookbook](cookbook.md), report, verification and performance scripts.
+`examples` contains 32 numbered programs plus [cookbook](cookbook.md), report, verification and performance scripts.
 
 1. File organizer: asynchronous directory listing and a sorted, reviewable plan;
    it does not move files.
@@ -463,9 +515,9 @@ script (`17-embed-axi-debug.cameo`) targeting `Cameo.Embed` and the zero-heap st
 
 Examples 18–29 cover functional modeling, build graphs, expression evaluation,
 protocols, ETL, simulation, tail calls, hardware configuration, RTOS supervision,
-telemetry, binary frames and [reports](report.md). Example 30 composes futures and checks child failures. [Example 31](../examples/31-unicode.cameo) measures Unicode text and preserves binary data.
+telemetry, binary frames and [reports](report.md). Example 30 composes futures and checks child failures. [Example 31](../examples/31-unicode.cameo) measures Unicode text and preserves binary data. [Example 32](../examples/32-tagged-templates.cameo) defines template tags.
 
-`bash examples/run.sh` verifies all 31 through CLI, embedded compiler or host entries
+`bash examples/run.sh` verifies all 32 through CLI, embedded compiler or host entries
 after building. The automated suite also checks malformed fixture and denied-network paths.
 No live internet service or GUI toolkit is required.
 

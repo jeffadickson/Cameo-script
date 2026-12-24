@@ -55,6 +55,16 @@ function checkGrammar(relPath) {
 for (const g of manifest.contributes.grammars) checkGrammar(g.path);
 console.log(`ok: Cameo diagnostics and ${patterns} grammar patterns compile`);
 
+// A tag directly before an interpolated string is scoped as a function; the string keeps its own rule.
+const cameoGrammar = require('./syntaxes/cameo.tmLanguage.json');
+const order = cameoGrammar.patterns.map(p => p.include);
+assert(order.includes('#template-tag') && order.indexOf('#template-tag') < order.indexOf('#keywords'));
+const tag = new RegExp(cameoGrammar.repository['template-tag'].match);
+assert.strictEqual(tag.exec('let b = typst$"a {x}"')[0], 'typst');
+assert.strictEqual(tag.exec('doc.markup$"""')[0], 'markup');
+assert.strictEqual(tag.exec("tag$'x'")[0], 'tag');
+for (const other of ['print($"x")', 'tag $"x"', 'tag("x")', 'return$"x"', 'match$"x"']) assert.strictEqual(tag.exec(other), null);
+
 // Ensure template language activation and both TextMate tag forms ship together.
 const pkg = require('./package.json');
 assert(pkg.activationEvents.includes('onLanguage:cameot'));

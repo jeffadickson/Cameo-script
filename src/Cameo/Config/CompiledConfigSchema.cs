@@ -83,8 +83,11 @@ public sealed class CompiledConfigSchema
     public CameoConfig Compose(IEnumerable<ConfigLayer> layers, IEnumerable<CompiledConfigSchema>? policies = null) =>
         CameoConfig.ComposeCore(spec, layers, null, this, policies);
 
-    internal void CheckPolicy(ConfigSource resolved) =>
-        ConfigSchema.ValidateCore(resolved, spec, null, out _, out _, this);
+    internal void CheckPolicy(ConfigSource resolved) => Validate(resolved);
+
+    /// <summary>Return a checked copy with defaults, reporting every fault at its place in the input.</summary>
+    public ConfigSource Validate(ConfigSource input) =>
+        ConfigSchema.ValidateCore(input, spec, null, out _, out _, this);
 
     /// <summary>Resolve one document without retaining it or modifying its values or origins.</summary>
     public CameoConfig Resolve(ConfigSource input) => Compose([new(input)]);

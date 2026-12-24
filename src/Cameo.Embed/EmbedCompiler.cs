@@ -1412,6 +1412,11 @@ public static class EmbedCompiler
                     CheckExpr(ix.Object);
                     CheckExpr(ix.Key);
                     break;
+                case CallExpr { IsTaggedTemplate: true } tagged:
+                    diags.Add(new("CAMEOEMB001",
+                        "Tagged template 'tag$\"...\"' builds dynamic lists and is excluded from Cameo.Embed",
+                        fileName, tagged.Line, tagged.Col));
+                    break;
                 case CallExpr ce:
                     CheckExpr(ce.Callee);
                     foreach (Expr a in ce.Args) CheckExpr(a);

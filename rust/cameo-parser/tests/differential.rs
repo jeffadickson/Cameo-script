@@ -259,6 +259,29 @@ let ys = [...xs, 0]
 "#,
         ),
         (
+            "tagged_templates.cameo",
+            r#####"
+let doc = { markup = (parts: List<string>, values: List<any>) -> string => parts.join("|") }
+fn tag(parts: List<string>, values: List<any>) -> string {
+    return parts.join("|")
+}
+let name = "x"
+let plain = tag$"no holes"
+let a = tag$"{name}{name}"
+let u = tag$"\u{41}{name}"
+let b = tag$'it\'s {{raw}} 100% {name.upper()} \t{1.5:.2f}!'
+let c = doc.markup$"""
+    = Results for {name}
+    "quoted" \n {tag$"nested {tag$"deep {name}"} }}"}
+    """
+let d = tag$"""outer {tag$"""
+    it's {name}
+    """} {{end}}"""
+let e = $"plain {tag$"in {name}"} and {name.format("}")}"
+tag$"statement {name}".upper()
+"#####,
+        ),
+        (
             "tolerance_and_string_methods.cameo",
             r#"
 fn parse_spec(raw: string) -> boolean {

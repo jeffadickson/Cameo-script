@@ -41,8 +41,8 @@ The CLI and .NET entry points share the same validation path. Use
 unambiguous JSON names and matching numeric ranges. Binding uses System.Text.Json
 web defaults. A configuration error carries a list of `ConfigIssue` values.
 JSON locations are one-based UTF-8 byte columns. Cameo compile errors refer to the
-program. After evaluating a record or converting YAML/TOML, positions refer to
-the normalized JSON. Array elements can inherit their containing assignment.
+program. YAML and TOML positions refer to the original file. After evaluating a
+`.cameo` record they refer to the program. Array elements can inherit their containing assignment.
 Diff reports added, removed or changed paths without printing values. Protect
 diagnostics and output like source data.
 
@@ -53,7 +53,7 @@ diagnostics and output like source data.
   required names and array items explicitly. Objects are closed by default.
   Set `additionalProperties: true` for an extension map.
 * Supported constraints include enum, const, minimum, maximum, exclusive bounds,
-  multipleOf, minLength, maxLength, minItems, maxItems and uniqueItems.
+  multipleOf, minLength, maxLength, pattern, minItems, maxItems and uniqueItems.
   Title and description are annotations. This profile omits references, unions
   and arbitrary JSON Schema vocabularies. `config schema` exports the portable
   subset, including closure, without Cameo extensions.

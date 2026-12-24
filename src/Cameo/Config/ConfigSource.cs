@@ -35,9 +35,11 @@ public sealed record ConfigSource(string File, JsonObject Root, IReadOnlyDiction
     internal const int MaxInputBytes = 4 * 1024 * 1024;
 
     /// <summary>Parse one bounded UTF-8 object, retaining both locations for duplicate names.</summary>
-    public static ConfigSource Parse(string text, string file = "input.json")
+    public static ConfigSource Parse(string text, string file = "input.json") => Parse(text, file, MaxInputBytes);
+
+    internal static ConfigSource Parse(string text, string file, int limit)
     {
-        if (Encoding.UTF8.GetByteCount(text) > MaxInputBytes)
+        if (Encoding.UTF8.GetByteCount(text) > limit)
             throw new ConfigException(new ConfigIssue("CC001", "", "Input exceeds 4 MiB", file));
         byte[] data = Encoding.UTF8.GetBytes(text);
         var origins = new Dictionary<string, ConfigOrigin>(StringComparer.Ordinal);

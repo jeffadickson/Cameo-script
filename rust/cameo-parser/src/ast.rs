@@ -270,6 +270,12 @@ pub enum ExprKind {
         callee: Box<Expr>,
         args: Vec<CallArg>,
     },
+    /// `tag$"..."`: a call of `tag` with the list of N+1 static parts and the list of N values.
+    TaggedTemplate {
+        tag: Box<Expr>,
+        parts: Vec<Expr>,
+        values: Vec<Expr>,
+    },
     MethodCall {
         object: Box<Expr>,
         method: String,
@@ -659,6 +665,17 @@ fn serialize_expr(e: &Expr) -> JsonValue {
                 ao
             }).collect();
             o.insert("args", JsonValue::Array(serialized_args));
+            o
+        }
+        ExprKind::TaggedTemplate { tag, parts, values } => {
+            let mut o = base_node("CallExpr", e.span);
+            o.insert("callee", serialize_expr(tag));
+            let list = || base_node("CameoListExpr", e.span);
+            o.insert("args", JsonValue::Array(vec![list(), list()]));
+            let mut template = JsonValue::object();
+            template.insert("parts", JsonValue::Array(parts.iter().map(serialize_expr).collect()));
+            template.insert("values", JsonValue::Array(values.iter().map(serialize_expr).collect()));
+            o.insert("template", template);
             o
         }
         ExprKind::MethodCall { object, method, args } => {

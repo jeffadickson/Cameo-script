@@ -8,10 +8,11 @@ public static partial class TemplateSyntax
     // Resolve overrides before code generation so diagnostics retain the defining file.
     internal static ImmutableArray<TemplateNode> Compose(string text, string file, IReadOnlyDictionary<string,string>? layouts)
     {
+        bool typst = IsTypst(text);
         var active = new HashSet<string>(StringComparer.Ordinal);
         ImmutableArray<TemplateNode> Resolve(string source, string origin)
         {
-            var nodes = Parse(source, origin);
+            var nodes = Parse(source, origin, typst);
             var blocks = new Dictionary<string, TemplateNode>(StringComparer.Ordinal);
             var first = nodes.FirstOrDefault(n => n.Token.Kind != "text" || !string.IsNullOrWhiteSpace(n.Token.Text));
             bool extends = first?.Token.Kind == "extends";

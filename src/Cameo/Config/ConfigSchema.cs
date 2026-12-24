@@ -19,7 +19,7 @@ public static class ConfigSchema
             foreach (string key in node.Select(k => k.Key))
                 if (key is not ("type" or "properties" or "items" or "additionalProperties" or "required"
                     or "default" or "enum" or "const" or "minimum" or "maximum" or "exclusiveMinimum"
-                    or "exclusiveMaximum" or "multipleOf" or "minLength" or "maxLength" or "minItems"
+                    or "exclusiveMaximum" or "multipleOf" or "minLength" or "maxLength" or "pattern" or "minItems"
                     or "dependentRequired" or "oneOf" or "anyOf"
                     or "maxItems" or "uniqueItems" or "description" or "title" or "x-checks" or "x-derived" or "x-override" or "x-unit"))
                     throw Invalid($"Unknown schema keyword '{key}'");
@@ -47,6 +47,13 @@ public static class ConfigSchema
                  expression["op"]?.GetValueKind() != JsonValueKind.String ||
                  expression.ContainsKey("scale") && expression["scale"]?.GetValueKind() != JsonValueKind.Number))
                 throw Invalid("Invalid derived numeric expression");
+            if (node.ContainsKey("pattern"))
+            {
+                if (kind != "string" || node["pattern"] is not JsonValue text || !text.TryGetValue<string>(out string? pattern))
+                    throw Invalid("pattern needs a string field and a regular expression");
+                try { _ = new System.Text.RegularExpressions.Regex(pattern, System.Text.RegularExpressions.RegexOptions.ECMAScript); }
+                catch (ArgumentException e) { throw Invalid($"Invalid regular expression '{pattern}': {e.Message}"); }
+            }
             if (kind == "object")
             {
                 if (node.ContainsKey("properties") && node["properties"] is not JsonObject ||

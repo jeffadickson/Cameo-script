@@ -43,6 +43,7 @@ public sealed partial class ScriptEngine
         var checker = new TypeChecker(FindModuleSource, _language.UsesTaggedResults, _unitDimensionResolver)
         {
             Strict = _strictCheck,
+            HostModules = _hostModules,
         };
         foreach (var (src, name, replace) in _hostDeclarations)
             checker.AddDeclaration(src, name, replace);
@@ -53,6 +54,22 @@ public sealed partial class ScriptEngine
     {
         _hostDeclarations.Add((declarationSource, name, replaceGlobal));
         _checker?.AddDeclaration(declarationSource, name, replaceGlobal);
+    }
+
+    private readonly HashSet<string> _hostModules = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Supplies a module that programs can import by name. <paramref name="declaration"/> must declare
+    /// a <c>global record</c> of that name, which types the module for the static checker.
+    /// </summary>
+    public void RegisterModule(string name, Vm.Table module, string declaration)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(module);
+        _hostModules.Add(name);
+        DeclareGlobal(declaration, name);
+        State.Globals.SetStr(name, module);
+        State.LoadedModules.SetStr(name, module);
     }
 
     // Called by the checker when it meets require("name"). The same parsed chunk is later

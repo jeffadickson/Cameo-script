@@ -10,16 +10,18 @@ using YamlDotNet.Serialization;
 namespace Cameo;
 
 /// <summary>Portable JSON-shaped documents and allocation-free integer constants for C and C++.</summary>
-public static class ConfigFormats
+public static partial class ConfigFormats
 {
     // Accept JSON scalar spellings in YAML. Anchors and user tags are outside the portable profile.
-    private static JsonObject Yaml(string text)
+    private static (JsonNode? Root, Dictionary<string, ConfigOrigin> Origins) YamlTree(string text, string file)
     {
+        var origins = new Dictionary<string, ConfigOrigin>(StringComparer.Ordinal);
         var parser = new Parser(new StringReader(text));
         parser.Consume<StreamStart>();
         parser.Consume<DocumentStart>();
-        JsonNode? Value(int depth)
+        JsonNode? Value(int depth, string path)
         {
+            if (parser.Current is { } here) origins.TryAdd(path, new(file, (int)here.Start.Line, (int)here.Start.Column));
             if (depth > 64 || parser.Current is NodeEvent node && (!node.Anchor.IsEmpty || !node.Tag.IsEmpty))
                 throw ConfigSchema.Invalid("Unsupported YAML depth, anchor or tag");
             if (parser.TryConsume<MappingStart>(out _))
@@ -30,14 +32,16 @@ public static class ConfigFormats
                     var key = parser.Consume<Scalar>();
                     if (!key.Anchor.IsEmpty || !key.Tag.IsEmpty || map.ContainsKey(key.Value))
                         throw ConfigSchema.Invalid("Invalid or duplicate YAML key");
-                    map.Add(key.Value, Value(depth + 1));
+                    string child = ConfigSource.Child(path, key.Value);
+                    origins[child] = new(file, (int)key.Start.Line, (int)key.Start.Column);
+                    map.Add(key.Value, Value(depth + 1, child));
                 }
                 return map;
             }
             if (parser.TryConsume<SequenceStart>(out _))
             {
                 var list = new JsonArray();
-                while (!parser.TryConsume<SequenceEnd>(out _)) list.Add(Value(depth + 1));
+                while (!parser.TryConsume<SequenceEnd>(out _)) list.Add(Value(depth + 1, path + "/" + list.Count));
                 return list;
             }
             var token = parser.Consume<Scalar>();
@@ -54,25 +58,31 @@ public static class ConfigFormats
             }
             return s;
         }
-        var result = Value(0)?.AsObject() ?? throw ConfigSchema.Invalid("Expected YAML mapping");
+        var result = Value(0, "");
         parser.Consume<DocumentEnd>();
         parser.Consume<StreamEnd>();
-        return result;
+        return (result, origins);
     }
 
-    /// <summary>Load one mapping. Source coordinates on converted formats refer to normalized JSON.</summary>
+    /// <summary>Load one mapping. Source coordinates refer to the given text in every format.</summary>
     public static ConfigSource Parse(string text, string file)
     {
         try
         {
+            if (Path.GetExtension(file) is ".yaml" or ".yml")
+            {
+                if (Encoding.UTF8.GetByteCount(text) > ConfigSource.MaxInputBytes) throw ConfigSchema.Invalid("Input exceeds 4 MiB");
+                var (root, origins) = YamlTree(text, file);
+                return new(file, root as JsonObject ?? throw ConfigSchema.Invalid("Expected YAML mapping"), origins);
+            }
             string json = Path.GetExtension(file) switch
             {
                 ".toml" => JsonSerializer.Serialize(TomlSerializer.Deserialize<Dictionary<string, object>>(text)),
-                ".yaml" or ".yml" => Yaml(text).ToJsonString(),
                 ".json" => text,
                 _ => throw ConfigSchema.Invalid("Expected JSON, YAML, TOML or Cameo")
             };
-            return ConfigSource.Parse(json, file);
+            var source = ConfigSource.Parse(json, file);
+            return Path.GetExtension(file) == ".toml" ? source with { Origins = TomlOrigins(text, file) } : source;
         }
         catch (Exception ex) when (ex is not (ConfigException or OutOfMemoryException))
         {

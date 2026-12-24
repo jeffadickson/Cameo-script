@@ -18,7 +18,8 @@ node editors/vscode/test.js path/to/cameo
 Interpolated single-line and triple-quoted strings highlight embedded
 expressions and numeric suffixes such as `.3f`, `.2%`, `,`, `.2eng` and
 `.2si`. Doubled braces are escapes. Triple-quoted content keeps literal
-backslashes. Save-time validation comes from the configured CLI. Use a
+backslashes. The tag of a [tagged template](../../docs/language.md#tagged-templates)
+such as `typst$"..."` is colored as a function. Save-time validation comes from the configured CLI. Use a
 matching build to check spread, `snapshot` and `dedent`. See the
 [language guide](../../docs/language.md#formatting-engineering-values).
 

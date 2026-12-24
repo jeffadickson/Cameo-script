@@ -22,11 +22,12 @@ public static partial class TemplateSyntax
     }
 
     /// <summary>Scan bounded input, keeping quoted and nested braces inside expressions.</summary>
-    public static ImmutableArray<TemplateToken> Scan(string source, string file = "template.cameot")
+    public static ImmutableArray<TemplateToken> Scan(string source, string file = "template.cameot", bool typst = false)
     {
         var result = ImmutableArray.CreateBuilder<TemplateToken>();
         int at = 0, row = 1, col = 1;
         if (source.Length > 1_048_576) throw CameoTemplate.Error("Template exceeds 1 Mi characters", file);
+        if (typst || IsTypst(source)) return ScanTypst(source, file);
         char Next()
         {
             char c = source[at++];

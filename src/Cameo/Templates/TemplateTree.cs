@@ -8,9 +8,9 @@ public sealed record TemplateNode(TemplateToken Token, ImmutableArray<TemplateNo
 public static partial class TemplateSyntax
 {
     /// <summary>Build a source-preserving tree and reject mismatched blocks before code generation.</summary>
-    public static ImmutableArray<TemplateNode> Parse(string source, string file = "template.cameot")
+    public static ImmutableArray<TemplateNode> Parse(string source, string file = "template.cameot", bool typst = false)
     {
-        var tokens = Scan(source, file);
+        var tokens = Scan(source, file, typst);
         int index = 0;
         ImmutableArray<TemplateNode> Read(int depth)
         {

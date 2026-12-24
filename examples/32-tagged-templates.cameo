@@ -1,0 +1,47 @@
+// A template tag receives the static text and the hole values separately, so it
+// can treat values differently from the text the author wrote.
+record Html {
+    markup: string
+}
+
+fn escape(value: any) -> string {
+    if value is Html {
+        return value.markup
+    }
+    let safe = string.gsub(tostring(value), "[&<>]", { ["&"] = "&amp;", ["<"] = "&lt;", [">"] = "&gt;" })
+    return safe
+}
+
+fn html(parts: List<string>, values: List<any>) -> Html {
+    var markup = parts[0]
+    for i in 0..values.len() {
+        markup ..= escape(values[i]) .. parts[i + 1]
+    }
+    return { markup = markup }
+}
+
+// Values are escaped, while nested Html passes through unchanged.
+let user = "<Ada & Bo>"
+let gain = 12.3456
+let page = html$"""
+<p>Hello {user}</p>
+<p>{html$"<b>{gain:.1f} dB</b>"} {{measured}}</p>"""
+print(page.markup)
+
+// A dotted tag: collect SQL parameters instead of pasting them into the text.
+record Query {
+    text: string
+    params: List<any>
+}
+
+let db_tags = {
+    sql = (parts: List<string>, values: List<any>) -> Query => {
+        return { text = parts.join("?"), params = values }
+    },
+}
+
+let query = db_tags.sql$"select * from runs where owner = {user} and gain > {gain}"
+print(query.text)
+print($"{query.params.len()} parameters, second is {query.params[1]}")
+test.expectEq(query.params[0], user)
+test.expectEq(html$"plain".markup, "plain")

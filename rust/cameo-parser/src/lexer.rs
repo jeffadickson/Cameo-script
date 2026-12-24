@@ -10,7 +10,8 @@ pub enum TokenKind {
     Float(f64),
     UnitLit(String),
     Str(String),
-    InterpStr(String),
+    /// Interpolated string. `tagged` means an identifier ends right where the string starts.
+    InterpStr { parts: Vec<InterpPart>, tagged: bool },
     // Keywords
     And, As, Break, Catch, Continue, Do, Else, Enum, Export, False, Fn, For, From,
     Function, Global, If, Implements, Import, In, Interface, Is, Let, Local, Match,
@@ -79,6 +80,14 @@ pub enum TokenKind {
     EqTilde,      // =~
     BangTilde,    // !~
     PlusMinus,    // +/- or ±
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum InterpPart {
+    /// Static text with escapes and doubled braces decoded.
+    Literal(String),
+    /// Source text of one `{hole}` and where it starts.
+    Hole(String, Span),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -222,11 +231,12 @@ impl<'a> Lexer<'a> {
             return Ok(Token { kind: TokenKind::Eof, span: sp });
         };
 
-        // Interpolated strings $"...", $'...', $"""..."""
-        if b == b'$' && matches!(self.peek_at(1), Some(b'"') | Some(b'\'')) {
-            self.bump();
-            let s = self.read_string(sp)?;
-            return Ok(Token { kind: TokenKind::InterpStr(s), span: sp });
+        // Interpolated strings $"...", $'...', $"""...""" and $$"...{{x}}..."
+        if b == b'$' && self.at_dollar_string() {
+            let tagged = self.pos > 0
+                && (self.bytes[self.pos - 1].is_ascii_alphanumeric() || self.bytes[self.pos - 1] == b'_');
+            let parts = self.read_interpolated(sp)?;
+            return Ok(Token { kind: TokenKind::InterpStr { parts, tagged }, span: sp });
         }
 
         // Strings
@@ -398,6 +408,147 @@ impl<'a> Lexer<'a> {
         Ok(Token { kind, span: sp })
     }
 
+    fn at_triple_quote(&self) -> bool {
+        self.bytes[self.pos..].starts_with(b"\"\"\"")
+    }
+
+    /// At a run of `$` that ends in a quote.
+    fn at_dollar_string(&self) -> bool {
+        let rest = &self.bytes[self.pos..];
+        let n = rest.iter().take_while(|&&c| c == b'$').count();
+        n > 0 && matches!(rest.get(n), Some(b'"') | Some(b'\''))
+    }
+
+    /// At the `$` of `$"..."`, `$'...'` or `$"""..."""`. As many braces open a hole as there are
+    /// dollar signs. With two or more, shorter runs of braces are literal text.
+    fn read_interpolated(&mut self, sp: Span) -> Result<Vec<InterpPart>, (Span, String)> {
+        let mut dollars = 0usize;
+        while self.peek() == Some(b'$') {
+            self.bump();
+            dollars += 1;
+        }
+        let quote = self.src[self.pos..].chars().next().unwrap();
+        let triple = self.at_triple_quote();
+        for _ in 0..if triple { 3 } else { 1 } {
+            self.bump();
+        }
+        if triple {
+            if self.peek() == Some(b'\r') && self.peek_at(1) == Some(b'\n') {
+                self.bump();
+            }
+            if self.peek() == Some(b'\n') {
+                self.bump();
+            }
+        }
+        let decode = |raw: &str| {
+            if triple {
+                Ok(raw.replace("\r\n", "\n"))
+            } else {
+                Lexer::new(&format!("{quote}{raw}{quote}")).read_string(sp)
+            }
+        };
+        let mut parts = Vec::new();
+        let mut literal = String::new();
+        let mut start = self.pos;
+        loop {
+            let Some(b) = self.peek() else {
+                return Err((sp, "unterminated interpolated string".into()));
+            };
+            if if triple { self.at_triple_quote() } else { b as char == quote } {
+                literal.push_str(&self.src[start..self.pos]);
+                for _ in 0..if triple { 3 } else { 1 } {
+                    self.bump();
+                }
+                if !literal.is_empty() {
+                    parts.push(InterpPart::Literal(decode(&literal)?));
+                }
+                return Ok(parts);
+            }
+            match b {
+                b'\n' if !triple => return Err((sp, "unterminated string literal".into())),
+                b'\\' if !triple => {
+                    self.bump();
+                    // The braces of \u{XXXX} belong to the escape.
+                    if self.bump() == Some(b'u') && self.peek() == Some(b'{') {
+                        while self.peek().is_some_and(|c| c == b'{' || c.is_ascii_hexdigit()) {
+                            self.bump();
+                        }
+                        if self.peek() == Some(b'}') {
+                            self.bump();
+                        }
+                    }
+                }
+                b'}' if dollars > 1 => {
+                    self.bump();
+                }
+                b'{' if dollars > 1 && self.brace_run() != dollars => {
+                    // The innermost braces of a long run open the hole.
+                    self.bump();
+                }
+                b'{' | b'}' if dollars == 1 && self.peek_at(1) == Some(b) => {
+                    self.bump();
+                    literal.push_str(&self.src[start..self.pos]);
+                    self.bump();
+                    start = self.pos;
+                }
+                b'}' => return Err((sp, "unexpected closing brace".into())),
+                b'{' => {
+                    literal.push_str(&self.src[start..self.pos]);
+                    if !literal.is_empty() {
+                        parts.push(InterpPart::Literal(decode(&literal)?));
+                        literal.clear();
+                    }
+                    let hole = self.pos + dollars;
+                    let at = Span { line: self.line, col: self.col + dollars };
+                    self.skip_hole(sp, dollars)?;
+                    parts.push(InterpPart::Hole(self.src[hole..self.pos - dollars].to_string(), at));
+                    start = self.pos;
+                }
+                _ => {
+                    self.bump();
+                }
+            }
+        }
+    }
+
+    /// From the `{` of a hole past its closing `}`. Strings inside, including interpolated
+    /// ones with holes of their own, keep their quotes and braces.
+    fn skip_hole(&mut self, sp: Span, dollars: usize) -> Result<(), (Span, String)> {
+        for _ in 0..dollars {
+            self.bump();
+        }
+        let mut depth = 1usize;
+        while depth > 0 {
+            match self.peek() {
+                None => return Err((sp, "unfinished interpolation".into())),
+                Some(b'$') if self.at_dollar_string() => {
+                    self.read_interpolated(sp)?;
+                }
+                Some(b'"') | Some(b'\'') => {
+                    self.read_string(sp)?;
+                }
+                Some(b) => {
+                    self.bump();
+                    match b {
+                        b'{' => depth += 1,
+                        b'}' => depth -= 1,
+                        _ => {}
+                    }
+                }
+            }
+        }
+        for _ in 1..dollars {
+            if self.bump() != Some(b'}') {
+                return Err((sp, "unbalanced braces around an interpolation".into()));
+            }
+        }
+        Ok(())
+    }
+
+    fn brace_run(&self) -> usize {
+        self.bytes[self.pos..].iter().take_while(|&&c| c == b'{').count()
+    }
+
     fn read_string(&mut self, sp: Span) -> Result<String, (Span, String)> {
         let quote = self.bump().unwrap();
         // Triple-quoted raw string
@@ -454,6 +605,20 @@ impl<'a> Lexer<'a> {
                         let s = std::str::from_utf8(&hex).map_err(|_| (sp, "invalid \\x escape".into()))?;
                         let v = u8::from_str_radix(s, 16).map_err(|_| (sp, "invalid \\x escape".into()))?;
                         out.push(v as char);
+                    }
+                    b'u' if self.peek() == Some(b'{') => {
+                        self.bump();
+                        let start = self.pos;
+                        while self.peek().is_some_and(|c| c.is_ascii_hexdigit()) {
+                            self.bump();
+                        }
+                        let digits = &self.src[start..self.pos];
+                        if self.bump() != Some(b'}') {
+                            return Err((sp, "missing '}' in \\u{xxxx}".into()));
+                        }
+                        let ch = u32::from_str_radix(digits, 16).ok().and_then(char::from_u32)
+                            .ok_or((sp, "invalid \\u escape".into()))?;
+                        out.push(ch);
                     }
                     other => out.push(other as char),
                 }

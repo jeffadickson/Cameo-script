@@ -6,6 +6,7 @@ levels a host controls, and the design of the virtual machine.
 
 * [Python and Native AOT with SharpUnits](../examples/native-aot/README.md)
 * [The embedding API](#the-embedding-api)
+* [Template tags from the host](#template-tags-from-the-host)
 * [Strings at the boundary](#strings-at-the-boundary)
 * [Permissions](#permissions)
 * [Library levels](#library-levels)
@@ -99,6 +100,56 @@ engine.DefineValue("weights", new[] { 1.5, 2.5, 3.0 });
 
 For low-level `State.SetGlobal` bindings that bypass `Register`/`Expose`, declare globals
 in the script (`global add: function(integer, integer): integer`) or in a `.d.tl` file.
+
+### Template tags from the host
+
+A [tagged template](language.md#tagged-templates) such as `typst$"= {title}"` calls the global
+`typst` with two lists. `Register` turns them into arrays. Use `Value[]` for the holes to
+receive them unconverted, including userdata:
+
+```csharp
+// A host type. MetaFor returns one metatable per VM, shared by every instance.
+sealed class Content(LuaState state, string text) : IUserdata
+{
+    public string Text => text;
+    public string TypeName => "Content";
+    public Table? Metatable { get => state.MetaFor("Content"); set { } }
+}
+
+// Lets Register use Content in signatures. The checker sees it as the type "Content".
+sealed class ContentMarshaller : IHostTypeMarshaller
+{
+    public bool CanMarshal(Type t) => t == typeof(Content);
+    public string GetTealType(Type t, UnitAttribute? unit) => "Content";
+    public string GetTealValueType(object value, Type t) => "Content";
+    public object? FromLuaValue(LuaState s, Value v, Type t, UnitAttribute? unit, string label, int index) =>
+        v.O as Content ?? throw new LuaException($"{label}: argument {index + 1} must be Content");
+    public Value ToLuaValue(LuaState s, object value, Type t) => Value.FromUserdata(value);
+}
+
+static string Render(Value v) => v.O is Content c ? c.Text : v.ToText();
+
+engine.State.RegisterExtension(state => state.MetaFor("Content").SetStr("__add", Value.FromFunction(
+    (ref CallContext c) => c.Return(Value.FromUserdata(new Content(c.L, Render(c[0]) + Render(c[1])))), "Content.__add")));
+engine.State.RegisterHostTypeMarshaller(new ContentMarshaller());
+engine.DeclareGlobal("""
+    global record Content
+        userdata
+        metamethod __add: function(Content | string, Content | string): Content
+    end
+    """);
+engine.Register("typst", (string[] parts, Value[] values) =>
+{
+    var sb = new StringBuilder(parts[0]);
+    for (int i = 0; i < values.Length; i++) sb.Append(Render(values[i])).Append(parts[i + 1]);
+    return new Content(engine.State, sb.ToString());
+});
+```
+
+Declare the type before registering functions that mention it. A low-level `State.SetGlobal`
+function reads the arguments as `(LuaList)c[0].O!`, using `Count` and the zero-based indexer.
+Declare its signature with `DeclareGlobal("global typst: function(parts: List<string>, values: List<any>): Content")`.
+Implement `IValueTransferable` on the type if values must cross into parallel workers.
 
 `engine.TryRunFile` / `TryRunString` return a `RunResult` union — `RunCompleted`,
 `CompileFailed`, `RuntimeFailed`, `RunAborted(reason)`, `RunExited(code)` — so a host

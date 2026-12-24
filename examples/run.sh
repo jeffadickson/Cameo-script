@@ -63,13 +63,13 @@ for name in 01-file-organizer 02-csv-report 03-json-client 04-async-workflow 06-
   diff "${diff_flags[@]}" "examples/$name.expected" "$output"
 done
 
-for name in 16-hermetic-engineering 18-functional-modeling 19-hermetic-build-graph 20-algebraic-expr-eval 21-state-machine-protocol 22-railway-etl-pipeline 23-scientific-monte-carlo 24-tail-recursive-algorithms 25-board-bringup-config 28-protocol-frame-codec 29-report-generation; do
+for name in 16-hermetic-engineering 18-functional-modeling 19-hermetic-build-graph 20-algebraic-expr-eval 21-state-machine-protocol 22-railway-etl-pipeline 23-scientific-monte-carlo 24-tail-recursive-algorithms 25-board-bringup-config 28-protocol-frame-codec 29-report-generation 32-tagged-templates; do
   dotnet "$cli" check --strict "examples/$name.cameo"
   dotnet "$cli" run --hermetic "examples/$name.cameo" > "$output"
   diff "${diff_flags[@]}" "examples/$name.expected" "$output"
 done
 
-for name in 07-recursion-and-captures 18-functional-modeling 20-algebraic-expr-eval 21-state-machine-protocol 22-railway-etl-pipeline 23-scientific-monte-carlo 24-tail-recursive-algorithms 28-protocol-frame-codec; do
+for name in 07-recursion-and-captures 18-functional-modeling 20-algebraic-expr-eval 21-state-machine-protocol 22-railway-etl-pipeline 23-scientific-monte-carlo 24-tail-recursive-algorithms 28-protocol-frame-codec 32-tagged-templates; do
   dotnet "$cli" run --jit "examples/$name.cameo" > "$output"
   diff "${diff_flags[@]}" "examples/$name.expected" "$output"
 done
@@ -78,7 +78,7 @@ dotnet "$cli" embed --boot-only-closures examples/17-embed-axi-debug.cameo > /de
 dotnet "$cli" embed --boot-only-closures examples/26-rtos-dma-supervisor.cameo > /dev/null
 dotnet examples/host/bin/Release/net11.0/CameoHost.dll examples/05-embedded-events.cameo > "$output"
 diff "${diff_flags[@]}" examples/05-embedded-events.expected "$output"
-echo 'Cameo examples: 30 passed (fmt --check, check --strict, CLI, --hermetic, --jit, Cameo.Embed static compiler, and managed host)'
+echo 'Cameo examples: 32 passed (fmt --check, check --strict, CLI, --hermetic, --jit, Cameo.Embed static compiler, and managed host)'
 
 # Exercise configuration and template commands through the same CLI as users.
 cfg=examples/config

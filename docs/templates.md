@@ -83,6 +83,39 @@ may require updating the template. Diagnostics identify the original template
 tag, including a partial or layout filename for compilation errors. Runtime
 failures can also include generated program line numbers.
 
+## Typst documents
+
+Put `#!cameo-typst` on the first line to generate [Typst](https://typst.app) source. Typst
+uses `{ }` and `#`, so this mode writes directives with two braces and leaves everything
+else alone:
+
+```text
+#!cameo-typst
+= Invoice {{number}}
+
+#table(columns: 2,
+{{for l in lines}}
+  [{{l.title}}], [{{fmt.money(dec(l.qty) * dec(l.price), currency)}}],
+{{end}}
+)
+```
+
+* Data is escaped for the place it lands in: markup, code, a string or maths. In markup a
+  value is always text, so `#`, `*` or `[` in a customer name print as they are. In code a
+  value becomes a Typst literal: `#f({{lines}})` passes an array of dictionaries.
+* `{{x:typst}}` inserts Typst source without escaping. Use it only for text you wrote.
+* A line that holds only a directive disappears. `{{~ x ~}}` trims further. `{{#-- --#}}` is
+  a comment and `{{#raw}}...{{/raw}}` copies text. An expression may span lines.
+* `if`, `for`, `let`, `include`, `component`, `extends` and `block` work as above. Each
+  file of a family needs the header. The brackets opened in one branch or loop body must be
+  closed in it.
+* `dec(x)` makes an exact decimal. `fmt` has `money`, `amount`, `number`, `percent`, `date`,
+  `addDays`, `sum`, `running` and `round`. The locale is the argument, else the field `locale`
+  of the data, else `en-US`. Rounding is half away from zero.
+* Checking collects every error of the template. `TemplateProgram.RenderTypst` returns the
+  text with a map from each position to the template line, so that a Typst compiler can report
+  its errors there. TypeForge does this.
+
 ## .NET hosting
 
 ```csharp

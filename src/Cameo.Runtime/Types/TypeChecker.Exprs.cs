@@ -2704,7 +2704,7 @@ public sealed partial class TypeChecker
                     }
                 }
                 CheckArgsLoosely(args);
-                Err(at, $"not a function: {Disp(ct)}");
+                Err(at, $"not a function: {Disp(ct)}{TagNote(at)}");
                 return UnknownMulti();
         }
     }
@@ -3150,7 +3150,7 @@ public sealed partial class TypeChecker
                     if (!Assignable(m.Types[j], ptj, infer) && !argError)
                     {
                         argError = true;
-                        Err(arg, $"argument {ai + j + 1 + argOffset}: {Mismatch(m.Types[j], Subst(ptj, Bound(infer, false)))}");
+                        Err(arg, $"argument {ai + j + 1 + argOffset}: {Mismatch(m.Types[j], Subst(ptj, Bound(infer, false)))}{TagNote(at)}");
                     }
                 }
                 continue;
@@ -3168,7 +3168,7 @@ public sealed partial class TypeChecker
             if (!Assignable(atype, pt, infer) && !argError)
             {
                 argError = true;
-                Err(arg, $"argument {ai + 1 + argOffset}: {Mismatch(atype, Subst(pt, Bound(infer, false)))}");
+                Err(arg, $"argument {ai + 1 + argOffset}: {Mismatch(atype, Subst(pt, Bound(infer, false)))}{TagNote(at)}");
             }
             if (atype is EmptyTableType && arg is NameExpr an && Look(_scope, an.Name) is { } av && av.Type is EmptyTableType)
                 emptyFix.Add((av, pt));
@@ -3179,9 +3179,9 @@ public sealed partial class TypeChecker
         if (!f.LaxArity && !argError)
         {
             if (tooMany && f.VarArg == null)
-                Err(at, $"wrong number of arguments (given {given}, expects {ArityText(min, max)})");
+                Err(at, $"wrong number of arguments (given {given}, expects {ArityText(min, max)}){TagNote(at)}");
             else if (!openEnded && given < min)
-                Err(at, $"wrong number of arguments (given {given}, expects {(f.VarArg != null ? $"at least {min}" : ArityText(min, max))})");
+                Err(at, $"wrong number of arguments (given {given}, expects {(f.VarArg != null ? $"at least {min}" : ArityText(min, max))}){TagNote(at)}");
         }
         foreach (var (v, param) in emptyFix)
         {
@@ -3204,6 +3204,9 @@ public sealed partial class TypeChecker
         foreach (TType r in f.Returns) res.Types.Add(Subst(r, map));
         return res;
     }
+
+    private static string TagNote(Node at) => at is CallExpr { IsTaggedTemplate: true }
+        ? "; a template tag is called with (parts: List<string>, values: List<any>)" : "";
 
     private static string ArityText(int min, int max) =>
         min == max ? max.ToString() : $"at least {min} and at most {max}";
