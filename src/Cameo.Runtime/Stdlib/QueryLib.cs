@@ -2,29 +2,20 @@ using Cameo.Runtime.Vm;
 
 namespace Cameo.Runtime.Stdlib;
 
-/// <summary>A sequence being queried (userdata): an array of items that query operators transform.</summary>
-public sealed class LuaQuery : IUserdata
-{
-    public readonly Table Items;
-    private readonly LuaState _state;
-    public LuaQuery(LuaState state, Table items) { _state = state; Items = items; }
-    public string TypeName => "Query";
-    public Table? Metatable { get => _state.QueryMeta; set { } }
-}
-
 /// <summary>
 /// LINQ-style operations on sequences, in two forms: plain functions added to <c>table</c>
 /// (<c>table.sortby(t, key)</c>) and the chainable <c>Query</c>
-/// (<c>Query.from(t):where(f):select(g):orderBy(k):toList()</c>). Both are eager: each step
-/// builds its result at once, and none changes the sequence it was given.
+/// (<c>Query.from(t):where(f):select(g):orderBy(k):toList()</c>). The functions of <c>table</c>
+/// build their result at once. A <c>Query</c> is a plan: rows are pulled, and callbacks run, only
+/// when something asks for them (see <see cref="LuaQuery"/>). None changes the sequence it was given.
 /// </summary>
-public static class QueryLib
+public static partial class QueryLib
 {
-    public static void Open(LuaState L)
+    internal static void Open(LuaState L, bool files)
     {
         Table t = L.Globals.GetStr("table").AsTable;
         L.Register(t, "sortby", static (ref CallContext c) => Out(ref c, SortBy(c.L, c.CheckTable(0), c.CheckFunction(1), c[2].IsTruthy)));
-        L.Register(t, "groupby", static (ref CallContext c) => Out(ref c, GroupBy(c.L, c.CheckTable(0), c.CheckFunction(1), asGroups: false)));
+        L.Register(t, "groupby", static (ref CallContext c) => Out(ref c, GroupBy(c.L, c.CheckTable(0), c.CheckFunction(1))));
         L.Register(t, "distinct", static (ref CallContext c) => Out(ref c, Distinct(c.L, c.CheckTable(0), c.IsNoneOrNil(1) ? default : c.CheckFunction(1))));
         L.Register(t, "partition", static (ref CallContext c) =>
         {
@@ -64,177 +55,135 @@ public static class QueryLib
         L.Register(t, "minby", static (ref CallContext c) => c.Return(Extreme(c.L, c.CheckTable(0), c.CheckFunction(1), min: true)));
         L.Register(t, "maxby", static (ref CallContext c) => c.Return(Extreme(c.L, c.CheckTable(0), c.CheckFunction(1), min: false)));
 
-        var q = Table.Library(28);
-        L.Register(q, "from", static (ref CallContext c) =>
-        {
-            if (c[0].O is LuaQuery existing) return Q(ref c, existing.Items);
-            if (c[0].O is LuaList list)
-            {
-                var copy = new Table(list.Items.Count, 0);
-                for (int i = 0; i < list.Items.Count; i++) copy.Append(list.Items[i]);
-                return Q(ref c, copy);
-            }
-            Table src = c.CheckTable(0);
-            return Q(ref c, Take(src, src.Length)); // a copy: later changes to the table do not reach the query
-        });
+        var q = Table.Library(40);
+        L.Register(q, "from", static (ref CallContext c) => c.Return(Value.FromUserdata(LuaQuery.Over(c.L, Sequence(ref c, 0)))));
         // range(first, last [, step]): the integers from first to last
         L.Register(q, "range", static (ref CallContext c) =>
         {
             long first = c.CheckInt(0), last = c.CheckInt(1), step = c.OptInt(2, 1);
             if (step == 0) throw c.ArgError(2, "step must not be zero");
-            var dst = new Table();
-            for (long i = first; step > 0 ? i <= last : i >= last; i += step)
-            {
-                dst.Append(i);
-                c.L.CheckArrayLength(dst.Length);
-                if (step > 0 ? i > long.MaxValue - step : i < long.MinValue - step) break;
-            }
-            return Q(ref c, dst);
+            return c.Return(Value.FromUserdata(LuaQuery.Over(c.L, new RangeSource(first, last, step))));
         });
+        if (files) OpenFiles(L, q);
 
-        L.RegisterInstance<LuaQuery>(q, "where", static (ref CallContext c) =>
-        {
-            Table src = Self(ref c);
-            Value fn = c.CheckFunction(1);
-            var dst = new Table();
-            for (int i = 1, n = src.Length; i <= n; i++)
-            {
-                Value v = src.GetInt(i);
-                if (c.L.Call1(fn, v, i).IsTruthy) dst.Append(v);
-            }
-            return Q(ref c, dst);
-        });
-        L.RegisterInstance<LuaQuery>(q, "select", static (ref CallContext c) =>
-        {
-            Table src = Self(ref c);
-            Value fn = c.CheckFunction(1);
-            int n = src.Length;
-            var dst = new Table(n, 0);
-            for (int i = 1; i <= n; i++)
-            {
-                Value v = c.L.Call1(fn, src.GetInt(i), i);
-                if (v.IsNil) throw new LuaException($"Query.select: the function returned nil for item {i} (a sequence cannot hold nil; use where to drop items)");
-                dst.Append(v);
-            }
-            return Q(ref c, dst);
-        });
-        L.RegisterInstance<LuaQuery>(q, "flatMap", static (ref CallContext c) => Q(ref c, FlatMap(c.L, Self(ref c), c.CheckFunction(1))));
-        L.RegisterInstance<LuaQuery>(q, "orderBy", static (ref CallContext c) => Q(ref c, SortBy(c.L, Self(ref c), c.CheckFunction(1), descending: false)));
-        L.RegisterInstance<LuaQuery>(q, "orderByDescending", static (ref CallContext c) => Q(ref c, SortBy(c.L, Self(ref c), c.CheckFunction(1), descending: true)));
-        L.RegisterInstance<LuaQuery>(q, "distinct", static (ref CallContext c) => Q(ref c, Distinct(c.L, Self(ref c), c.IsNoneOrNil(1) ? default : c.CheckFunction(1))));
-        L.RegisterInstance<LuaQuery>(q, "groupBy", static (ref CallContext c) => Q(ref c, GroupBy(c.L, Self(ref c), c.CheckFunction(1), asGroups: true)));
-        L.RegisterInstance<LuaQuery>(q, "take", static (ref CallContext c) => Q(ref c, Take(Self(ref c), c.CheckInt(1))));
-        L.RegisterInstance<LuaQuery>(q, "skip", static (ref CallContext c) => Q(ref c, Skip(Self(ref c), c.CheckInt(1))));
-        L.RegisterInstance<LuaQuery>(q, "reverse", static (ref CallContext c) =>
-        {
-            Table src = Self(ref c);
-            int n = src.Length;
-            var dst = new Table(n, 0);
-            for (int i = n; i >= 1; i--) dst.Append(src.GetInt(i));
-            return Q(ref c, dst);
-        });
-        L.RegisterInstance<LuaQuery>(q, "concat", static (ref CallContext c) =>
-        {
-            Table a = Self(ref c);
-            var dst = Take(a, a.Length);
-            if (c[1].O is LuaQuery other)
-                for (int i = 1, n = other.Items.Length; i <= n; i++) dst.Append(other.Items.GetInt(i));
-            else if (c[1].O is LuaList list)
-                for (int i = 0; i < list.Items.Count; i++) dst.Append(list.Items[i]);
-            else
-            {
-                Table b = c.CheckTable(1);
-                for (int i = 1, n = b.Length; i <= n; i++) dst.Append(b.GetInt(i));
-            }
-            return Q(ref c, dst);
-        });
+        // Steps: each gives a new query and reads nothing.
+        L.RegisterInstance<LuaQuery>(q, "where", static (ref CallContext c) => Step(ref c, QueryOp.Where));
+        L.RegisterInstance<LuaQuery>(q, "select", static (ref CallContext c) => Step(ref c, QueryOp.Select));
+        L.RegisterInstance<LuaQuery>(q, "flatMap", static (ref CallContext c) => Step(ref c, QueryOp.FlatMap));
+        L.RegisterInstance<LuaQuery>(q, "groupBy", static (ref CallContext c) => Step(ref c, QueryOp.GroupBy));
+        L.RegisterInstance<LuaQuery>(q, "distinct", static (ref CallContext c) => Then(ref c, new(c.L, Self(ref c), QueryOp.Distinct) { Fn = Pred(ref c, 1) }));
+        L.RegisterInstance<LuaQuery>(q, "orderBy", static (ref CallContext c) => Order(ref c, false, false));
+        L.RegisterInstance<LuaQuery>(q, "orderByDescending", static (ref CallContext c) => Order(ref c, true, false));
+        L.RegisterInstance<LuaQuery>(q, "thenBy", static (ref CallContext c) => Order(ref c, false, true));
+        L.RegisterInstance<LuaQuery>(q, "thenByDescending", static (ref CallContext c) => Order(ref c, true, true));
+        L.RegisterInstance<LuaQuery>(q, "take", static (ref CallContext c) => Then(ref c, new(c.L, Self(ref c), QueryOp.Take) { Count = Math.Max(0, c.CheckInt(1)) }));
+        L.RegisterInstance<LuaQuery>(q, "skip", static (ref CallContext c) => Then(ref c, new(c.L, Self(ref c), QueryOp.Skip) { Count = Math.Max(0, c.CheckInt(1)) }));
+        L.RegisterInstance<LuaQuery>(q, "reverse", static (ref CallContext c) => Then(ref c, new(c.L, Self(ref c), QueryOp.Reverse)));
+        L.RegisterInstance<LuaQuery>(q, "concat", static (ref CallContext c) => Then(ref c, new(c.L, Self(ref c), QueryOp.Concat) { Other = LuaQuery.Over(c.L, Sequence(ref c, 1)) }));
+        // join(other, key, otherKey, result): result(item, otherItem) for each pair with equal keys, in the order of this query, then of the other. A nil key matches nothing.
+        L.RegisterInstance<LuaQuery>(q, "join", static (ref CallContext c) => Then(ref c, new(c.L, Self(ref c), QueryOp.Join)
+            { Other = LuaQuery.Over(c.L, Sequence(ref c, 1)), Fn = c.CheckFunction(2), Fn2 = c.CheckFunction(3), Fn3 = c.CheckFunction(4) }));
+        // inMemory(): the steps after it run in the VM, not in the database
+        L.RegisterInstance<LuaQuery>(q, "inMemory", static (ref CallContext c) => Then(ref c, new(c.L, Self(ref c), QueryOp.InMemory)));
+        // explain(): the SQL of a query on a database, and the steps that run in the VM
+        L.RegisterInstance<LuaQuery>(q, "explain", static (ref CallContext c) => c.Return(LuaText.Encode(Self(ref c).Explain())));
 
-        L.RegisterInstance<LuaQuery>(q, "toList", static (ref CallContext c) =>
+        // Results: each of these pulls the rows.
+        L.RegisterInstance<LuaQuery>(q, "toList", static (ref CallContext c) => c.Return(Value.FromUserdata(List(c.L, Self(ref c)))));
+        // tryList(): the list, or nil and what went wrong
+        L.RegisterInstance<LuaQuery>(q, "tryList", static (ref CallContext c) =>
         {
-            Table src = Self(ref c);
-            int n = src.Length;
-            var list = new LuaList(c.L, n);
-            for (int i = 1; i <= n; i++) list.Items.Add(src.GetInt(i));
-            return c.Return(Value.FromUserdata(list));
+            LuaState L = c.L; LuaQuery self = Self(ref c);
+            try { return c.Return(Value.FromUserdata(List(L, self)), Value.Nil); }
+            catch (LuaException e) when (e.Value.O is Table t && ReferenceEquals(t.Metatable, L.MetaFor("DbError"))) { return c.Return(Value.Nil, e.Value); }
         });
-        L.RegisterInstance<LuaQuery>(q, "toTable", static (ref CallContext c) => { Table s = Self(ref c); return Out(ref c, Take(s, s.Length)); });
+        L.RegisterInstance<LuaQuery>(q, "toTable", static (ref CallContext c) => Out(ref c, Self(ref c).ToTable()));
         // toMap(key [, value]): a table from key(item) to item (or to value(item)); later items win
         L.RegisterInstance<LuaQuery>(q, "toMap", static (ref CallContext c) =>
         {
-            Table src = Self(ref c);
-            Value key = c.CheckFunction(1);
-            Value val = c.IsNoneOrNil(2) ? default : c.CheckFunction(2);
-            var dst = new Table();
-            for (int i = 1, n = src.Length; i <= n; i++)
+            LuaState L = c.L; LuaQuery self = Self(ref c); Value key = c.CheckFunction(1), val = Pred(ref c, 2);
+            var dst = new Table(); int i = 0;
+            foreach (Value item in self.Rows())
             {
-                Value item = src.GetInt(i);
-                Value k = c.L.Call1(key, item, i);
+                Value k = L.Call1(key, item, ++i);
                 if (k.IsNil) throw new LuaException($"Query.toMap: the key function returned nil for item {i}");
-                dst.Set(k, val.IsNil ? item : c.L.Call1(val, item, i));
+                dst.Set(k, val.IsNil ? item : L.Call1(val, item, i));
             }
             return Out(ref c, dst);
         });
         L.RegisterInstance<LuaQuery>(q, "toDict", static (ref CallContext c) =>
         {
-            Table src = Self(ref c);
-            Value key = c.CheckFunction(1);
-            Value val = c.IsNoneOrNil(2) ? default : c.CheckFunction(2);
-            int n = src.Length;
-            var dict = new LuaDict(c.L, n);
-            for (int i = 1; i <= n; i++)
+            LuaState L = c.L; LuaQuery self = Self(ref c); Value key = c.CheckFunction(1), val = Pred(ref c, 2);
+            var dict = new LuaDict(L, 0); int i = 0;
+            foreach (Value item in self.Rows())
             {
-                if (c.L.PollStep()) c.L.CheckAbortOrStep();
-                Value item = src.GetInt(i);
-                Value k = LuaDict.NormalizeKey(c.L.Call1(key, item, i));
-                dict.Entries[k] = val.IsNil ? item : c.L.Call1(val, item, i);
+                Value k = LuaDict.NormalizeKey(L.Call1(key, item, ++i));
+                dict.Entries[k] = val.IsNil ? item : L.Call1(val, item, i);
             }
             return c.Return(Value.FromUserdata(dict));
         });
-        L.RegisterInstance<LuaQuery>(q, "first", static (ref CallContext c) => c.Return(First(c.L, Self(ref c), Pred(ref c, 1), last: false)));
-        L.RegisterInstance<LuaQuery>(q, "last", static (ref CallContext c) => c.Return(First(c.L, Self(ref c), Pred(ref c, 1), last: true)));
-        L.RegisterInstance<LuaQuery>(q, "any", static (ref CallContext c) => c.Return(Count(c.L, Self(ref c), Pred(ref c, 1), stopAtFirst: true) > 0));
-        L.RegisterInstance<LuaQuery>(q, "all", static (ref CallContext c) => c.Return(All(c.L, Self(ref c), c.CheckFunction(1))));
-        L.RegisterInstance<LuaQuery>(q, "count", static (ref CallContext c) => c.Return(Count(c.L, Self(ref c), Pred(ref c, 1), stopAtFirst: false)));
-        L.RegisterInstance<LuaQuery>(q, "sum", static (ref CallContext c) => c.Return(Sum(c.L, Self(ref c), Pred(ref c, 1))));
-        L.RegisterInstance<LuaQuery>(q, "min", static (ref CallContext c) => c.Return(Extreme(c.L, Self(ref c), Pred(ref c, 1), min: true)));
-        L.RegisterInstance<LuaQuery>(q, "max", static (ref CallContext c) => c.Return(Extreme(c.L, Self(ref c), Pred(ref c, 1), min: false)));
-        L.RegisterInstance<LuaQuery>(q, "contains", static (ref CallContext c) =>
-        {
-            Table src = Self(ref c);
-            for (int i = 1, n = src.Length; i <= n; i++)
-                if (c.L.Equals(src.GetInt(i), c[1])) return c.Return(true);
-            return c.Return(false);
-        });
+        L.RegisterInstance<LuaQuery>(q, "first", static (ref CallContext c) => c.Return(Self(ref c).First(Pred(ref c, 1))));
+        L.RegisterInstance<LuaQuery>(q, "last", static (ref CallContext c) => c.Return(Self(ref c).Last(Pred(ref c, 1))));
+        L.RegisterInstance<LuaQuery>(q, "any", static (ref CallContext c) => c.Return(Self(ref c).Any(Pred(ref c, 1))));
+        L.RegisterInstance<LuaQuery>(q, "all", static (ref CallContext c) => c.Return(Self(ref c).All(c.CheckFunction(1))));
+        L.RegisterInstance<LuaQuery>(q, "count", static (ref CallContext c) => c.Return(Self(ref c).CountRows(Pred(ref c, 1))));
+        L.RegisterInstance<LuaQuery>(q, "sum", static (ref CallContext c) => c.Return(Self(ref c).Sum(Pred(ref c, 1))));
+        L.RegisterInstance<LuaQuery>(q, "min", static (ref CallContext c) => c.Return(Self(ref c).Extreme(Pred(ref c, 1), min: true)));
+        L.RegisterInstance<LuaQuery>(q, "max", static (ref CallContext c) => c.Return(Self(ref c).Extreme(Pred(ref c, 1), min: false)));
+        L.RegisterInstance<LuaQuery>(q, "contains", static (ref CallContext c) => c.Return(Self(ref c).Contains(c[1])));
         // aggregate(fn, initial): fn(accumulator, item) over the items, left to right
         L.RegisterInstance<LuaQuery>(q, "aggregate", static (ref CallContext c) =>
         {
-            Table src = Self(ref c);
-            Value fn = c.CheckFunction(1);
-            Value acc = c[2];
-            for (int i = 1, n = src.Length; i <= n; i++) acc = c.L.Call1(fn, acc, src.GetInt(i), i);
+            LuaState L = c.L; LuaQuery self = Self(ref c); Value fn = c.CheckFunction(1), acc = c[2]; int i = 0;
+            foreach (Value item in self.Rows()) acc = L.Call1(fn, acc, item, ++i);
             return c.Return(acc);
         });
         L.RegisterInstance<LuaQuery>(q, "forEach", static (ref CallContext c) =>
         {
-            Table src = Self(ref c);
-            Value fn = c.CheckFunction(1);
-            for (int i = 1, n = src.Length; i <= n; i++) c.L.Call1(fn, src.GetInt(i), i);
+            LuaState L = c.L; LuaQuery self = Self(ref c); Value fn = c.CheckFunction(1); int i = 0;
+            foreach (Value item in self.Rows()) L.Call1(fn, item, ++i);
             return c.Return();
         });
 
         Table mt = L.QueryMeta;
         mt.SetStr("__index", q);
         mt.SetStr("__name", "Query");
-        L.Register(mt, "__len", static (ref CallContext c) => c.Return(Self(ref c).Length));
-        L.Register(mt, "__tostring", static (ref CallContext c) => c.Return($"Query({Self(ref c).Length} items)"));
+        L.Register(mt, "__len", static (ref CallContext c) => c.Return(Self(ref c).CountRows(default)));
+        // The number of items only when nothing has to run to know it.
+        L.Register(mt, "__tostring", static (ref CallContext c) => c.Return(Self(ref c).KnownCount is { } n ? $"Query({n} items)" : "Query"));
+        L.Register(L.MetaFor("QueryReader"), "__close", static (ref CallContext c) => { (c[0].O as QueryReader)?.Close(); return c.Return(); });
         L.Globals.SetStr("Query", q);
         L.LoadedModules.SetStr("Query", q);
     }
 
+    private static LuaQuery Self(ref CallContext c) => c[0].O as LuaQuery ?? throw c.TypeError(0, "Query");
+    private static int Then(ref CallContext c, LuaQuery q) => c.Return(Value.FromUserdata(q));
+    private static int Step(ref CallContext c, QueryOp op) => Then(ref c, new(c.L, Self(ref c), op) { Fn = c.CheckFunction(1) });
+    private static int Order(ref CallContext c, bool descending, bool then)
+    {
+        LuaQuery self = Self(ref c); Value key = c.CheckFunction(1);
+        if (then && self.Op != QueryOp.OrderBy) throw new LuaException("Query.thenBy: must directly follow orderBy, orderByDescending or thenBy");
+        return Then(ref c, new(c.L, then ? self.Input : self, QueryOp.OrderBy) { Keys = then ? [.. self.Keys, (key, descending)] : [(key, descending)] });
+    }
+    private static LuaList List(LuaState L, LuaQuery q)
+    {
+        var list = new LuaList(L, q.KnownCount is { } n ? (int)Math.Min(n, 4096) : 0);
+        foreach (Value v in q.Rows(SqlUse.Whole)) { list.Items.Add(v); if ((list.Items.Count & 1023) == 0) L.CheckArrayLength(list.Items.Count); }
+        return list;
+    }
+
+    // A list or table is copied, so that later changes to it do not reach the query. A query stays as it is.
+    private static QuerySource Sequence(ref CallContext c, int arg)
+    {
+        if (c[arg].O is LuaQuery q) return new PlanSource(q);
+        if (c[arg].O is LuaList list) return new ItemsSource(list.Items.ToArray());
+        Table src = c.CheckTable(arg); var items = new Value[src.Length];
+        for (int i = 0; i < items.Length; i++) items[i] = src.GetInt(i + 1);
+        return new ItemsSource(items);
+    }
+
     // ------------------------------------------------------------------ plumbing
 
-    private static Table Self(ref CallContext c) => (c[0].O as LuaQuery ?? throw c.TypeError(0, "Query")).Items;
-    private static int Q(ref CallContext c, Table items) => c.Return(Value.FromUserdata(new LuaQuery(c.L, items)));
     private static int Out(ref CallContext c, Table t) => c.Return(Value.FromTable(t));
     private static Value Pred(ref CallContext c, int arg) => c.IsNoneOrNil(arg) ? default : c.CheckFunction(arg);
 
@@ -268,7 +217,7 @@ public static class QueryLib
                 for (int j = 0; j < list.Items.Count; j++) dst.Append(list.Items[j]);
                 continue;
             }
-            Table t = inner.O is LuaQuery q ? q.Items : inner.O as Table
+            Table t = inner.O is LuaQuery q ? q.ToTable() : inner.O as Table
                 ?? throw new LuaException($"flatMap: the function returned a {LuaState.TypeNameOf(inner)} for item {i}, not a list");
             for (int j = 1, m = t.Length; j <= m; j++) dst.Append(t.GetInt(j));
         }
@@ -294,7 +243,7 @@ public static class QueryLib
         return dst;
     }
 
-    private static void MergeSort(LuaState L, Value[] keys, int[] order, int[] scratch, int from, int to, bool descending)
+    internal static void MergeSort(LuaState L, Value[] keys, int[] order, int[] scratch, int from, int to, bool descending)
     {
         if (to - from < 2) return;
         int mid = (from + to) >>> 1;
@@ -329,12 +278,10 @@ public static class QueryLib
         return dst;
     }
 
-    // Groups in order of first appearance. For `table.groupby`: a table from key to list of
-    // items. For `Query.groupBy`: a list of {key=, items=} records, so that it can be queried on.
-    private static Table GroupBy(LuaState L, Table src, Value keyFn, bool asGroups)
+    // For `table.groupby`: a table from key to list of items, in order of first appearance.
+    private static Table GroupBy(LuaState L, Table src, Value keyFn)
     {
         var byKey = new Table();
-        var groups = new Table();
         for (int i = 1, n = src.Length; i <= n; i++)
         {
             Value item = src.GetInt(i);
@@ -345,17 +292,10 @@ public static class QueryLib
             {
                 list = Value.FromTable(new Table());
                 byKey.Set(key, list);
-                if (asGroups)
-                {
-                    var g = new Table(0, 2);
-                    g.SetStr("key", key);
-                    g.SetStr("items", list);
-                    groups.Append(Value.FromTable(g));
-                }
             }
             list.AsTable.Append(item);
         }
-        return asGroups ? groups : byKey;
+        return byKey;
     }
 
     private static Value First(LuaState L, Table src, Value pred, bool last)

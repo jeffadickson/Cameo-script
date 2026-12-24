@@ -223,6 +223,7 @@ public sealed class BytecodeCompiler
         p.IsVarArg = body.IsVarArg;
         p.ClassTag = ClassTagAt(body.Line, body.Col);
         p.IsCameoMethod = body.IsCameoMethod;
+        if (Stdlib.SqlTranslator.Single(body) != null) p.Source = body;
 
         EnterBlock(false);
         foreach (Param prm in body.Params)
@@ -917,6 +918,11 @@ public sealed class BytecodeCompiler
             }
             _fs.FreeReg = @base + 3;
             Touch(@base + 3);
+            if (f.ClosesIterator) // the second iterator result releases what the loop reads from, however the loop ends
+            {
+                Emit(OpCode.Tbc, @base + 1);
+                scope.TbcReg = @base + 1;
+            }
         }
         else
         {

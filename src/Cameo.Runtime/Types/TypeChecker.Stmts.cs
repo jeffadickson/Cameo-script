@@ -847,6 +847,7 @@ public sealed partial class TypeChecker
                 else if (_cameoMode && s.Exprs.Count == 1 && TryGetCameoIterableTypes(first, s.Names.Count, out var elemTypes))
                 {
                     s.CameoIterCount = s.Names.Count == 1 ? 1 : 2;
+                    s.ClosesIterator = Widen(first) is InstType rows && ReferenceEquals(rows.Def, _queryDefinition);
                     rets = new Multi { Types = elemTypes };
                 }
                 else if (IsUnknown(first) || IsAny(first) || first is TypeVar or UnionType)

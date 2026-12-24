@@ -687,6 +687,8 @@ public sealed class ForInStat : Stat
     public bool CameoForIn;
     /// <summary>Set by the type checker: -1 for standard Lua iterator, 1 for <c>__cameo_iter1</c>, 2 for <c>__cameo_iter2</c>, 0 if unchecked/dynamic.</summary>
     public int CameoIterCount;
+    /// <summary>Set by the type checker for a loop over a <c>Query</c>: leaving the loop early must release its rows.</summary>
+    public bool ClosesIterator;
 }
 
 /// <summary><c>function a.b.c()</c> / <c>function a.b:m()</c> / <c>function f()</c>.</summary>

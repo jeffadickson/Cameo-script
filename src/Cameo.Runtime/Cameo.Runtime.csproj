@@ -25,6 +25,7 @@
     <InternalsVisibleTo Include="Cameo.Jaq.Tests" />
     <InternalsVisibleTo Include="Cameo.Tests" />
     <InternalsVisibleTo Include="TypeForge.Cameo" />
+    <InternalsVisibleTo Include="TypeForge.Cameo.Tests" />
   </ItemGroup>
   <!-- Keep the image private to this configuration and target framework. -->
   <Target Name="IncludePrelude" BeforeTargets="PrepareForBuild">

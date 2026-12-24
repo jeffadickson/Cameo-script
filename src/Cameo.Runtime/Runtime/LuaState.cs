@@ -97,6 +97,9 @@ public sealed partial class LuaState
         w.AllowDebug = (isolated || IsHermetic) ? false : AllowDebug;
         w.AllowDatabase = (isolated || IsHermetic) ? false : AllowDatabase;
         w.DatabaseFactory = (isolated || IsHermetic) ? null : DatabaseFactory;
+        w.DatabaseFiles = DatabaseFiles;
+        w.ProjectFolder = ProjectFolder;
+        w.BaseFolder = BaseFolder;
         if (StepBudget > 0)
         {
             w.StepBudget = Math.Max(1, _stepsRemaining);
@@ -306,14 +309,35 @@ public sealed partial class LuaState
     /// <summary>Whether the <c>debug</c> library is exposed on this state.</summary>
     public bool AllowDebug = true;
 
+    /// <summary>Folder where relative paths of file and database functions start. Null: the working directory.</summary>
+    public string? BaseFolder;
+    private string FromBase(string path) => BaseFolder == null || string.IsNullOrEmpty(path) || path.Contains('\0') ? path : Path.Combine(BaseFolder, path);
+
     internal bool AuthorizeFile(string path, bool write, out string canonical)
     {
+        path = FromBase(path);
         if (FilePolicy is not { } policy)
         {
             canonical = path;
             return true;
         }
         return policy.TryAuthorize(path, write, out canonical);
+    }
+
+    /// <summary>Database files that a script may open with <c>db.sqlite</c>, in addition to <see cref="AllowDatabase"/> and
+    /// <see cref="FilePolicy"/>. Null: files under the project folder and the working directory.</summary>
+    public FilePolicy? DatabaseFiles;
+    /// <summary>The folder of the main script. Set by the engine; a host can set another.</summary>
+    public string? ProjectFolder;
+    /// <summary>Databases whose file is open now.</summary>
+    internal HashSet<Stdlib.LuaDatabase>? OpenDatabases;
+
+    internal bool AuthorizeDatabase(string path, out string canonical)
+    {
+        canonical = path = FromBase(path);
+        if (string.IsNullOrWhiteSpace(path) || path.Contains('\0') || !AuthorizeFile(path, write: false, out _)) return false;
+        FilePolicy allowed = DatabaseFiles ?? new FilePolicy(((string?[])[ProjectFolder, Environment.CurrentDirectory]).OfType<string>().Select(static f => new FileRule(Path.GetFullPath(f))));
+        return allowed.TryAuthorize(path, write: false, out canonical);
     }
 
     // ---- deterministic step budget & auto-tiering --------------------------------------------

@@ -29,6 +29,9 @@ public sealed class CameoRuntimeOptions
     /// <summary>Let the program open databases (<c>db.open</c>). Off by default; the databases
     /// themselves come from <c>State.DatabaseFactory</c> (see Cameo.Runtime.Sqlite for a ready-made one).</summary>
     public bool AllowDatabase;
+    /// <summary>Database files that <c>db.sqlite</c> may open (read-only) when <see cref="AllowDatabase"/> is set.
+    /// Null: files under the folder of the main script and under the working directory.</summary>
+    public FilePolicy? DatabaseFiles;
     /// <summary>Optional immutable filesystem allowlist restricting <c>io</c>, <c>fs</c>, <c>os</c>,
     /// <c>aio</c>, and <c>dofile</c>. Inherited by workers and sandboxes; null keeps unrestricted file access.</summary>
     public FilePolicy? FilePolicy;
@@ -128,6 +131,7 @@ public sealed partial class ScriptEngine
         State.ProcessPolicy = Options.ProcessPolicy;
         State.AllowDatabase = Options.AllowDatabase;
         State.FilePolicy = Options.FilePolicy;
+        State.DatabaseFiles = Options.DatabaseFiles;
         State.NetworkPolicy = Options.NetworkPolicy;
         if (Options.MaxSteps is { } maxSteps)
         {
@@ -294,7 +298,7 @@ public sealed partial class ScriptEngine
 
     public IReadOnlyList<Diagnostic> CheckFile(string path)
     {
-        AddSearchDir(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path)));
+        AddSearchDir(State.ProjectFolder ??= System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path)));
         return CheckBytes(LuaText.ReadFile(path), path);
     }
 
@@ -304,7 +308,7 @@ public sealed partial class ScriptEngine
     /// <summary>Compiles a source file to a function prototype.</summary>
     public Proto CompileFile(string path)
     {
-        AddSearchDir(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path)));
+        AddSearchDir(State.ProjectFolder ??= System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path)));
         return CompileBytes(LuaText.ReadFile(path), path);
     }
 
@@ -406,7 +410,7 @@ public sealed partial class ScriptEngine
 
     public Value[] RunFile(string path, params string[] scriptArgs)
     {
-        AddSearchDir(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path)));
+        AddSearchDir(State.ProjectFolder ??= System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path)));
         var argv = BindScriptArguments(path, scriptArgs);
         Proto p = CompileFile(path);
         return RunWatched(p, argv);

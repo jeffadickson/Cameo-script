@@ -574,8 +574,9 @@ global record Rng
    clone: function(self): Rng
 end
 
--- LINQ-style queries: Query.from(list):where(f):select(g):orderBy(k):toList(). Each step
--- builds its result at once and leaves its input unchanged.
+-- LINQ-style queries: Query.from(list):where(f):select(g):orderBy(k):toList(). A query is a
+-- plan: a step reads nothing, and the callbacks run when a result (toList, first, count, a for
+-- loop, ...) pulls the rows. Each result reads the source again.
 global record Group<K, T>
    key: K
    items: {T}
@@ -587,12 +588,18 @@ global record Query<T>
    from: function<U>({U} | List<U>): Query<U>
    from: function<U>(Query<U>): Query<U>
    range: function(integer, integer, ? integer): Query<integer>
+   -- rows of a file, read while they are pulled
+   csv: function(string, ? CsvOptions): Query<{string:string}>
+   json: function(string): Query<any>
+   jsonl: function(string): Query<any>
 
    where: function(self, function(T): boolean): Query<T>
    select: function<U>(self, function(T): U): Query<U>
    flatMap: function<U>(self, function(T): List<U> | {U}): Query<U>
    orderBy: function<K>(self, function(T): K): Query<T>
    orderByDescending: function<K>(self, function(T): K): Query<T>
+   thenBy: function<K>(self, function(T): K): Query<T>
+   thenByDescending: function<K>(self, function(T): K): Query<T>
    distinct: function(self, ? function(T): any): Query<T>
    groupBy: function<K>(self, function(T): K): Query<Group<K, T>>
    take: function(self, integer): Query<T>
@@ -600,8 +607,15 @@ global record Query<T>
    reverse: function(self): Query<T>
    concat: function(self, {T} | List<T>): Query<T>
    concat: function(self, Query<T>): Query<T>
+   -- join(other, key, otherKey, result): one result for each pair with equal keys
+   join: function<U, K, R>(self, Query<U>, function(T): (K), function(U): (K), function(T, U): R): Query<R>
+   -- the steps after it run in the program, not in the database
+   inMemory: function(self): Query<T>
+   -- the SQL of a query on a database, and the steps that run in memory
+   explain: function(self): string
 
    toList: function(self): List<T>
+   tryList: function(self): List<T>, DbError
    toTable: function(self): {T}
    toMap: function<K>(self, function(T): K): {K:T}
    toMap: function<K, V>(self, function(T): (K), function(T): V): {K:V}
@@ -627,7 +641,7 @@ end
 -- whose cause is a DbError.
 global record DbError
    enum Kind
-      "permission_denied" "unavailable" "invalid" "constraint" "closed" "cancelled" "failed"
+      "permission_denied" "unavailable" "invalid" "constraint" "closed" "cancelled" "failed" "not_found" "locked"
    end
    kind: Kind
    message: string
@@ -646,8 +660,21 @@ global record Connection
    close: function(self)
 end
 
+-- A SQLite file for queries. Steps on its tables become one SQL statement where that means the same.
+global record Database
+   userdata
+   table: function<T>(self, string): Query<T>
+   query: function<T>(self, string, ? {any} | List<any>): Query<T>
+   tables: function(self): List<string>
+   check: function(self): boolean, DbError
+   open: function(self): Database
+   close: function(self)
+   metamethod __close: function(Database)
+end
+
 global record db
    open: function(string): Connection, FutureError
+   sqlite: function(string): Database
    -- SQL NULL in a parameter list (a list cannot hold nil)
    null: any
 end

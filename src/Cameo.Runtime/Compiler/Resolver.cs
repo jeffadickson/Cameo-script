@@ -13,6 +13,8 @@ internal sealed class LocalSym
     public string? Attrib;
     /// <summary>Cameo let is enforced independently of optional static checking.</summary>
     public bool IsCameoLet;
+    /// <summary>Assigned after its declaration.</summary>
+    public bool Reassigned;
     public LocalSym(string name, FuncInfo owner) { Name = name; Owner = owner; }
 }
 
@@ -147,6 +149,7 @@ internal sealed class Resolver
                 {
                     Expression(e);
                     RejectLetAssignment(e);
+                    if (e is NameExpr { Symbol: LocalSym assigned }) assigned.Reassigned = true;
                 }
                 foreach (Expr e in a.Values) Expression(e);
                 break;
@@ -196,6 +199,7 @@ internal sealed class Resolver
             case FunctionStat f:
                 Expression(f.Root);
                 if (f.Path.Count == 0) RejectLetAssignment(f.Root);
+                if (f.Root.Symbol is LocalSym replaced && f.Path.Count == 0) replaced.Reassigned = true;
                 Function(f.Body);
                 break;
             case LocalFunctionStat lf:

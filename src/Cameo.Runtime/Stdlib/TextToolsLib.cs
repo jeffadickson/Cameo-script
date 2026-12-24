@@ -250,7 +250,7 @@ public static class TextToolsLib
         return sb.ToString();
     }
 
-    private static char Separator(ref CallContext c, Table options, int optionsArgIndex = 1)
+    internal static char Separator(ref CallContext c, Table options, int optionsArgIndex = 1)
     {
         Value s = options.GetStr("separator");
         if (s.IsNil) return ',';

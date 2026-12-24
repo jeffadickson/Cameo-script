@@ -192,7 +192,7 @@ error of kind `permission_denied` (they do not raise).
 | --- | --- | --- | --- |
 | Network | `CameoRuntimeOptions.AllowNetwork` | `--allow-net` | `aio.httpGet`, `httpRequest`, `getJson`, `postJson`, `download`, `httpStream`, `httpSession` |
 | Starting programs | `CameoRuntimeOptions.AllowProcesses` | `--allow-run` | `aio.exec`, `aio.spawn` |
-| Databases | `CameoRuntimeOptions.AllowDatabase` | `--allow-db` | `db.open` |
+| Databases | `CameoRuntimeOptions.AllowDatabase` | `--allow-db` | `db.open`, `db.sqlite` |
 
 File access is not restricted (as with `io.open`). A program can run code with fewer rights
 than it has itself with `sandbox.run`: a sandbox can narrow
@@ -201,6 +201,37 @@ rights, never widen them.
 `AllowProcesses` is a coarse permission. Managed hosts can additionally configure an immutable [process allowlist](../src/Cameo.Runtime/ProcessPolicy.cs) for exact executable/argument/PTY requests. Neither
 `Standard` nor `Extended` confines files: both include `io`. Restricting hostile scripts
 requires controlling every exposed file/loader/host API or an operating-system boundary.
+
+### Database files
+
+`AllowDatabase` lets a program open databases. Which SQLite files `db.sqlite` may read is decided by
+`CameoRuntimeOptions.DatabaseFiles`, a [file policy](../src/Cameo.Runtime/FilePolicy.cs); without one,
+files under the folder of the main script and under the working directory. `FilePolicy` applies as well.
+`State.BaseFolder` sets where relative paths start.
+
+```csharp
+var options = new CameoRuntimeOptions { AllowDatabase = true, DatabaseFiles = new([new FileRule("data")]) };
+```
+
+Files are opened read-only, attached databases and writing statements are refused, and the cancellation
+and time limits of the engine stop a long statement. The library is `winsqlite3.dll` of Windows or
+`libsqlite3` of the system; nothing is shipped. Without it `db.sqlite` gives a `DbError` of kind `unavailable`.
+
+Queries on other databases do not exist yet. `db.open(name)` still reaches any ADO.NET driver of the host
+with your own SQL. A new engine needs `ISqlDialect` and `ISqlSession` (in `Stdlib/Sql`):
+
+| | SQL Server | PostgreSQL | MySQL |
+| --- | --- | --- | --- |
+| Driver, given by the host | Microsoft.Data.SqlClient | Npgsql | MySqlConnector |
+| Equality with NULL | `IS NOT DISTINCT FROM` (2022), else `EXISTS (SELECT a INTERSECT SELECT b)` | `IS NOT DISTINCT FROM` | `<=>` |
+| Bytewise text | `COLLATE Latin1_General_100_BIN2_UTF8` | `COLLATE "C"` | `COLLATE utf8mb4_0900_bin` |
+| Names, values | `[a]`, `@p1` | `"a"`, `$1` | `` `a` ``, `?` |
+| Limit | `OFFSET ... FETCH` (needs an order) | `LIMIT ... OFFSET` | `LIMIT ... OFFSET` |
+| CTE computed once | temporary table | `AS MATERIALIZED` | optimizer hint `NO_MERGE` |
+| One state for all rows | snapshot isolation (enabled per database) | `REPEATABLE READ READ ONLY` | `START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY` |
+| Also | integer division and overflow raise errors | `numeric` sums, no row number for unkeyed tables | `/` gives decimals, `sql_mode` |
+
+Such a source should take a connection *name*. The host keeps the server and the password, so a script never sees them.
 
 ## Library levels
 

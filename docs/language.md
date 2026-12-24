@@ -258,6 +258,87 @@ the Teal/Lua parser. `load` and parallel worker engines retain their owning lang
 dynamic `load` retains the existing unchecked-load behavior. Paths, byte strings,
 permissions and VM thread affinity follow the shared engine's contracts.
 
+## Queries
+
+A `Query` is a plan. Each step (`where`, `select`, ...) returns a new query and reads nothing.
+Rows are read when a result is asked for, and only as many as the result needs:
+
+```cameo
+let big = Query.from([5, 12, 7, 30]).where((n) => n > 6).orderBy((n) => n)
+print(big.first())  // 7
+for n in big { print(n) }
+```
+
+| Steps | Results |
+| --- | --- |
+| `where`, `select`, `flatMap`, `distinct`, `groupBy`, `join(other, key, otherKey, result)` | `toList`, `tryList`, `toTable`, `toDict`, `toMap`, `for x in query` |
+| `orderBy`, `orderByDescending`, then `thenBy`, `thenByDescending` | `first`, `last`, `any`, `all`, `count`, `contains` |
+| `take`, `skip`, `reverse`, `concat`, `inMemory` | `sum`, `min`, `max`, `aggregate`, `forEach` |
+
+Sorting is stable. `Query.from(list)` copies the list, so later changes to it do not count.
+What follows from laziness:
+
+- A callback runs when its row is read, not when the step is written, and once per result:
+  two results of one query run it twice. Use `toList()` to keep rows.
+- `first`, `any`, `take` and `break` stop reading, so callbacks after that point never run.
+- An error in a callback is raised by the result.
+- A variable that a callback captures is read when the callback runs.
+
+### Files
+
+`Query.csv(path)`, `Query.json(path)` (a list at the top) and `Query.jsonl(path)` (one value per
+line) read a file while the query runs, with the rules of `csv.decode` and `json.decode`. A file of
+any size needs the memory of a few rows, except for steps that must see all of them (sorting,
+grouping, `reverse`). Errors name the file and line.
+
+### Databases
+
+`db.sqlite(path)` opens a SQLite database for reading. It needs [permission](embedding.md#permissions).
+
+```cameo
+record Order { id: integer, customer: string, cents: integer }
+
+let shop = db.sqlite("shop.db")
+let limit = 1000
+let best = shop.table<Order>("orders")
+    .where((o) => o.cents > limit)
+    .groupBy((o) => o.customer)
+    .select((g) => ({ name = g.key, total = Query.from(g.items).sum((o) => o.cents) }))
+    .orderByDescending((r) => r.total)
+    .take(10)
+print(best.explain())
+for row in best { print(row.name, row.total) }
+```
+
+The query becomes one SQL statement. `explain()` shows it:
+
+```text
+SQL: SELECT t0."customer", sum(t0."cents") FROM "orders" AS t0 WHERE (t0."cents" > ?1) GROUP BY ...
+values: ?1 = 1000
+in memory: nothing
+```
+
+- **The result is always the one the same steps give in memory.** A step is translated only where
+  that is certain. The first one that is not, and all after it, run in memory. `explain()` names it
+  and says why.
+- **Values never become part of the SQL text.** They are bound. Table and column names are looked up
+  in the database first and quoted.
+- `shop.query("select ... where x = ?", [value])` takes your own `SELECT`, with one `?` per value.
+  More steps can follow. Anything but a single `SELECT` is refused.
+- NULL is `nil`. A misspelt column is an error with a suggestion.
+- `query.tryList()` returns `nil` and a `DbError` instead of raising. `shop.check()` tells whether
+  the file can be read, `shop.tables()` lists its tables.
+- The file is opened for a query and closed after it, also after `break` or an error, if the variable
+  has the type `Query` (with `any`, when the garbage collector finds it). `shop.open()` keeps it open
+  for many small queries until `shop.close()`. All rows of one query come from one state of the database.
+
+What usually stays in memory: function calls, blocks `{ ... }`, `//` and `%`, sums of real numbers
+(another order gives other last digits), `<` on a column that holds NULL or mixes numbers and text (an
+error in memory), views, `flatMap`, `concat`, and groups whose rows themselves are used. Test
+`x != nil && x > 3` for columns with NULL. For a table that is not `STRICT`, SQLite may hold any kind of
+value in any column; the columns that a step uses are then checked first, with an index or one scan
+(`explain()` says so). `STRICT` tables with `NOT NULL` columns avoid that.
+
 ## Futures and typed recovery
 
 A `Future<T>` represents work that may already have completed. Start independent

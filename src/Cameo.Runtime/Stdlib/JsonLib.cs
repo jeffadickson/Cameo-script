@@ -453,6 +453,7 @@ public static class JsonLib
                 case ValueKind.Table: WriteTable(v.AsTable, depth); break;
                 case ValueKind.Userdata when v.O is LuaList list: WriteList(list, depth); break;
                 case ValueKind.Userdata when v.O is LuaDict dict: WriteDict(dict, depth); break;
+                case ValueKind.Userdata when v.O is LuaQuery query: WriteQuery(query, depth); break;
                 case ValueKind.Userdata when v.O is LuaSet set: WriteSet(set, depth); break;
                 case ValueKind.Userdata when v.O is LuaUnionValue uv: WriteUnion(uv, depth); break;
                 default:
@@ -479,6 +480,24 @@ public static class JsonLib
                 _sb.Append(']');
             }
             finally { _active.Remove(list); }
+        }
+
+        // The rows are written as they arrive.
+        private void WriteQuery(LuaQuery query, int depth)
+        {
+            if (depth >= MaxDepth) throw new JsonException(JsonErrorKind.TooDeep, "value is nested too deeply");
+            RuntimeHelpers.EnsureSufficientExecutionStack();
+            _sb.Append('[');
+            bool any = false;
+            foreach (Value row in query.Rows(SqlUse.Whole))
+            {
+                if (any) _sb.Append(',');
+                any = true;
+                NewLine(depth + 1);
+                Write(row, depth + 1);
+            }
+            if (any) NewLine(depth);
+            _sb.Append(']');
         }
 
         private void WriteSet(LuaSet set, int depth)

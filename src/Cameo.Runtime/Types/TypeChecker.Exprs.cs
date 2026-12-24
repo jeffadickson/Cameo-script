@@ -3115,6 +3115,9 @@ public sealed partial class TypeChecker
         _argOffset = 0;
         var infer = new Dictionary<TypeVar, TType?>();
         if (f.TypeParams != null) foreach (TypeVar tv in f.TypeParams) infer[tv] = null;
+        // f<T>(...): the function's own parameters come before those of the record it belongs to
+        if (at is CallExpr { TypeArgs: { } given0 } && f.TypeParams != null && given0.Count <= f.TypeParams.Count)
+            for (int i = 0; i < given0.Count; i++) infer[f.TypeParams[i]] = ResolveType(given0[i], _scope);
         List<TType> ps = f.Params;
         int pi = 0;
         if (self != null)

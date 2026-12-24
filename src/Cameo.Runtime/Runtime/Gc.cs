@@ -53,6 +53,7 @@ public sealed partial class LuaState
             RequestAbort(AbortReason.Cancelled);
             Scheduler.Shutdown();
             DropPendingWorkers();
+            foreach (Stdlib.LuaDatabase d in OpenDatabases?.ToArray() ?? []) d.Drop();
         }
     }
 }

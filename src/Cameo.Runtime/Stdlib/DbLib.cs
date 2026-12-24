@@ -111,9 +111,50 @@ public static class DbLib
         mt.SetStr("__close", m.GetStr("close"));
         mt.SetStr("__gc", m.GetStr("close"));
 
+        // sqlite(path): a SQLite file for queries. It is opened, read-only, when a query needs it.
+        L.Register(db, "sqlite", static (ref CallContext c) => c.Return(Value.FromUserdata(new LuaDatabase(c.L, c.CheckText(0)))));
+        var d = new Table();
+        L.RegisterInstance<LuaDatabase>(d, "table", static (ref CallContext c) => c.Return(Value.FromUserdata(LuaQuery.Over(c.L, new SqliteTable(File(ref c), c.CheckText(1))))));
+        // query(sql [, values]): the rows of a SELECT; each ? stands for the next value
+        L.RegisterInstance<LuaDatabase>(d, "query", static (ref CallContext c) =>
+        {
+            LuaDatabase file = File(ref c); string sql = c.CheckText(1);
+            Value[] values = c[2].O is LuaList list ? list.Items.ToArray() : c.IsNoneOrNil(2) ? [] : Positional(c.CheckTable(2));
+            for (int i = 0; i < values.Length; i++)
+            {
+                if (JsonLib.IsNullSentinel(c.L, values[i])) values[i] = Value.Nil;
+                else if (!(values[i].IsNil || values[i].IsBoolean || values[i].IsString || values[i].IsNumber)) throw c.ArgError(2, $"value {i + 1} is a {LuaState.TypeNameOf(values[i])}; only nil, booleans, numbers and strings can be sent");
+            }
+            return c.Return(Value.FromUserdata(LuaQuery.Over(c.L, new SqliteStatement(file, new(sql, values)))));
+        });
+        L.RegisterInstance<LuaDatabase>(d, "tables", static (ref CallContext c) =>
+        {
+            var names = new LuaList(c.L);
+            foreach (string name in File(ref c).Tables(c.L)) names.Items.Add(Value.FromText(name));
+            return c.Return(Value.FromUserdata(names));
+        });
+        // check(): true, or nil and why the file cannot be read
+        L.RegisterInstance<LuaDatabase>(d, "check", static (ref CallContext c) =>
+        {
+            LuaState state = c.L; LuaDatabase file = File(ref c);
+            try { file.Begin(state).Dispose(); return c.Return(Value.True, Value.Nil); }
+            catch (LuaException e) when (e.Value.O is Table t && ReferenceEquals(t.Metatable, state.MetaFor("DbError"))) { return c.Return(Value.Nil, e.Value); }
+        });
+        // open(): keeps the file open between queries, until close()
+        L.RegisterInstance<LuaDatabase>(d, "open", static (ref CallContext c) => { File(ref c).Keep(c.L); return c.Return(c[0]); });
+        L.RegisterInstance<LuaDatabase>(d, "close", static (ref CallContext c) => { File(ref c).Close(); return c.Return(); });
+        Table dm = L.MetaFor("Database");
+        dm.SetStr("__index", d);
+        dm.SetStr("__name", "Database");
+        dm.SetStr("__close", d.GetStr("close"));
+        L.Register(dm, "__tostring", static (ref CallContext c) => c.Return($"Database({LuaText.Encode(File(ref c).Name)})"));
+
         L.Globals.SetStr("db", db);
         L.LoadedModules.SetStr("db", db);
     }
+
+    private static Value[] Positional(Table t) { var v = new Value[t.Length]; for (int i = 0; i < v.Length; i++) v[i] = t.GetInt(i + 1); return v; }
+    private static LuaDatabase File(ref CallContext c) => c[0].O as LuaDatabase ?? throw c.TypeError(0, "Database");
 
     private static LuaDbConnection Check(ref CallContext c)
     {

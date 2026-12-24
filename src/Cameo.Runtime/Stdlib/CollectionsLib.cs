@@ -702,7 +702,7 @@ public static class CollectionsLib
                 if (inner.IsNil) continue;
                 if (inner.O is LuaList il) res.Items.AddRange(il.Items);
                 else if (inner.O is LuaSet iset) { foreach (var kv in iset.Items) res.Items.Add(kv.Key); }
-                else if (inner.O is LuaQuery iq) { for (int j = 1, m = iq.Items.Length; j <= m; j++) res.Items.Add(iq.Items.GetInt(j)); }
+                else if (inner.O is LuaQuery iq) res.Items.AddRange(iq.Rows());
                 else if (inner.Kind == ValueKind.Table) { Table t = inner.AsTable; for (int j = 1, m = t.Length; j <= m; j++) res.Items.Add(t.GetInt(j)); }
                 else throw new LuaException($"List.flatMap: callback returned {LuaState.TypeNameOf(inner)} for item {i + 1}, expected List or table");
             }
@@ -1945,14 +1945,11 @@ public static class CollectionsLib
                 idx < fa.Data.Length ? ic.Return(Value.FromFloat(fa.Data[idx++])) : ic.Return(Value.Nil), "cameo_iter");
             return c.Return(iter, Value.Nil, Value.Nil);
         }
-        if (src.O is LuaQuery q)
+        if (src.O is LuaQuery q) // pulled one at a time; the rows are released when the loop has seen the last one
         {
-            Table items = q.Items;
-            int len = items.Length;
-            int idx = 1;
-            Value iter = Value.FromFunction((ref CallContext ic) =>
-                idx <= len ? ic.Return(items.GetInt(idx++)) : ic.Return(Value.Nil), "cameo_iter");
-            return c.Return(iter, Value.Nil, Value.Nil);
+            IEnumerator<Value> rows = q.Rows().GetEnumerator();
+            Value iter = Value.FromFunction((ref CallContext ic) => ic.Return(rows.MoveNext() ? rows.Current : Value.Nil), "cameo_iter");
+            return c.Return(iter, Value.FromUserdata(new QueryReader(c.L, rows)), Value.Nil);
         }
         if (src.Kind == ValueKind.Table)
         {
@@ -2046,16 +2043,10 @@ public static class CollectionsLib
         }
         if (src.O is LuaQuery q)
         {
-            Table items = q.Items;
-            int len = items.Length;
-            int idx = 0;
-            Value iter = Value.FromFunction((ref CallContext ic) =>
-            {
-                if (idx >= len) return ic.Return(Value.Nil);
-                int cur = idx++;
-                return ic.Return(Value.FromInt(cur), items.GetInt(cur + 1));
-            }, "cameo_iter");
-            return c.Return(iter, Value.Nil, Value.Nil);
+            IEnumerator<Value> rows = q.Rows().GetEnumerator();
+            long idx = 0;
+            Value iter = Value.FromFunction((ref CallContext ic) => rows.MoveNext() ? ic.Return(Value.FromInt(idx++), rows.Current) : ic.Return(Value.Nil), "cameo_iter");
+            return c.Return(iter, Value.FromUserdata(new QueryReader(c.L, rows)), Value.Nil);
         }
         if (src.Kind == ValueKind.Table)
         {

@@ -83,7 +83,7 @@ public static class StdlibRegistry
             L.DictMeta.ReserveEmptyHash(8);
             L.SetMeta.ReserveEmptyHash(9);
             FloatArrayLib.Open(L);
-            QueryLib.Open(L);
+            QueryLib.Open(L, allowFileIo);
             CollectionsLib.Open(L);
         }
         if (hermetic)

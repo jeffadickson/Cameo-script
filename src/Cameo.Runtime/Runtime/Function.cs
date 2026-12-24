@@ -140,6 +140,8 @@ public sealed class Proto
     public ClassTag? ClassTag;
     /// <summary>True for inline instance methods declared on a Cameo record.</summary>
     public bool IsCameoMethod;
+    /// <summary>The syntax tree of a function that is one expression, so that a query can translate it instead of calling it.</summary>
+    internal Syntax.FunctionBody? Source;
 
     public int LineOf(int pc) => (uint)pc < (uint)Lines.Length ? Lines[pc] : LineDefined;
 
@@ -402,8 +404,11 @@ public sealed class LuaException : Exception
         Value = value; Traced = traced;
     }
 
-    /// <summary>The error value as .NET text.</summary>
-    public override string Message => LuaText.Decode(Value.IsString ? Value.AsString : Value.ToString());
+    /// <summary>The error value as .NET text. Error records of the library (<c>DbError</c>, ...) read as their <c>tostring</c>.</summary>
+    public override string Message => LuaText.Decode(Value.IsString ? Value.AsString
+        : Value.O is Table { Metatable: { } m } t && m.GetStr("__name") is { IsString: true } name && t.GetStr("message") is { IsString: true } text
+            ? name.AsString + (t.GetStr("kind") is { IsString: true } kind ? $"({kind.AsString}): " : ": ") + text.AsString
+            : Value.ToString());
 }
 
 /// <summary>Thrown by <c>os.exit</c>. It is not a Lua error: <c>pcall</c> does not catch it, and it
