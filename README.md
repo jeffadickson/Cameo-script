@@ -148,3 +148,8 @@ Try the [port selection rules](examples/config/port.schema.json),
 [streaming cookbook](docs/cookbook.md#write-a-report-without-buffering-its-complete-output).
 The [render benchmark](benchmarks/templates/README.md) compares identical
 register text across five engines.
+
+## License
+
+Cameo is under the [MIT license](LICENSE). Two type files come from the Teal compiler, also MIT;
+see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
