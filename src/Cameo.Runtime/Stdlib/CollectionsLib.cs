@@ -585,22 +585,13 @@ public static class CollectionsLib
         L.RegisterInstance<LuaList>(lib, "sum", static (ref CallContext c) =>
         {
             LuaList l = CheckList(ref c, 0);
-            long isum = 0;
-            double fsum = 0;
-            bool isFloat = false;
+            var total = new Total(c.L, "List.sum: item {0} is {1}, expected number");
             for (int i = 0; i < l.Items.Count; i++)
             {
                 if (c.L.PollStep()) c.L.CheckAbortOrStep();
-                Value v = l.Items[i];
-                if (!isFloat && v.Kind == ValueKind.Integer) isum = unchecked(isum + v.I);
-                else if (v.IsNumber)
-                {
-                    if (!isFloat) { fsum = isum; isFloat = true; }
-                    fsum += v.AsDouble;
-                }
-                else throw new LuaException($"List.sum: item {i + 1} is {LuaState.TypeNameOf(v)}, expected number");
+                total.Add(l.Items[i], i + 1);
             }
-            return c.Return(isFloat ? Value.FromFloat(fsum) : Value.FromInt(isum));
+            return c.Return(total.Value);
         });
         L.RegisterInstance<LuaList>(lib, "min", static (ref CallContext c) =>
         {
@@ -945,22 +936,13 @@ public static class CollectionsLib
         {
             LuaList l = CheckList(ref c, 0);
             Value fn = c.CheckFunction(1);
-            long isum = 0;
-            double fsum = 0;
-            bool isFloat = false;
+            var total = new Total(c.L, "List.sumBy: callback returned {1} for item {0}, expected number");
             for (int i = 0; i < l.Items.Count; i++)
             {
                 if (c.L.PollStep()) c.L.CheckAbortOrStep();
-                Value v = c.L.Call1(fn, l.Items[i], Value.FromInt(i));
-                if (!isFloat && v.Kind == ValueKind.Integer) isum = unchecked(isum + v.I);
-                else if (v.IsNumber)
-                {
-                    if (!isFloat) { fsum = isum; isFloat = true; }
-                    fsum += v.AsDouble;
-                }
-                else throw new LuaException($"List.sumBy: callback returned {LuaState.TypeNameOf(v)} for item {i + 1}, expected number");
+                total.Add(c.L.Call1(fn, l.Items[i], Value.FromInt(i)), i + 1);
             }
-            return c.Return(isFloat ? Value.FromFloat(fsum) : Value.FromInt(isum));
+            return c.Return(total.Value);
         });
         L.RegisterInstance<LuaList>(lib, "find", static (ref CallContext c) =>
         {
@@ -1894,7 +1876,10 @@ public static class CollectionsLib
     // ------------------------------------------------------------------ Cameo collection iterators
 
     // __cameo_iter1(iterable): 1-variable `for x in iterable` — yields values for List/Array/FloatArray/Query, keys for Dict/Map, or passes through a function.
-    private static int Iter1(ref CallContext c)
+    private static int Iter1(ref CallContext c) => Iter1Core(ref c);
+    /// <summary>An element for the loop. A nil is marked, because a plain nil ends the loop.</summary>
+    private static int Item(ref CallContext c, Value v) => v.IsNil ? c.Return(v, Value.MoreItems) : c.Return(v);
+    private static int Iter1Core(ref CallContext c)
     {
         Value src = c[0];
         if (src.Kind == ValueKind.Function)
@@ -1906,7 +1891,7 @@ public static class CollectionsLib
             Value iter = Value.FromFunction((ref CallContext ic) =>
             {
                 if (list.Version != startVersion) throw new LuaException("List was modified during iteration");
-                return idx < list.Items.Count ? ic.Return(list.Items[idx++]) : ic.Return(Value.Nil);
+                return idx < list.Items.Count ? Item(ref ic, list.Items[idx++]) : ic.Return(Value.Nil);
             }, "cameo_iter");
             return c.Return(iter, Value.Nil, Value.Nil);
         }
@@ -1948,7 +1933,7 @@ public static class CollectionsLib
         if (src.O is LuaQuery q) // pulled one at a time; the rows are released when the loop has seen the last one
         {
             IEnumerator<Value> rows = q.Rows().GetEnumerator();
-            Value iter = Value.FromFunction((ref CallContext ic) => ic.Return(rows.MoveNext() ? rows.Current : Value.Nil), "cameo_iter");
+            Value iter = Value.FromFunction((ref CallContext ic) => rows.MoveNext() ? Item(ref ic, rows.Current) : ic.Return(Value.Nil), "cameo_iter");
             return c.Return(iter, Value.FromUserdata(new QueryReader(c.L, rows)), Value.Nil);
         }
         if (src.Kind == ValueKind.Table)
@@ -1961,8 +1946,7 @@ public static class CollectionsLib
                 Value iter = Value.FromFunction((ref CallContext ic) =>
                 {
                     if (idx > len) return ic.Return(Value.Nil);
-                    Value v = t.GetInt(idx++);
-                    return v.IsNil ? ic.Return(Value.Nil) : ic.Return(v);
+                    return Item(ref ic, t.GetInt(idx++));
                 }, "cameo_iter");
                 return c.Return(iter, Value.Nil, Value.Nil);
             }

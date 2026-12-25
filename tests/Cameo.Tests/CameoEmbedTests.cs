@@ -30,6 +30,19 @@ public sealed class CameoEmbedTests
     private static readonly Lazy<string> Runner = new(BuildCppRunner);
     private static string EnsureCppRunner() => Runner.Value;
 
+    /// <summary>The C++ compiler: CXX, else g++ or clang++ on the PATH, else where LLVM installs itself on Windows.</summary>
+    private static string Compiler()
+    {
+        if (Environment.GetEnvironmentVariable("CXX") is { Length: > 0 } set) return set;
+        string end = OperatingSystem.IsWindows() ? ".exe" : "";
+        string[] folders = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        foreach (string name in new[] { "g++", "clang++" })
+            foreach (string folder in folders)
+                if (File.Exists(Path.Combine(folder, name + end))) return Path.Combine(folder, name + end);
+        string llvm = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "LLVM", "bin", "clang++.exe");
+        return File.Exists(llvm) ? llvm : "g++";
+    }
+
     private static string BuildCppRunner()
     {
         string embed = Path.Combine(RepoRoot(), "embed", "cameo_embed");
@@ -38,7 +51,7 @@ public sealed class CameoEmbedTests
         string output = Path.Combine(embed, "build", $"{platform}-{arch}", "differential");
         Directory.CreateDirectory(output);
         string runner = Path.Combine(output, OperatingSystem.IsWindows() ? "cameo_embed_runner.exe" : "cameo_embed_runner");
-        var psi = new ProcessStartInfo(Environment.GetEnvironmentVariable("CXX") ?? "g++")
+        var psi = new ProcessStartInfo(Compiler())
         {
             WorkingDirectory = embed,
             RedirectStandardOutput = true,
@@ -408,7 +421,7 @@ public sealed class CameoEmbedTests
                     }
                     """);
                 string includeDir = Path.Combine(RepoRoot(), "embed", "cameo_embed", "include");
-                var psi = new ProcessStartInfo("g++")
+                var psi = new ProcessStartInfo(Compiler())
                 {
                     RedirectStandardError = true,
                     UseShellExecute = false,

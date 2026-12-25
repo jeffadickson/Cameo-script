@@ -94,6 +94,23 @@ public sealed class StarlarkErgonomicsTests
     }
 
     [Fact]
+    public void A_call_may_end_with_a_comma()
+    {
+        using var engine = CameoEngine.CreateHermetic();
+        const string code = """
+            fn f(a: integer, b: integer = 1) -> integer { return a + b }
+            let x = f(
+                1,
+                b = 2,
+            )
+            let y = f(1, 2,)
+            """;
+        Assert.Empty(engine.Check(code));
+        // A comma alone is still a mistake.
+        Assert.NotEmpty(engine.Check(code + "\nlet z = f(,)"));
+    }
+
+    [Fact]
     public void Set_literals_algebra_freezing_iteration_guard_and_parallel_map_work()
     {
         using var engine = CameoEngine.CreateHermetic();

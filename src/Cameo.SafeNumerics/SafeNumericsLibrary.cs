@@ -143,7 +143,7 @@ public static class SafeNumericsLibrary
         public override string ToString() => (Value.RawValue / FixedScale).ToString("G17", CultureInfo.InvariantCulture);
     }
 
-    private sealed class LuaDec64 : IUserdata, IFreezable, IValueTransferable
+    private sealed class LuaDec64 : IUserdata, IExactNumber, IFreezable, IValueTransferable
     {
         public readonly Decimal64 Value;
         public Table? Metatable { get; set; }
@@ -155,7 +155,7 @@ public static class SafeNumericsLibrary
         public override string ToString() => Value.ToString("G", CultureInfo.InvariantCulture);
     }
 
-    private sealed class LuaDec128 : IUserdata, IFreezable, IValueTransferable
+    private sealed class LuaDec128 : IUserdata, IExactNumber, IFreezable, IValueTransferable
     {
         public readonly Decimal128 Value;
         public Table? Metatable { get; set; }

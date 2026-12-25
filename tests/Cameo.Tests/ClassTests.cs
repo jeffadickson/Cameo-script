@@ -335,7 +335,7 @@ public class ClassTests
             print(pcall(function() any.doubled = 1 end))
             for k in pairs(g as table) do if k == "value" or k == "doubled" then print("stored!", k) end end
             """;
-        Assert.Equal("10\t20\t5\tnil\nfalse\tproperty 'doubled' of class 'Gauge' is read-only\n", Outcome(source));
+        Assert.Equal("10\t20\t5\tnil\nfalse\tt:17: property 'doubled' of class 'Gauge' is read-only\n", Outcome(source));
     }
 
     // Property: an object whose state is behind properties and inherited through several classes

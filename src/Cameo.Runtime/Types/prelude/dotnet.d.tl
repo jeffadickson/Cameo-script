@@ -908,6 +908,7 @@ global record List<T>
    maxBy: function<K>(self, function(T, integer): K): T
    sumBy: function(self, function(T, integer): integer): integer
    sumBy: function(self, function(T, integer): number): number
+   sumBy: function<K>(self, function(T, integer): K): K
    find: function(self, function(T, integer): boolean): T
    first: function(self, ? function(T, integer): boolean): T
    last: function(self, ? function(T, integer): boolean): T

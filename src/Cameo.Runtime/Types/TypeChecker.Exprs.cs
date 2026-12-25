@@ -1191,8 +1191,8 @@ public sealed partial class TypeChecker
         if (rec.IsInterface)
         {
             foreach (string reqMember in AllFieldNames(exp).Distinct())
-                if (provided == null || !provided.Contains(reqMember))
-                    Err(e, $"table literal is missing '{reqMember}', which interface {Disp(exp)} requires");
+                if ((provided == null || !provided.Contains(reqMember)) && !(rec.Decl is { IsInline: true } && rec.OptionalFields?.Contains(reqMember) == true))
+                    Err(e, $"table literal is missing '{reqMember}', which {(rec.Decl is { IsInline: true } ? "" : "interface ")}{Disp(exp)} requires");
             return;
         }
         if (!rec.IsCameoRecord) return;
@@ -2080,13 +2080,16 @@ public sealed partial class TypeChecker
         if (AsRecord(t, out RecordType? rec, out var subst) && rec != null)
         {
             EnsureFilled(rec);
+            if (rec.Interfaces.Any(i => AsRecord(i, out RecordType? face, out _) && face?.Name == "ExactNumber")) return $"{{\"k\":\"exact\",\"name\":{SchemaString(rec.Name)}}}";
             if (!visiting.Add(rec)) return "{\"k\":\"any\"}";
             try
             {
                 var sb = new System.Text.StringBuilder();
                 sb.Append("{\"k\":\"rec\",\"name\":")
                   .Append(SchemaString(rec.Name))
-                  .Append(",\"ro\":").Append(rec.IsReadonly ? "true" : "false")
+                  .Append(",\"ro\":").Append(rec.IsReadonly ? "true" : "false");
+                if (rec.Decl?.CameoRecordId is { } recordId) sb.Append(",\"id\":").Append(SchemaString(recordId));
+                sb
                   .Append(",\"fields\":[");
                 bool first = true;
                 foreach (string fname in rec.FieldOrder)
@@ -2096,12 +2099,16 @@ public sealed partial class TypeChecker
                     if (subst != null) ft = Subst(ft, subst);
                     bool opt = rec.OptionalFields?.Contains(fname) == true
                         || (ft is UnionType fu && fu.Members.Any(IsNil));
+                    // The checker leaves nil out of unions; only the declaration still says `T | nil`.
+                    bool nullable = rec.Decl?.Fields.Find(f => f.Name == fname)?.Type is UnionTypeNode un
+                        && un.Members.Any(m => m is NameTypeNode { FullName: "nil" });
+                    opt |= nullable;
                     if (!first) sb.Append(',');
                     first = false;
                     sb.Append("{\"n\":").Append(SchemaString(fname))
                       .Append(",\"opt\":").Append(opt ? "true" : "false")
-                      .Append(",\"t\":").Append(SerializeDecodeSchema(ft, visiting))
-                      .Append('}');
+                      .Append(",\"t\":").Append(nullable ? "{\"k\":\"opt\",\"t\":" : "").Append(SerializeDecodeSchema(ft, visiting))
+                      .Append(nullable ? "}}" : "}");
                 }
                 sb.Append("]}");
                 return sb.ToString();

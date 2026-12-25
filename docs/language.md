@@ -47,7 +47,8 @@ Formatting does not change the stored quantity.
 For **plain numbers**, use a suffix inside an interpolation hole or pass the same specifier without
 the colon to `string.formatNumber(".3f", voltage)`. Both paths use invariant
 decimal punctuation. Width and precision each accept up to two digits. Width
-is a minimum padded with spaces on the left. The sign counts toward width.
+is a minimum padded with spaces on the left, or with zeros if it starts with `0`.
+The sign counts toward width. `d`, `x`, `X` and `b` take whole numbers only.
 
 | Expression | Output | Convention |
 |---|---|---|
@@ -55,6 +56,10 @@ is a minimum padded with spaces on the left. The sign counts toward width.
 | `$"{1.25e6:.4e} Hz"` | `1.2500e+06 Hz` | digits after the decimal |
 | `$"{0.125:.2%}"` | `12.50%` | input is a fraction |
 | `$"{1234567:,}"` | `1,234,567` | integer grouping |
+| `$"{1234567.891:,.2f}"` | `1,234,567.89` | grouping and decimals; also `,.1%` |
+| `$"{7:02d}"` | `07` | whole number, filled with zeros |
+| `$"{255:04X}"` | `00FF` | hexadecimal; `x` for small letters |
+| `$"{5:08b}"` | `00000101` | binary |
 | `$"{12500:.1eng}"` | `12.5e+03` | exponent divisible by three |
 | `$"{0.000002:.2si}A"` | `2.00 µA` | base-unit input, prefix supplied by formatter |
 
@@ -63,7 +68,9 @@ and SI default to two. SI prefixes cover 10⁻³⁰ through 10³⁰. Outside tha
 range the formatter uses engineering notation. A base-unit value like
 `1.0` has no prefix or trailing space. Add the unit separator yourself
 when no prefix is present. An SI suffix has no dimensional information. Preserve typed values for comparisons and serialization.
-The comma form uses integer conversion. Other forms use binary floating point.
+The comma form uses integer conversion. A `Decimal` stays exact in the `f`, `%` and comma forms and
+rounds a half away from zero: `dec("1.005")` with `.2f` is `1.01`. Everything else uses binary floating point.
+`sum` and `sumBy` of a list keep a `Decimal`, or any other type with a `+`, as it is.
 
 ### Multiline strings
 

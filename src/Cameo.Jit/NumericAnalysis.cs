@@ -127,7 +127,7 @@ internal static class NumericAnalysis
                     for (int r = i.A + 3; r < i.A + 3 + i.C; r++) Write(r, Any);
                     break;
                 case OpCode.TForLoop:
-                    Read(i.A + 3);
+                    Read(i.A + 3); if (i.C == 1) Read(i.A + 4);
                     Merge(pc + 1, state);
                     Write(i.A + 2, Any);
                     Merge(pc + 1 + i.B, state);

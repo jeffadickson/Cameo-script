@@ -523,7 +523,13 @@ public static class IlCompiler
                     il.Emit(OpCodes.Stloc, valueScratch);
                     il.Emit(OpCodes.Ldloca, valueScratch);
                     il.Emit(OpCodes.Call, V.GetProperty(nameof(Value.IsNil))!.GetMethod!);
-                    il.Emit(OpCodes.Brtrue, exit);
+                    if (i.C == 1)
+                    {
+                        Label go = il.DefineLabel(); il.Emit(OpCodes.Brfalse, go);
+                        Load(i.A + 4); Call(nameof(JitOps.IsMoreItems)); il.Emit(OpCodes.Brfalse, exit);
+                        il.MarkLabel(go);
+                    }
+                    else il.Emit(OpCodes.Brtrue, exit);
                     il.Emit(OpCodes.Ldloc, valueScratch);
                     Store(i.A + 2);
                     L(); Call(nameof(JitOps.Poll));

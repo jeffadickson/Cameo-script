@@ -222,7 +222,7 @@ public static class BytecodeValidator
                     break;
 
                 case OpCode.TForLoop:
-                    if (i.A < 0 || i.A + 3 >= maxStack)
+                    if (i.A < 0 || i.A + 3 + (i.C == 1 ? 1 : 0) >= maxStack)
                         return $"pc {pc} (TForLoop): iterator register block out of bounds";
                     if (pc + 1 + i.B < 0 || pc + 1 + i.B > codeLen)
                         return $"pc {pc} (TForLoop): loop jump target out of bounds";

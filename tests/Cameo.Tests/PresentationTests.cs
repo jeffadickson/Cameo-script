@@ -49,6 +49,48 @@ public class PresentationTests
         finally { CultureInfo.CurrentCulture = saved; }
     }
 
+    [Theory]
+    [InlineData("255:X", "FF")]
+    [InlineData("255:04x", "00ff")]
+    [InlineData("5:08b", "00000101")]
+    [InlineData("5:016b", "0000000000000101")]
+    [InlineData("7:02d", "07")]
+    [InlineData("7:3d", "  7")]
+    [InlineData("-7:03d", "-07")]
+    [InlineData("-255:x", "-ff")]
+    [InlineData("1234:02d", "1234")]
+    [InlineData("3.14159:06.2f", "003.14")]
+    [InlineData("-3.14159:06.2f", "-03.14")]
+    [InlineData("3.14159:6.2f", "  3.14")]
+    [InlineData("math.mininteger:x", "-8000000000000000")]
+    public void WholeNumbersHaveDigitsAndZeros(string hole, string expected)
+    {
+        using var engine = new CameoEngine();
+        Assert.Equal(expected, engine.RunString("return $\"{" + hole + "}\"")[0].ToText());
+    }
+
+    [Fact]
+    public void AWholeNumberFormatRefusesAFraction()
+    {
+        using var engine = new CameoEngine();
+        Assert.ThrowsAny<Exception>(() => engine.RunString("return $\"{1.5:02d}\""));
+    }
+
+    [Theory]
+    [InlineData("3:+d", "+3")]
+    [InlineData("-2:+d", "-2")]
+    [InlineData("0:+d", "+0")]
+    [InlineData("2.5:+.1f", "+2.5")]
+    [InlineData("-1234.5:+,.2f", "-1,234.50")]
+    [InlineData("1234.5:+,.2f", "+1,234.50")]
+    [InlineData("7:+4d", "  +7")]
+    [InlineData("7:+04d", "+007")]
+    public void A_leading_plus_shows_every_sign(string hole, string expected)
+    {
+        using var engine = new CameoEngine();
+        Assert.Equal(expected, engine.RunString("return $\"{" + hole + "}\"")[0].ToText());
+    }
+
     [Fact]
     public void GroupingAndMalformedSuffixesAgreeWithIndependentInputs()
     {

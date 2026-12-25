@@ -186,7 +186,7 @@ public sealed partial class TemplateProgram
             {
                 "text" => token.Text,
                 "csv" => "\"" + value.Replace("\"", "\"\"") + "\"",
-                "jsstr" or "jsonstr" => System.Text.Json.JsonSerializer.Serialize(value),
+                "jsstr" or "jsonstr" => PlainJson.Quote(value),
                 "cssstr" => TemplateHtml.Css(value),
                 "url" => Uri.EscapeDataString(value),
                 _ => value

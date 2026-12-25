@@ -202,7 +202,7 @@ public static class ConfigSchema
             Defaults(data.Root, spec, "");
             contract = plan?.Contract ?? StripExtensions(spec).ToJsonString();
             var validator = plan?.Validator ?? JsonSchema.FromText(contract);
-            instance = JsonSerializer.SerializeToElement(data.Root);
+            instance = PlainJson.Element(data.Root);
             // Successful configurations need only a verdict. Preserve detailed
             // per-field diagnostics on failure, including any earlier key errors.
             // Keep library evaluation state private to a call even if a future
@@ -225,7 +225,7 @@ public static class ConfigSchema
         }
         catch (Exception e) when (e is OverflowException or JsonSchemaException or JsonException or InvalidOperationException or FormatException or ArgumentException)
         {
-            throw Invalid($"Invalid schema or value ({e.GetType().Name})");
+            throw Invalid($"Invalid schema or value ({e.GetType().Name}: {e.Message.Split((char)10)[0].TrimEnd()})");
         }
     }
 }

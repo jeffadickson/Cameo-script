@@ -1951,6 +1951,10 @@ public sealed partial class Parser
                 {
                     arm.BlockBody = ParseBraceBlock();
                 }
+                else if (AtTableArm())
+                {
+                    arm.ExprBody = ParseExpr();
+                }
                 else
                 {
                     ParseCameoMatchArmBlock(Cur, arm);
@@ -2173,6 +2177,17 @@ public sealed partial class Parser
             return At(new MatchPattern { CaseName = t.Text }, t);
         }
         throw Error($"expected match pattern (literal, range, '_', 'is Type', union/Result case, or record pattern), got '{t}'", t);
+    }
+
+    // `=> { a = 1 }` in a match that gives a value is a table: as a block it would give none.
+    private bool AtTableArm()
+    {
+        Token first = PeekTok();
+        bool field = first.Kind is TokenKind.Name or TokenKind.Keyword && TokIsOp(PeekTok(2), "=");
+        if (!field && !TokIsOp(first, "[")) return false;
+        var probe = CreateSyntaxProbe();
+        try { probe.ParseTable(); return true; }
+        catch (CameoSyntaxException) { return false; }
     }
 
     private void ParseCameoMatchArmBlock(Token open, MatchArm arm)

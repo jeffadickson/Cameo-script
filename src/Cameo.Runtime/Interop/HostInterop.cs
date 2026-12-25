@@ -436,9 +436,36 @@ internal static class HostInterop
                      && !string.Equals(p.Name, "EqualityContract", StringComparison.Ordinal))
             .ToArray();
 
+    /// <summary>
+    /// RailwayForge's <c>Result&lt;T, TError&gt;</c>, the result type of C# hosts that keep errors as values. It is known by
+    /// name, so the runtime needs no reference to that library.
+    /// </summary>
+    private static bool IsRailwayResult(Type t) =>
+        t is { IsGenericType: true, IsValueType: true, Name: "Result`2", Namespace: "RailwayForge" };
+
+    private static (bool Ok, object? Payload) ReadResult(object value, Type type)
+    {
+        bool ok = (bool)type.GetProperty("IsOk")!.GetValue(value)!;
+        if (!IsRailwayResult(type)) return (ok, type.GetProperty(ok ? "Value" : "Error")!.GetValue(value));
+        // Its Value is the payload of either case. A default one is neither, which only a mistake in the host can cause.
+        if (!(bool)type.GetProperty("HasValue")!.GetValue(value)!)
+            throw new LuaException("the host returned a Result that was never set to a value or an error");
+        return (ok, type.GetProperty("Value")!.GetValue(value));
+    }
+
+    private static object CreateResult(Type type, bool ok, object? okValue, object? errValue)
+    {
+        if (!IsRailwayResult(type)) return Activator.CreateInstance(type, ok, okValue, errValue)!;
+        // Its two constructors take the value and the error. The open type tells them apart when both have the same type.
+        Type open = type.GetGenericTypeDefinition();
+        Type wanted = open.GetGenericArguments()[ok ? 0 : 1];
+        int token = open.GetConstructors().Single(c => c.GetParameters() is [{ } p] && p.ParameterType == wanted).MetadataToken;
+        return type.GetConstructors().Single(c => c.MetadataToken == token).Invoke([ok ? okValue : errValue]);
+    }
+
     private static bool TryGetCameoResultTypes(Type t, out Type okType, out Type errType)
     {
-        if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(CameoResult<,>))
+        if (t.IsGenericType && (t.GetGenericTypeDefinition() == typeof(CameoResult<,>) || IsRailwayResult(t)))
         {
             Type[] args = t.GetGenericArguments();
             okType = args[0];
@@ -946,7 +973,7 @@ internal static class HostInterop
             object? errVal = !isOk
                 ? FromLuaValue(state, payload, errType, null, label, argIndex)
                 : (errType.IsValueType ? Activator.CreateInstance(errType) : null);
-            return Activator.CreateInstance(core, isOk, okVal, errVal)!;
+            return CreateResult(core, isOk, okVal, errVal);
         }
         if (IsIntegerClrType(core))
         {
@@ -1292,10 +1319,7 @@ internal static class HostInterop
         }
         if (TryGetCameoResultTypes(actualType, out Type okType, out Type errType))
         {
-            bool isOk = (bool)actualType.GetProperty("IsOk")!.GetValue(value)!;
-            object? rawPayload = isOk
-                ? actualType.GetProperty("Value")!.GetValue(value)
-                : actualType.GetProperty("Error")!.GetValue(value);
+            (bool isOk, object? rawPayload) = ReadResult(value, actualType);
             Type payloadClrType = isOk ? okType : errType;
             Value luaPayload = ToLuaValue(state, rawPayload, payloadClrType);
             return ResultLib.CreateValue(state, isOk, luaPayload);

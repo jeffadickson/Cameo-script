@@ -100,7 +100,7 @@ cameo template render "$cfg/channels.cameot" "$cfg/channels.schema.json" "$cfg/c
 | Write | Meaning |
 | --- | --- |
 | `{title}`, `{sample.name}` | Print a scalar field |
-| `{n:,}` | Group integer digits |
+| `{n:,}`, `{x:,.2f}` | Group integer digits, with decimals if needed |
 | `{v:7.3f}`, `{hz:.4e}`, `{ratio:.2%}` | Width, precision, exponent and percentage |
 | `{hz:.2si}Hz`, `{v:.2eng} V` | SI prefix or engineering exponent |
 | `{for item in items}...{end}` | Iterate an array in input order |

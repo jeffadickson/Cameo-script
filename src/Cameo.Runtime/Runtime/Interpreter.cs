@@ -607,7 +607,7 @@ public sealed partial class LuaState
                 case OpCode.TForLoop:
                     {
                         int ra = @base + i.A;
-                        if (!stack[ra + 3].IsNil)
+                        if (!stack[ra + 3].IsNil || i.C == 1 && stack[ra + 4].IsMoreItems)
                         {
                             Value.Copy(ref stack[ra + 2], stack[ra + 3]);
                             pc += i.B;
@@ -994,7 +994,7 @@ public sealed partial class LuaState
                     PushMetaFrame(th, h, 2, o, key, default, @base + i.A, 1, 0);
                     return true;
                 }
-                r = Call1(h, o, key);
+                r = FromOperator().Call1(h, o, key);
                 break;
             }
             o = h;
@@ -1034,7 +1034,7 @@ public sealed partial class LuaState
                         PushMetaFrame(th, setter, 2, o, val, default, 0, 0, 0);
                         return true;
                     }
-                    Call1(setter, o, val);
+                    FromOperator().Call1(setter, o, val);
                     return false;
                 }
                 h = mt.GetStr(Meta.Newindex.Name, Meta.Newindex.Hash);
@@ -1052,7 +1052,7 @@ public sealed partial class LuaState
                     PushMetaFrame(th, h, 3, o, key, val, 0, 0, 0);
                     return true;
                 }
-                Call1(h, o, key, val);
+                FromOperator().Call1(h, o, key, val);
                 return false;
             }
             o = h;

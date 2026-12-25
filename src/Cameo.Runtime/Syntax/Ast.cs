@@ -24,7 +24,12 @@ public sealed class NameTypeNode : TypeNode
 
 public sealed class ArrayTypeNode : TypeNode { public TypeNode Element = null!; }
 public sealed class TupleTypeNode : TypeNode { public List<TypeNode> Elements = new(); }
-public sealed class MapTypeNode : TypeNode { public TypeNode Key = null!, Value = null!; }
+public sealed class MapTypeNode : TypeNode
+{
+    public TypeNode Key = null!, Value = null!;
+    /// <summary><c>{ x: number }</c> read as a record with one field, for when no type is called <c>x</c>.</summary>
+    public RecordTypeNode? AsRecord;
+}
 public sealed class UnionTypeNode : TypeNode { public List<TypeNode> Members = new(); }
 /// <summary>A string literal used as a type argument, e.g. <c>SharpUnits.Quantity&lt;"Ohm"&gt;</c>.</summary>
 public sealed class StringLitTypeNode : TypeNode { public string Value = ""; }
@@ -95,6 +100,8 @@ public sealed class NestedTypeDecl : Node
 public sealed class RecordTypeNode : TypeNode
 {
     public bool IsInterface;
+    /// <summary>Written where a type is used: <c>-> { x: number, y: number }</c>.</summary>
+    public bool IsInline;
     public bool IsUserdata;
     /// <summary>True for Cameo braced <c>record Name { ... }</c> declarations, enabling required-field checking.</summary>
     public bool IsCameoRecord;

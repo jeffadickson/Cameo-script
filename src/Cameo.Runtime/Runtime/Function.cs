@@ -39,7 +39,7 @@ public enum OpCode : byte
     ForPrep,    // numeric for: prepare R[A..A+2]; R[A+3] = first value; if loop does not run then pc += B
     ForLoop,    // numeric for: step; if loop continues then R[A+3] = value, pc += B
     TForCall,   // R[A+3..A+2+C] = R[A](R[A+1], R[A+2])
-    TForLoop,   // if R[A+3] != nil then R[A+2] = R[A+3], pc += B
+    TForLoop,   // if R[A+3] != nil then R[A+2] = R[A+3], pc += B;  C == 1: a nil followed by Value.MoreItems is an element, not the end
     SetList,    // R[A][C+i] = R[A+i] for 1 <= i <= B;  B == 0: up to top
     Closure,    // R[A] = closure(Protos[B])
     VarArg,     // R[A..A+C-2] = ...;  C == 0: all, set top

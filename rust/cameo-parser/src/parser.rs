@@ -1088,13 +1088,25 @@ impl Parser {
         Ok(self.parse_call_args()?.into_iter().map(|a| a.expr).collect())
     }
 
+    /// `,.2f` and `,.1%`: separators between thousands, and decimals.
+    fn grouped(s: &str) -> bool {
+        let Some(rest) = s.strip_prefix(',').and_then(|r| r.strip_suffix(['f', '%'])) else { return false };
+        rest.is_empty() || rest.strip_prefix('.').is_some_and(|p| (1..=2).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))
+    }
+
     /// Parses one hole and applies its numeric format suffix. `None` when the expression is
     /// outside this parser's subset.
     fn hole(hole: &str, at: Span) -> Option<Expr> {
         let (source, spec) = match hole.rsplit_once(':') {
-            Some((expr, s)) if s == "," || ["eng", "si", "f", "e", "%"].iter().any(|suffix| {
+            Some((expr, s)) if s == "," || Self::grouped(s) || ["d", "x", "X", "b"].iter().any(|suffix| {
+                s.strip_suffix(suffix).is_some_and(|width| {
+                    let width = width.strip_prefix('0').unwrap_or(width);
+                    width.len() <= 2 && width.bytes().all(|b| b.is_ascii_digit())
+                })
+            }) || ["eng", "si", "f", "e", "%"].iter().any(|suffix| {
                 s.strip_suffix(suffix).is_some_and(|body| {
                     let (width, prec) = body.split_once('.').unwrap_or((body, "0"));
+                    let width = width.strip_prefix('0').unwrap_or(width);
                     width.len() <= 2 && (1..=2).contains(&prec.len())
                         && width.bytes().chain(prec.bytes()).all(|b| b.is_ascii_digit())
                 })

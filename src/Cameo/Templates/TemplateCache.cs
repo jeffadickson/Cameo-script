@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -27,8 +28,10 @@ public sealed class TemplateCache
             sources?.OrderBy(kv => kv.Key, StringComparer.Ordinal).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
         var parts = Snapshot(partials);
         var parents = Snapshot(layouts);
-        string key = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
-            new { file, text, contract, parts, parents })));
+        string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(new JsonObject
+        {
+            ["file"] = file, ["text"] = text, ["contract"] = contract, ["parts"] = PlainJson.Node(parts), ["parents"] = PlainJson.Node(parents)
+        }.ToJsonString())));
         Lazy<TemplateProgram> plan;
         lock (entries)
         {

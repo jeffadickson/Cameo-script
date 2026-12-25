@@ -26,6 +26,9 @@ public static class JitOps
         DotCallPreparation.PrepareArguments(function, arguments);
 
     private const MethodImplOptions Inline = MethodImplOptions.AggressiveInlining;
+
+    /// <summary>Whether a nil in a loop over a collection is an element and not the end.</summary>
+    public static bool IsMoreItems(Value v) => v.IsMoreItems;
     private const MethodImplOptions Cold = MethodImplOptions.NoInlining;
 
     // ------------------------------------------------------------------ arithmetic

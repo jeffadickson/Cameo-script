@@ -863,7 +863,9 @@ public sealed partial class TypeChecker
                 }
                 else
                 {
-                    Err(s.Exprs[0], _cameoMode
+                    Err(s.Exprs[0], _cameoMode && first is InstType pack && pack.Def.Name.EndsWith("PackTable", StringComparison.Ordinal)
+                        ? "cannot iterate the packed arguments; `[...]` is the list of them: for x in [...] { }"
+                        : _cameoMode
                         ? $"cannot iterate: expected a collection or iterator function, got {Disp(first)}"
                         : $"cannot iterate: expected a function, got {Disp(first)}");
                 }

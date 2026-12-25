@@ -55,6 +55,9 @@ public readonly struct Value : IEquatable<Value>
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Value FromFunction(LuaFunction f) => new(ValueKind.Function, 0, f);
     public static Value FromFunction(NativeFn fn, string name = "?") => new(ValueKind.Function, 0, new NativeFunction(name, fn));
     public static Value FromUserdata(object o) => new(ValueKind.Userdata, 0, o);
+    /// <summary>What a collection iterator returns after a nil element, so that <c>for x in xs</c> goes on instead of ending there.</summary>
+    internal static readonly Value MoreItems = FromUserdata(new object());
+    internal bool IsMoreItems => ReferenceEquals(O, MoreItems.O);
 
     /// <summary>A VM string from .NET text (encoded as UTF-8). Note that <see cref="FromString"/> and
     /// the implicit conversion from <see cref="string"/> take a string that is ALREADY in the VM's
@@ -252,6 +255,10 @@ public interface IUserdata
     /// <summary>Metatable for this userdata, or null.</summary>
     Table? Metatable { get; set; }
 }
+
+/// <summary>A host number that is not a binary float, such as an amount of money. Its <c>ToString</c> is the plain number,
+/// and number formats like <c>.2f</c> show it exactly.</summary>
+public interface IExactNumber;
 
 /// <summary>Optional interface for userdata types that support deep Starlark-style freezing.</summary>
 public interface IFreezable

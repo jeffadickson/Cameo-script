@@ -65,7 +65,7 @@ global record safenum
         metamethod __tostring: function(Fixed64): string
     end
 
-    record Decimal64
+    record Decimal64 is ExactNumber
         userdata
         toNumber: function(Decimal64): number
         toDec128: function(Decimal64): Decimal128
@@ -91,7 +91,7 @@ global record safenum
         metamethod __tostring: function(Decimal64): string
     end
 
-    record Decimal128
+    record Decimal128 is ExactNumber
         userdata
         toNumber: function(Decimal128): number
         toDec64: function(Decimal128, ? DecimalRounding): Decimal64

@@ -116,6 +116,8 @@ public sealed partial class Parser
         if (!IsKw(kw)) throw Error($"'{kw}' expected near '{Cur}'");
         return _toks[_p++];
     }
+    // Before `=` or `:`, as a key or field name, a reserved word can be nothing else: `{ end = 3 }`.
+    private bool AtFieldName => Cur.Kind == TokenKind.Name || _allowExpressionFunctions && Cur.Kind == TokenKind.Keyword;
     private Token ExpectName()
     {
         if (Cur.Kind != TokenKind.Name) throw Error($"name expected near '{Cur}'");
@@ -1158,6 +1160,8 @@ public sealed partial class Parser
         {
             do
             {
+                // A comma may follow the last parameter, as it may in a call.
+                if (cameo && fb.Params.Count > 0 && IsOp(")")) break;
                 if (IsOp("..."))
                 {
                     Token dots = _toks[_p++];
@@ -1865,7 +1869,7 @@ public sealed partial class Parser
                         throw Error("positional argument cannot follow a named argument");
                     args.Add(ParseExpr());
                 }
-            } while (AcceptOp(","));
+            } while (AcceptOp(",") && !(_allowExpressionFunctions && IsOp(")")));
         }
         ExpectClose(")", "(", t);
         return args;
@@ -1888,7 +1892,7 @@ public sealed partial class Parser
                 ExpectOp("=");
                 item.Value = ParseExpr();
             }
-            else if (t.Kind == TokenKind.Name && TokIsOp(PeekTok(), "="))
+            else if (AtFieldName && TokIsOp(PeekTok(), "="))
             {
                 _p += 2;
                 item.Kind = TableItemKind.Named;
@@ -2030,13 +2034,23 @@ public sealed partial class Parser
             }
             if (t.Text == "{")
             {
+                if (AtInlineRecordType(out bool several) && several) return ParseInlineRecordType(t);
+                int start = _p;
                 _p++;
                 TypeNode first = ParseType();
                 if (AcceptOp(":"))
                 {
                     TypeNode val = ParseType();
                     ExpectClose("}", "{", t);
-                    return At(new MapTypeNode { Key = first, Value = val }, t);
+                    var map = At(new MapTypeNode { Key = first, Value = val }, t);
+                    if (_allowExpressionFunctions && first is NameTypeNode { Names.Count: 1, TypeArgs: null })
+                    {
+                        int end = _p;
+                        _p = start;
+                        map.AsRecord = ParseInlineRecordType(t);
+                        _p = end;
+                    }
+                    return map;
                 }
                 if (IsOp(","))
                 {
@@ -2098,6 +2112,60 @@ public sealed partial class Parser
             PrepareTokenMutation();
             _toks[_p] = saved;
         }
+    }
+
+    // `{ x: number, y: number }` or `{ x?: number }`. With one plain field the same text can be a map type,
+    // `{ string: number }`; the type checker decides that one by whether the name is a type.
+    private bool AtInlineRecordType(out bool certain)
+    {
+        certain = false;
+        if (!_allowExpressionFunctions || PeekTok().Kind is not (TokenKind.Name or TokenKind.Keyword)) return false;
+        if (TokIsOp(PeekTok(2), "?") && TokIsOp(PeekTok(3), ":")) return certain = true;
+        if (!TokIsOp(PeekTok(2), ":")) return false;
+        int depth = 0;
+        for (int k = _p + 1; k < _toks.Count; k++)
+        {
+            Token token = _toks[k];
+            if (token.Kind == TokenKind.Eof) break;
+            if (token.Kind != TokenKind.Op) continue;
+            switch (token.Text)
+            {
+                case "{" or "(" or "<" or "[": depth++; break;
+                case ")" or "]": depth--; break;
+                case ">" or ">>" or ">>>":
+                    // not the end of the arrow in `fn(integer) -> string`
+                    if (!TokIsOp(_toks[k - 1], "-")) depth -= token.Text.Length;
+                    break;
+                case "}":
+                    if (depth-- == 0) return true;
+                    break;
+                case "," or ";" when depth == 0: return certain = true;
+            }
+        }
+        return true;
+    }
+
+    private RecordTypeNode ParseInlineRecordType(Token open)
+    {
+        // Any record or table with these fields fits, as for an interface; a written table must have them all.
+        var r = At(new RecordTypeNode { IsInterface = true, IsCameoRecord = true, IsInline = true }, open);
+        ExpectOp("{");
+        while (!IsOp("}"))
+        {
+            Token name = Cur;
+            if (name.Kind is not (TokenKind.Name or TokenKind.Keyword)) throw Error($"field name expected near '{name}'", name);
+            foreach (RecordField other in r.Fields)
+                if (other.Name == name.Text) throw Error($"the field '{name.Text}' is declared twice", name);
+            _p++;
+            bool optional = AcceptOp("?");
+            ExpectOp(":");
+            RecordField field = ParseFieldRest(name, name.Text, false);
+            if (optional) MakeOptionalField(field, name);
+            r.Fields.Add(field);
+            if (!AcceptOp(",") && !AcceptOp(";")) break;
+        }
+        ExpectClose("}", "{", open);
+        return r;
     }
 
     private TypeNode ParseTypeArg()
@@ -2322,7 +2390,7 @@ public sealed partial class Parser
                 r.Fields.Add(kf);
                 continue;
             }
-            if (t.Kind == TokenKind.Name)
+            if (t.Kind == TokenKind.Name || _allowExpressionFunctions && braced && t.Kind == TokenKind.Keyword && (TokIsOp(PeekTok(), ":") || TokIsOp(PeekTok(), "?")))
             {
                 Token nx = PeekTok();
                 bool optionalField = _allowExpressionFunctions && braced && TokIsOp(nx, "?") && TokIsOp(PeekTok(2), ":");

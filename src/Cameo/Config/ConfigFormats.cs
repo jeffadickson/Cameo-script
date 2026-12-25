@@ -77,7 +77,7 @@ public static partial class ConfigFormats
             }
             string json = Path.GetExtension(file) switch
             {
-                ".toml" => JsonSerializer.Serialize(TomlSerializer.Deserialize<Dictionary<string, object>>(text)),
+                ".toml" => PlainJson.Node((object?)TomlSerializer.Deserialize<TomlTable>(text))!.ToJsonString(),
                 ".json" => text,
                 _ => throw ConfigSchema.Invalid("Expected JSON, YAML, TOML or Cameo")
             };

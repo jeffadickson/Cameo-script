@@ -25,7 +25,7 @@ fn find_cameo_cli() -> Option<PathBuf> {
         "src/Cameo.Cli/bin/Release/net11.0/cameo",
         "src/Cameo.Cli/bin/Debug/net11.0/cameo",
     ] {
-        let p = root.join(rel);
+        let p = root.join(format!("{rel}{}", env::consts::EXE_SUFFIX));
         if p.exists() {
             return Some(p);
         }
@@ -132,6 +132,15 @@ fn differential_conformance_against_csharp_cameo_ast() {
         .expect("cameo CLI binary not found (run `dotnet build Cameo.slnx -c Release` first)");
 
     let corpus: &[(&str, &str)] = &[
+        (
+            "number_formats.cameo",
+            r#"
+let n = 255
+let s = $"{n:04X} {n:02x} {n:08b} {7:02d} {0.125:.1%} {n:,} {1234.5:,.2f} {0.5:,%} {1.5:06.2f} {n:x}"
+let t = $"{n:3d}: {n}"
+return s, t
+"#,
+        ),
         (
             "hl001_ashr_and_generics.cameo",
             r#"

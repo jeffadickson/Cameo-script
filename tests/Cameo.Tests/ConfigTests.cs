@@ -207,6 +207,17 @@ public sealed class ConfigTests
         Assert.Throws<ConfigException>(() => ConfigFormats.Export(data, "header"));
     }
 
+    [Theory]
+    [InlineData("[a]\nx=1\n[a]\ny=2", "`a` is set twice")]
+    [InlineData("[a]\nx=1\nx=2", "`a.x` is set twice")]
+    [InlineData("a={x=1,x=2}", "`a.x` is set twice")]
+    public void TomlKeysAreSetOnce(string text, string message) =>
+        Assert.Contains(message, Assert.Throws<ConfigException>(() => ConfigFormats.Parse(text, "bad.toml")).Message);
+
+    [Fact]
+    public void TomlTablesOfAListMayRepeatTheirKeys() =>
+        Assert.Equal("""{"p":[{"x":1,"q":{"y":1}},{"x":2,"q":{"y":2}}]}""", ConfigFormats.Parse("[[p]]\nx=1\n[p.q]\ny=1\n[[p]]\nx=2\n[p.q]\ny=2", "ok.toml").Root!.ToJsonString());
+
     [Fact]
     public void StaticHeaderPreservesPrecision()
     {

@@ -25,11 +25,11 @@ internal static class SchemaDecoderLib
             dataDoc = JsonDocument.Parse(text, new JsonDocumentOptions { AllowTrailingCommas = false, CommentHandling = JsonCommentHandling.Disallow });
             if (TryDecodeJsonElement(L, dataDoc.RootElement, schemaDoc.RootElement, new StringBuilder("$"), out Value val, out Table? err))
                 return c.Return(ResultLib.CreateValue(L, true, val));
-            return c.Return(ResultLib.CreateValue(L, false, Value.FromTable(err!)));
+            return c.Return(Fail(L, (err!)));
         }
         catch (JsonException jex)
         {
-            return c.Return(ResultLib.CreateValue(L, false, Value.FromTable(MakeError("syntax", "$", jex.Message))));
+            return c.Return(Fail(L, (MakeError("syntax", "$", jex.Message))));
         }
         finally
         {
@@ -47,11 +47,14 @@ internal static class SchemaDecoderLib
         JsonElement rowSchema = schemaDoc.RootElement;
         if (rowSchema.GetProperty("k").GetString() != "rec")
         {
-            return c.Return(ResultLib.CreateValue(L, false, Value.FromTable(
+            return c.Return(Fail(L, (
                 MakeError("type_mismatch", "$", "csv.decodeAs<T> requires a record row type T"))));
         }
 
-        List<List<string>> rows = ParseCsvRows(text);
+        List<List<string>> rows = ParseCsvRows(text, out int openQuote, out HashSet<(int Row, int Column)> quotedEmpty);
+        if (openQuote >= 0)
+            return c.Return(Fail(L, (
+                MakeError("syntax", openQuote == 0 ? "header" : $"row {openQuote}", "a quoted value starts here and is never closed"))));
         if (rows.Count == 0)
             return c.Return(ResultLib.CreateValue(L, true, Value.FromUserdata(new LuaList(L))));
 
@@ -61,7 +64,9 @@ internal static class SchemaDecoderLib
             headerIndex[headers[i].Trim()] = i;
 
         var list = new LuaList(L);
+        Table? first = null;
         bool isReadonly = rowSchema.TryGetProperty("ro", out JsonElement roEl) && roEl.GetBoolean();
+        Table? meta = MetaOf(L, rowSchema);
         JsonElement fieldsEl = rowSchema.GetProperty("fields");
 
         for (int r = 1; r < rows.Count; r++)
@@ -69,6 +74,16 @@ internal static class SchemaDecoderLib
             if (L.PollStep()) L.CheckAbortOrStep();
             List<string> cells = rows[r];
             if (cells.Count == 1 && cells[0].Length == 0) continue; // skip trailing blank line
+
+            // Spreadsheets write empty cells past the last column. A filled one means a comma that was not quoted.
+            bool tooMany = false;
+            for (int x = headers.Count; x < cells.Count && !tooMany; x++) tooMany = cells[x].Length != 0;
+            if (tooMany)
+            {
+                Collect(L, ref first, MakeError("syntax", $"row {r}",
+                    $"has {cells.Count} values for {headers.Count} columns; put a value that contains a comma in quotes"));
+                continue;
+            }
 
             var rec = new Table();
             foreach (JsonElement f in fieldsEl.EnumerateArray())
@@ -78,28 +93,62 @@ internal static class SchemaDecoderLib
                 JsonElement ftype = f.GetProperty("t");
                 string path = $"row {r}.{fname}";
 
-                if (!headerIndex.TryGetValue(fname, out int colIdx) || colIdx >= cells.Count || cells[colIdx].Length == 0)
+                if (!headerIndex.TryGetValue(fname, out int colIdx) && (colIdx = -1) < 0 || colIdx >= cells.Count || cells[colIdx].Length == 0)
                 {
                     if (opt || IsOptionalSchema(ftype))
                     {
                         rec.SetStr(LuaText.Encode(fname), Value.Nil);
                         continue;
                     }
-                    return c.Return(ResultLib.CreateValue(L, false, Value.FromTable(
-                        MakeError("missing_field", path, $"missing required CSV column/value '{fname}'"))));
+                    if (colIdx >= 0 && colIdx < cells.Count && quotedEmpty.Contains((r, colIdx)) && ftype.GetProperty("k").GetString() == "str")
+                    {
+                        rec.SetStr(LuaText.Encode(fname), Value.FromText(""));
+                        continue;
+                    }
+                    bool noColumn = !headerIndex.ContainsKey(fname);
+                    if (noColumn && r > 1) continue; // Said for the first row.
+                    Collect(L, ref first, MakeError("missing_field", noColumn ? "header" : path,
+                        noColumn ? $"there is no column '{fname}'; the file has {string.Join(", ", headers.Select(h => $"'{h.Trim()}'"))}"
+                            : $"the cell is empty; add a value{(ftype.GetProperty("k").GetString() == "str" ? ", write \"\" for an empty text," : "")} or let the field be nil: {fname}?: ..."));
+                    continue;
                 }
 
                 string cell = cells[colIdx];
-                if (!TryDecodeCsvCell(cell, ftype, path, out Value parsed, out Table? err))
-                    return c.Return(ResultLib.CreateValue(L, false, Value.FromTable(err!)));
-                rec.SetStr(LuaText.Encode(fname), parsed);
+                if (TryDecodeCsvCell(L, cell, ftype, path, out Value parsed, out Table? err)) rec.SetStr(LuaText.Encode(fname), parsed);
+                else Collect(L, ref first, err!);
             }
+            rec.Metatable = meta;
             if (isReadonly) CollectionsLib.FreezeValue(Value.FromTable(rec), new HashSet<object>(ReferenceEqualityComparer.Instance));
             list.Items.Add(Value.FromTable(rec));
         }
 
-        return c.Return(ResultLib.CreateValue(L, true, Value.FromUserdata(list)));
+        return c.Return(first == null ? ResultLib.CreateValue(L, true, Value.FromUserdata(list)) : Fail(L, (first)));
     }
+
+    /// <summary>A failed result. Every fault has the list <c>others</c>, so that scripts need not ask whether it is there.</summary>
+    private static Value Fail(LuaState L, Table first)
+    {
+        if (first.GetStr("others").O is not LuaList all) first.SetStr("others", Value.FromUserdata(all = new LuaList(L)));
+        foreach (Value v in all.Items) if (v.O is Table t && t.GetStr("others").IsNil) t.SetStr("others", Value.FromUserdata(new LuaList(L)));
+        return ResultLib.CreateValue(L, false, Value.FromTable(first));
+    }
+
+    /// <summary>Keeps the first fault as the error and lists the later ones in its field <c>others</c>.</summary>
+    private static void Collect(LuaState L, ref Table? first, Table err)
+    {
+        if (first == null) { first = err; return; }
+        if (first.GetStr("others").O is not LuaList all) first.SetStr("others", Value.FromUserdata(all = new LuaList(L)));
+        if (all.Items.Count >= MaxOthers) return;
+        all.Items.Add(Value.FromTable(err));
+        if (err.GetStr("others").O is not LuaList more) return;
+        err.SetStr("others", Value.FromUserdata(new LuaList(L)));
+        foreach (Value v in more.Items) if (all.Items.Count < MaxOthers) all.Items.Add(v);
+    }
+    private const int MaxOthers = 49;
+
+    /// <summary>What gives a decoded record its methods, computed properties and operators, as a written one has.</summary>
+    private static Table? MetaOf(LuaState L, JsonElement schema) =>
+        schema.TryGetProperty("id", out JsonElement id) && L.CameoRecordMetas is { } metas && metas.TryGetValue(id.GetString()!, out Table? meta) ? meta : null;
 
     private static bool IsOptionalSchema(JsonElement schema) =>
         schema.TryGetProperty("k", out JsonElement k) && k.GetString() is "opt" or "any" or "nil";
@@ -146,6 +195,12 @@ internal static class SchemaDecoderLib
                     if (el.TryGetDouble(out double dv)) { val = Value.FromFloat(dv); return true; }
                 }
                 err = MakeError("type_mismatch", path, $"expected number, got {KindLabel(el.ValueKind)}");
+                return false;
+            case "exact":
+                if (el.ValueKind is JsonValueKind.Number or JsonValueKind.String
+                    && TryReadExact(L, el.ValueKind == JsonValueKind.Number ? el.GetRawText() : el.GetString()!, schema, out val)) return true;
+                err = MakeError("type_mismatch", path, el.ValueKind == JsonValueKind.String
+                    ? $"expected a decimal number, got '{el.GetString()}'" : $"expected a decimal number, got {KindLabel(el.ValueKind)}");
                 return false;
             case "str":
                 if (el.ValueKind == JsonValueKind.String)
@@ -214,12 +269,12 @@ internal static class SchemaDecoderLib
                     {
                         itemKind ??= elemSchema.GetProperty("k").GetString();
                         path.Append('[').Append(idx).Append(']');
-                        if (!TryDecodeJsonElement(L, item, elemSchema, path, out Value iv2, out err, itemKind))
-                            return false;
+                        if (TryDecodeJsonElement(L, item, elemSchema, path, out Value iv2, out Table? bad, itemKind)) list.Items.Add(iv2);
+                        else Collect(L, ref err, bad!);
                         path.Length = parent;
-                        list.Items.Add(iv2);
                         idx++;
                     }
+                    if (err != null) return false;
                     val = Value.FromUserdata(list);
                     return true;
                 }
@@ -237,11 +292,11 @@ internal static class SchemaDecoderLib
                         int parent = path.Length;
                         string key = prop.Name;
                         path.Append('.').Append(key);
-                        if (!TryDecodeJsonElement(L, prop.Value, valSchema, path, out Value dv2, out err))
-                            return false;
+                        if (TryDecodeJsonElement(L, prop.Value, valSchema, path, out Value dv2, out Table? bad)) dict.Entries[Value.FromText(key)] = dv2;
+                        else Collect(L, ref err, bad!);
                         path.Length = parent;
-                        dict.Entries[Value.FromText(key)] = dv2;
                     }
+                    if (err != null) return false;
                     val = Value.FromUserdata(dict);
                     return true;
                 }
@@ -268,15 +323,17 @@ internal static class SchemaDecoderLib
                                 rec.SetStr(LuaText.Encode(fname), Value.Nil);
                                 continue;
                             }
-                            err = MakeError("missing_field", path.Append('.').Append(fname), $"missing required field '{fname}'");
-                            return false;
+                            Collect(L, ref err, MakeError("missing_field", path.Append('.').Append(fname), $"missing required field '{fname}'"));
+                            path.Length = parent;
+                            continue;
                         }
                         path.Append('.').Append(fname);
-                        if (!TryDecodeJsonElement(L, propVal, ftype, path, out Value fv, out err))
-                            return false;
+                        if (TryDecodeJsonElement(L, propVal, ftype, path, out Value fv, out Table? bad)) rec.SetStr(LuaText.Encode(fname), fv);
+                        else Collect(L, ref err, bad!);
                         path.Length = parent;
-                        rec.SetStr(LuaText.Encode(fname), fv);
                     }
+                    if (err != null) return false;
+                    rec.Metatable = MetaOf(L, schema);
                     if (ro) CollectionsLib.FreezeValue(Value.FromTable(rec), new HashSet<object>(ReferenceEqualityComparer.Instance));
                     val = Value.FromTable(rec);
                     return true;
@@ -287,7 +344,15 @@ internal static class SchemaDecoderLib
         }
     }
 
-    private static bool TryDecodeCsvCell(string cell, JsonElement schema, string path, out Value val, out Table? err)
+    /// <summary>Exact numbers are made by their library from the digits as written, so 0.1 stays 0.1 and 10.10 keeps its places.</summary>
+    private static bool TryReadExact(LuaState L, string digits, JsonElement schema, out Value val)
+    {
+        Value read = L.MetaFor(schema.GetProperty("name").GetString()!).GetStr("__read");
+        val = read.IsNil ? Value.Nil : L.Call(read, Value.FromText(digits))[0];
+        return !val.IsNil;
+    }
+
+    private static bool TryDecodeCsvCell(LuaState L, string cell, JsonElement schema, string path, out Value val, out Table? err)
     {
         err = null;
         val = Value.Nil;
@@ -296,7 +361,11 @@ internal static class SchemaDecoderLib
         {
             case "opt":
                 if (cell.Length == 0) { val = Value.Nil; return true; }
-                return TryDecodeCsvCell(cell, schema.GetProperty("t"), path, out val, out err);
+                return TryDecodeCsvCell(L, cell, schema.GetProperty("t"), path, out val, out err);
+            case "exact":
+                if (TryReadExact(L, cell, schema, out val)) return true;
+                err = MakeError("type_mismatch", path, $"expected a decimal number, got '{cell}'");
+                return false;
             case "str":
             case "any":
                 val = Value.FromText(cell);
@@ -386,13 +455,35 @@ internal static class SchemaDecoderLib
         return Value.FromUserdata(dict);
     }
 
-    private static List<List<string>> ParseCsvRows(string text)
+    // openQuote: the row (0 is the header) whose quoted value never ends, or -1. quotedEmpty: the cells written as "".
+    /// <summary>
+    /// What separates the cells: a comma, or, when the header has none, a semicolon or a tab.
+    /// Spreadsheets write semicolons in countries where the comma is the decimal sign.
+    /// </summary>
+    private static char SeparatorOf(string text)
     {
+        bool quoted = false, semicolon = false, tab = false;
+        foreach (char c in text)
+        {
+            if (c == '"') quoted = !quoted;
+            else if (quoted) continue;
+            else if (c is '\r' or '\n') break;
+            else if (c == ',') return ',';
+            else if (c == ';') semicolon = true;
+            else if (c == '\t') tab = true;
+        }
+        return semicolon ? ';' : tab ? '\t' : ',';
+    }
+
+    private static List<List<string>> ParseCsvRows(string text, out int openQuote, out HashSet<(int Row, int Column)> quotedEmpty)
+    {
+        quotedEmpty = [];
         var rows = new List<List<string>>();
         var row = new List<string>();
         var cell = new StringBuilder();
         bool inQuotes = false;
         int i = 0;
+        char separator = SeparatorOf(text);
         while (i < text.Length)
         {
             char ch = text[i];
@@ -401,14 +492,14 @@ internal static class SchemaDecoderLib
                 if (ch == '"')
                 {
                     if (i + 1 < text.Length && text[i + 1] == '"') { cell.Append('"'); i += 2; }
-                    else { inQuotes = false; i++; }
+                    else { inQuotes = false; if (cell.Length == 0) quotedEmpty.Add((rows.Count, row.Count)); i++; }
                 }
                 else { cell.Append(ch); i++; }
             }
             else
             {
                 if (ch == '"' && cell.Length == 0) { inQuotes = true; i++; }
-                else if (ch == ',') { row.Add(cell.ToString()); cell.Clear(); i++; }
+                else if (ch == separator) { row.Add(cell.ToString()); cell.Clear(); i++; }
                 else if (ch == '\r' || ch == '\n')
                 {
                     row.Add(cell.ToString()); cell.Clear();
@@ -419,6 +510,7 @@ internal static class SchemaDecoderLib
                 else { cell.Append(ch); i++; }
             }
         }
+        openQuote = inQuotes ? rows.Count : -1;
         if (cell.Length > 0 || row.Count > 0)
         {
             row.Add(cell.ToString());

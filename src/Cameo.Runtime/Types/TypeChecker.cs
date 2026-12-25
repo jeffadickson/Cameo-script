@@ -1452,6 +1452,9 @@ public sealed partial class TypeChecker
         return types;
     }
 
+    private static bool NamesType(VarInfo? v) => v != null && (v.Resolving || v.TypeDef != null || v.Type is RecordType or InstType or QuantityType);
+    private readonly Dictionary<RecordTypeNode, RecordType> _inlineRecords = new(ReferenceEqualityComparer.Instance);
+
     private TType ResolveType(TypeNode node, Scope scope)
     {
         System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack(); // deep nesting becomes an error, not a crash
@@ -1464,6 +1467,8 @@ public sealed partial class TypeChecker
             case TupleTypeNode t:
                 return new TupleType(ResolveTypes(t.Elements, scope));
             case MapTypeNode m:
+                if (m.AsRecord != null && m.Key is NameTypeNode mk && BuiltinType(mk.Names[0]) == null && !NamesType(Look(scope, mk.Names[0])))
+                    return ResolveType(m.AsRecord, scope);
                 return new MapType(ResolveType(m.Key, scope), ResolveType(m.Value, scope));
             case UnionTypeNode u:
                 {
@@ -1481,8 +1486,10 @@ public sealed partial class TypeChecker
                 return ResolveFunctionType(f, scope);
             case RecordTypeNode r:
                 {
-                    // anonymous inline record type (only reachable through unusual syntax)
-                    RecordType rec = MakeRecordShell("record", r, scope);
+                    // Two uses of the same text must be the same type.
+                    if (r.IsInline && _inlineRecords.TryGetValue(r, out RecordType? known)) return known;
+                    RecordType rec = MakeRecordShell(r.IsInline ? "{ " + string.Join(", ", r.Fields.Select(f => f.Name)) + " }" : "record", r, scope);
+                    if (r.IsInline) _inlineRecords[r] = rec;
                     EnsureFilled(rec);
                     return rec;
                 }

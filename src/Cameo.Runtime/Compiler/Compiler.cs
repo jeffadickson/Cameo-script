@@ -959,8 +959,9 @@ public sealed class BytecodeCompiler
         _fs.ActiveTop = @base + 3 + nvars;
         PatchJump(toCall, Pc);
         SetLine(f);
-        Emit(OpCode.TForCall, @base, 0, nvars);
-        int loop = Emit(OpCode.TForLoop, @base);
+        bool one = useCameoIter && nvars == 1; // the iterator says whether a nil is an element or the end
+        Emit(OpCode.TForCall, @base, 0, one ? 2 : nvars);
+        int loop = Emit(OpCode.TForLoop, @base, 0, one ? 1 : 0);
         PatchJump(loop, bodyStart);
         PatchHere(scope.Breaks);
         LeaveBlock();
@@ -1151,6 +1152,7 @@ public sealed class BytecodeCompiler
         if (t.AliasValueExpr != null) ExprTo(t.AliasValueExpr, reg);
         else RecordTable((RecordTypeNode)t.Def!, reg);
         if (t.IsGlobal) Emit(OpCode.SetGlobal, reg, KString(t.Name.Name));
+        else if (t.Name.Symbol is LocalSym { Forward: true } forward) { Emit(OpCode.SetBox, forward.Reg, reg); _fs.FreeReg = reg; }
         else DeclareLocal((LocalSym)t.Name.Symbol!, reg);
     }
 
@@ -1545,8 +1547,9 @@ public sealed class BytecodeCompiler
         _fs.ActiveTop = @base + 3 + nvars;
         PatchJump(toCall, Pc);
         SetLine(cl);
-        Emit(OpCode.TForCall, @base, 0, nvars);
-        int loop = Emit(OpCode.TForLoop, @base);
+        bool one = nvars == 1; // the iterator says whether a nil is an element or the end
+        Emit(OpCode.TForCall, @base, 0, one ? 2 : nvars);
+        int loop = Emit(OpCode.TForLoop, @base, 0, one ? 1 : 0);
         PatchJump(loop, bodyStart);
 
         _fs.ActiveTop = savedActive;

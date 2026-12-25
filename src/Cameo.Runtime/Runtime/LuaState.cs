@@ -17,6 +17,8 @@ public sealed partial class LuaState
     internal const int MaxCallChain = 100;
     /// <summary>Per-VM registry of Cameo record instance metatables by record id (for cross-module table-literal blessing).</summary>
     internal Dictionary<string, Table>? CameoRecordMetas;
+    /// <summary>What gives an instance of a Cameo record its methods, computed properties and operators; for a host that builds records itself. Null before the declaration has run, or without any.</summary>
+    public Table? RecordMetaFor(string recordId) => CameoRecordMetas != null && CameoRecordMetas.TryGetValue(recordId, out Table? meta) ? meta : null;
 
     // ---- host-requested abort (watchdog / cancellation) --------------------------------------
     private int _abort; // 0 = none, else (int)AbortReason + 1; written from any thread
@@ -750,12 +752,19 @@ public sealed partial class LuaState
         return CallAt(th, top, 3) > 0 ? th.Stack[top] : default;
     }
 
+    // Set just before the method behind an operator, an index or a comparison is called. The script wrote the
+    // operator, so an error raised by a native method belongs to that line of the script.
+    private bool _fromOperator;
+    private LuaState FromOperator() { _fromOperator = true; return this; }
+
     /// <summary>
     /// Calls the value at stack[funcIndex] with nargs arguments following it.
     /// Results are left at stack[funcIndex..]; returns their count.
     /// </summary>
     internal int CallAt(LuaThread th, int funcIndex, int nargs)
     {
+        bool fromOperator = _fromOperator;
+        _fromOperator = false;
         int savedCallTop = th.CallTop;
         for (int callChain = 0; ; callChain++)
         {
@@ -790,7 +799,7 @@ public sealed partial class LuaState
                     var ctx = new CallContext(this, th, nf, funcIndex + 1, nargs);
                     n = nf.Fn(ref ctx);
                 }
-                catch (LuaException e) when (MarkTraced(e))
+                catch (LuaException e) when (!fromOperator && MarkTraced(e))
                 {
                     throw; // never reached: the filter only marks the exception
                 }
@@ -964,7 +973,7 @@ public sealed partial class LuaState
                 Table? mt = t.Metatable;
                 if (mt == null) return default;
                 // a property of a class: its getter answers, with the object alone
-                if (mt.Getters != null && mt.Getters.Get(key) is { IsNil: false } getter) return Call1(getter, o);
+                if (mt.Getters != null && mt.Getters.Get(key) is { IsNil: false } getter) return FromOperator().Call1(getter, o);
                 h = mt.GetStr(Meta.Index.Name, Meta.Index.Hash);
                 if (h.IsNil) return default;
             }
@@ -976,7 +985,7 @@ public sealed partial class LuaState
                 h = GetMetamethod(o, Meta.Index);
                 if (h.IsNil) throw IndexError(o, key);
             }
-            if (h.Kind == ValueKind.Function) return Call1(h, o, key);
+            if (h.Kind == ValueKind.Function) return FromOperator().Call1(h, o, key);
             o = h;
         }
         throw new LuaException("'__index' chain too long; possible loop");
@@ -1008,7 +1017,7 @@ public sealed partial class LuaState
                 Table t = (Table)o.O!;
                 Table? mt = t.Metatable;
                 if (mt == null) { t.Set(key, val); return; }
-                if (mt.Setters != null && mt.Setters.Get(key) is { IsNil: false } setter) { Call1(setter, o, val); return; }
+                if (mt.Setters != null && mt.Setters.Get(key) is { IsNil: false } setter) { FromOperator().Call1(setter, o, val); return; }
                 h = mt.GetStr(Meta.Newindex.Name, Meta.Newindex.Hash);
                 if (h.IsNil || !t.Get(key).IsNil) { t.Set(key, val); return; }
             }
@@ -1023,7 +1032,7 @@ public sealed partial class LuaState
                 h = GetMetamethod(o, Meta.Newindex);
                 if (h.IsNil) throw IndexError(o, key);
             }
-            if (h.Kind == ValueKind.Function) { Call1(h, o, key, val); return; }
+            if (h.Kind == ValueKind.Function) { FromOperator().Call1(h, o, key, val); return; }
             o = h;
         }
         throw new LuaException("'__newindex' chain too long; possible loop");
@@ -1064,7 +1073,7 @@ public sealed partial class LuaState
         MetaKey ev = ArithEvents[op - OpCode.Add];
         Value h = GetMetamethod(a, ev);
         if (h.IsNil) h = GetMetamethod(b, ev);
-        if (!h.IsNil) return Call1(h, a, b);
+        if (!h.IsNil) return FromOperator().Call1(h, a, b);
         if (op >= OpCode.BAnd)
         {
             if (a.IsNumber && b.IsNumber) throw new LuaException("number has no integer representation");
@@ -1175,7 +1184,7 @@ public sealed partial class LuaState
         if (a.Kind == ValueKind.Float) return Value.FromFloat(-a.N);
         if (a.IsString && LuaNumber.TryParse(a.AsString, out Value n)) return Unm(n);
         Value h = GetMetamethod(a, Meta.Unm);
-        if (!h.IsNil) return Call1(h, a, a);
+        if (!h.IsNil) return FromOperator().Call1(h, a, a);
         throw new LuaException($"attempt to perform arithmetic on a {TypeNameOf(a)} value");
     }
 
@@ -1188,7 +1197,7 @@ public sealed partial class LuaState
             throw new LuaException("number has no integer representation");
         }
         Value h = GetMetamethod(a, Meta.Bnot);
-        if (!h.IsNil) return Call1(h, a, a);
+        if (!h.IsNil) return FromOperator().Call1(h, a, a);
         throw new LuaException($"attempt to perform bitwise operation on a {TypeNameOf(a)} value");
     }
 
@@ -1201,13 +1210,13 @@ public sealed partial class LuaState
             if (t.Metatable != null)
             {
                 Value h = t.Metatable.GetStr(Meta.Len);
-                if (!h.IsNil) return Call1(h, a);
+                if (!h.IsNil) return FromOperator().Call1(h, a);
             }
             return Value.FromInt(t.Length);
         }
         if (a.O is Stdlib.FloatArray fa) return Value.FromInt(fa.Data.Length);
         Value mh = GetMetamethod(a, Meta.Len);
-        if (!mh.IsNil) return Call1(mh, a);
+        if (!mh.IsNil) return FromOperator().Call1(mh, a);
         throw new LuaException($"attempt to get length of a {TypeNameOf(a)} value");
     }
 
@@ -1221,7 +1230,7 @@ public sealed partial class LuaState
         Value h = GetMetamethod(a, Meta.Eq);
         if (h.IsNil) h = GetMetamethod(b, Meta.Eq);
         if (h.IsNil) return false;
-        return Call1(h, a, b).IsTruthy;
+        return FromOperator().Call1(h, a, b).IsTruthy;
     }
 
     public bool LessThan(in Value a, in Value b)
@@ -1262,7 +1271,7 @@ public sealed partial class LuaState
     {
         Value h = GetMetamethod(a, ev);
         if (h.IsNil) h = GetMetamethod(b, ev);
-        if (!h.IsNil) return Call1(h, a, b).IsTruthy;
+        if (!h.IsNil) return FromOperator().Call1(h, a, b).IsTruthy;
         string t1 = TypeNameOf(a), t2 = TypeNameOf(b);
         if (t1 == t2) throw new LuaException($"attempt to compare two {t1} values");
         throw new LuaException($"attempt to compare {t1} with {t2}");
@@ -1400,7 +1409,7 @@ public sealed partial class LuaState
         }
         Value h = GetMetamethod(a, Meta.Concat);
         if (h.IsNil) h = GetMetamethod(b, Meta.Concat);
-        if (!h.IsNil) return Call1(h, a, b);
+        if (!h.IsNil) return FromOperator().Call1(h, a, b);
         Value bad = sa ? b : a;
         throw new LuaException($"attempt to concatenate a {TypeNameOf(bad)} value");
     }

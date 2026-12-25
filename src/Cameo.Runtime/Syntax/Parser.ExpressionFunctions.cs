@@ -40,6 +40,7 @@ public sealed partial class Parser
             int depth = 0;
             for (int k = close + 3; k + 1 < _toks.Count; k++)
             {
+                if (TokIsOp(_toks[k], ">") && TokIsOp(_toks[k - 1], "-") && _toks[k - 1].End == _toks[k].Pos) continue; // the arrow of a function type
                 if (TokIsOp(_toks[k], "(") || TokIsOp(_toks[k], "{") || TokIsOp(_toks[k], "<")) depth++;
                 else if (TokIsOp(_toks[k], ")") || TokIsOp(_toks[k], "}") || TokIsOp(_toks[k], ">"))
                 {
@@ -97,6 +98,11 @@ public sealed partial class Parser
                 if (!names.Add(name.Text)) throw Error($"CAMEO005: duplicate expression parameter '{name.Text}'; rename or remove the duplicate parameter", name);
                 var parameter = At(new Param { Name = name.Text }, name);
                 if (AcceptOp(":")) parameter.Type = ParseType();
+                if (AcceptOp("="))
+                {
+                    parameter.Default = ParseExpr();
+                    parameter.Optional = true;
+                }
                 body.Params.Add(parameter);
             } while (AcceptOp(","));
         }
@@ -110,6 +116,18 @@ public sealed partial class Parser
         }
         ExpectOp("=");
         ExpectOp(">");
+        // A result type and braces that hold a table: `-> { x: number } => { x = 1 }` returns it.
+        // Read as a block it would set `x` and return nothing.
+        if (hasReturnType && body.Returns is [not NameTypeNode { Names: ["nil"] }] && AtTableArm())
+        {
+            body.IsExpressionFunction = false;
+            body.Name = "anonymous";
+            var value = At(new ReturnStat(), Cur);
+            value.Values.Add(ParseExpr());
+            body.Body = At(new Block { Stats = [value] }, open);
+            body.EndLine = _toks[Math.Max(0, _p - 1)].Line;
+            return At(new FunctionExpr { Body = body }, open);
+        }
         if (AtArrowBlockBody(hasReturnType))
         {
             body.IsExpressionFunction = !hasReturnType;

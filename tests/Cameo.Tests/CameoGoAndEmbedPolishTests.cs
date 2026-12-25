@@ -651,6 +651,43 @@ public sealed class CameoGoAndEmbedPolishTests
     }
 
     // =========================================================================
+    /// <summary>Whoever corrects a table wants to hear of all wrong cells at once.</summary>
+    [Fact]
+    public void Csv_cells_may_be_separated_by_semicolons_or_tabs()
+    {
+        foreach (string separator in new[] { ",", ";", "\\t" })
+        {
+            string text = $"name{separator}note\\nAda{separator}\\\"a;b,c\\\"\\n";
+            using var engine = new CameoEngine(); Assert.Equal("Ada|a;b,c", engine.RunString($$"""
+                record Row { name: string, note: string }
+                let rows = csv.decodeAs<Row>("{{text}}").value()
+                return rows[0].name .. "|" .. rows[0].note
+                """)[0].ToText());
+        }
+    }
+
+    [Fact]
+    public void Typed_decoding_reports_every_fault()
+    {
+        using var engine = new CameoEngine();
+        Assert.Equal("$.a:3 $.list[1]:0 $.b:0 $.c:0", engine.RunString("""
+            record Inner { a: integer, list: List<integer>, b: string, c: boolean }
+            match json.decodeAs<Inner>("{\"a\": \"x\", \"list\": [1, true], \"c\": 1}") {
+                Ok(_) => { return "ok" }
+                Err(e) => { let more = e.others.map((o) => $"{o.path}:{#o.others}").join(" ")
+                    return $"{e.path}:{#e.others} {more}" }
+            }
+            """)[0].ToText());
+        Assert.Equal("row 1.name row 1.n row 2.n", engine.RunString("""
+            record Item { name: string, n: integer }
+            match csv.decodeAs<Item>("name,n\n,x\nb,\n") {
+                Ok(_) => { return "ok" }
+                Err(e) => { let more = e.others.map((o) => o.path).join(" ")
+                    return $"{e.path} {more}" }
+            }
+            """)[0].ToText());
+    }
+
     // 10. Schema-driven typed decoding (`json.decodeAs<T>` and `csv.decodeAs<T>`)
     // =========================================================================
 
@@ -693,6 +730,49 @@ public sealed class CameoGoAndEmbedPolishTests
             Assert.Equal(path, second.State.StdPaths[b.O!]);
             Assert.NotSame(a.O, b.O);
         }
+    }
+
+    [Fact]
+    public void DecodeAs_accepts_empty_cells_and_null_for_fields_that_may_be_nil()
+    {
+        using var engine = CreateEngine(CameoLibraries.Hermetic);
+        Value[] res = engine.RunString("""
+            record Event { name: string, last: string | nil, count: nil | integer }
+            let rows = csv.decodeAs<Event>("name,last,count\nfair,,\nwalk,May 3,4\n").value()
+            let none = json.decodeAs<Event>("{\"name\": \"fair\", \"last\": null}")
+            let wrong = json.decodeAs<Event>("{\"name\": \"fair\", \"last\": 3}")
+            let missing = csv.decodeAs<Event>("name,last,count\n,x,1\n")
+            return rows[0].last, rows[1].last, rows[1].count, none.isOk(), wrong.issue().kind, missing.issue().path
+            """);
+        Assert.True(res[0].IsNil);
+        Assert.Equal("May 3", res[1].AsString);
+        Assert.Equal(4.0, res[2].AsDouble);
+        Assert.True(res[3].AsBool);
+        Assert.Equal("type_mismatch", res[4].AsString);
+        Assert.Equal("row 1.name", res[5].AsString);
+    }
+
+    [Fact]
+    public void Csv_decodeAs_reports_unquoted_commas_and_unclosed_quotes()
+    {
+        using var engine = CreateEngine(CameoLibraries.Hermetic);
+        Value[] res = engine.RunString("""
+            record Word { word: string, sentence: string }
+            let comma = csv.decodeAs<Word>("word,sentence\ncat,A cat sat.\ndog,Yes, a dog.\n")
+            let open = csv.decodeAs<Word>("word,sentence\ncat,\"A cat sat.\ndog,A dog.\n")
+            let head = csv.decodeAs<Word>("word,\"sentence\ncat,A cat sat.\n")
+            let padded = csv.decodeAs<Word>("word,sentence\ncat,A cat sat.,,\n")
+            let quoted = csv.decodeAs<Word>("word,sentence\ndog,\"Yes, a dog.\nTwo lines.\"\n")
+            return comma.issue().path, comma.issue().kind, open.issue().path, open.issue().kind,
+                   head.issue().path, padded.isOk(), quoted.value()[0].sentence
+            """);
+        Assert.Equal("row 2", res[0].AsString);
+        Assert.Equal("syntax", res[1].AsString);
+        Assert.Equal("row 1", res[2].AsString);
+        Assert.Equal("syntax", res[3].AsString);
+        Assert.Equal("header", res[4].AsString);
+        Assert.True(res[5].AsBool);
+        Assert.Equal("Yes, a dog.\nTwo lines.", res[6].AsString);
     }
 
     [Fact]
@@ -1176,5 +1256,72 @@ public sealed class CameoGoAndEmbedPolishTests
         Value[] hostRes = hostEngine.Runtime.State.Call(fn, ReadOnlySpan<Value>.Empty);
         // 10 + 25 + 30 + 40 = 105
         Assert.Equal(105L, hostRes[0].I);
+    }
+
+    [Fact]
+    public void Loops_go_on_past_nil_elements()
+    {
+        using var engine = CreateEngine(CameoLibraries.Hermetic);
+        Value[] res = engine.RunString("""
+            fn count() -> string {
+                let none: integer | nil = nil
+                let xs = [none, 7, none, 8, none]
+                var plain = 0
+                for x in xs { plain += 1 }
+                let kept = [x for x in xs if x != nil]
+                var pairs = 0
+                for i, x in xs { pairs += 1 }
+                var hot = 0
+                for turn in 0..3000 { for x in xs { if x == nil { hot += 1 } } }
+                var early = 0
+                for x in xs { if x == nil { continue }; early = x; break }
+                var step = 0
+                let next = () => { step += 1; return if step < 4 { step } else { nil } }
+                var pulled = 0
+                for v in next { pulled += v }
+                return $"{plain} {kept.len()} {pairs} {hot} {early} {pulled}"
+            }
+            return count()
+            """);
+        Assert.Equal("5 2 5 9000 7 6", res[0].AsString);
+    }
+
+    [Fact]
+    public void Decoded_records_have_their_methods_computed_properties_and_operators()
+    {
+        using var engine = CreateEngine();
+        Value[] res = engine.RunString("""
+            record Part {
+                name: string
+                size: integer
+                get first -> string { return self.name:sub(1, 1) }
+                fn loud() -> string { return self.name:upper() }
+                operator +(other: Part) -> integer { return self.size + other.size }
+            }
+            record Box { parts: List<Part> }
+            let rows = match csv.decodeAs<Part>("name,size\nbolt,3\nnut,4\n") { Ok(l) => l, Err(e) => error(e.message) }
+            let box = match json.decodeAs<Box>("{\"parts\":[{\"name\":\"cap\",\"size\":5}]}") { Ok(b) => b, Err(e) => error(e.message) }
+            let cap = box.parts[0]
+            return $"{rows[0].first} {rows[1].loud()} {rows[0] + rows[1]} {cap.first} {cap.loud()} {rows[0] == Part { name = "bolt", size = 3 }}"
+            """);
+        Assert.Equal("b NUT 7 c CAP true", res[0].AsString);
+    }
+
+    [Fact]
+    public void Functions_can_use_records_declared_further_down()
+    {
+        using var engine = CreateEngine(CameoLibraries.Hermetic);
+        Value[] res = engine.RunString("""
+            fn make(words: string) -> Line { return Line { words = words } }
+            fn shout(words: string) -> string { return make(words).loud() }
+            record Line {
+                words: string
+                fn loud() -> string { return self.words:upper() }
+                get size -> integer { return self.words:len() }
+            }
+            let own = Line { words = "abc" }
+            return $"{shout("hi")} {own.size} {make("x") == Line { words = "x" }}"
+            """);
+        Assert.Equal("HI 3 true", res[0].AsString);
     }
 }

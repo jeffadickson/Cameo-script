@@ -125,9 +125,13 @@ public static partial class ConfigFormats
                 }
             }
             else if (value is InlineTableSyntax table)
-                foreach (var item in table.Items) if (item.KeyValue is { } pair) Visit(pair.Value, Path(path, pair.Key));
+                foreach (var item in table.Items) if (item.KeyValue is { } pair) Visit(pair.Value, Once(Path(path, pair.Key), pair));
         }
-        foreach (var pair in document.KeyValues) Visit(pair.Value, Path("", pair.Key));
+        // The reader keeps the last of two equal keys in silence, but TOML forbids the second one.
+        var assigned = new HashSet<string>(StringComparer.Ordinal);
+        string Once(string path, SyntaxNode at) => assigned.Add(path) ? path : throw new ConfigException(new ConfigIssue("CC010",
+            path, $"`{path.TrimStart('/').Replace('/', '.')}` is set twice", file, at.Span.Start.Line + 1, at.Span.Start.Column + 1));
+        foreach (var pair in document.KeyValues) Visit(pair.Value, Once(Path("", pair.Key), pair));
         foreach (var table in document.Tables)
         {
             string path;
@@ -148,8 +152,8 @@ public static partial class ConfigFormats
                 path = full + "/" + index;
                 Add(path, name);
             }
-            else path = Path("", table.Name);
-            foreach (var pair in table.Items) Visit(pair.Value, Path(path, pair.Key));
+            else path = Once(Path("", table.Name), table);
+            foreach (var pair in table.Items) Visit(pair.Value, Once(Path(path, pair.Key), pair));
         }
         return origins;
     }

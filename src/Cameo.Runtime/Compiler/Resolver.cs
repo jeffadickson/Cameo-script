@@ -15,7 +15,7 @@ internal sealed class LocalSym
     public bool IsCameoLet;
     /// <summary>Assigned after its declaration.</summary>
     public bool Reassigned;
-    /// <summary>Top-level Cameo function used by a function above its definition: its box exists from the start of the file.</summary>
+    /// <summary>Top-level Cameo function or record used by a function above its definition: its box exists from the start of the file.</summary>
     public bool Forward;
     public LocalSym(string name, FuncInfo owner) { Name = name; Owner = owner; }
 }
@@ -61,8 +61,8 @@ internal sealed class Resolver
     private readonly string _file;
     private Scope _scope = null!;
     private FuncInfo _func = null!;
-    // Top-level Cameo functions by name; see TypeChecker.FileScope, which must see the same functions.
-    private readonly Dictionary<string, (LocalFunctionStat Stat, LocalSym Sym)> _topLevel = new();
+    // Top-level Cameo functions and records by name; see TypeChecker.FileScope, which must see the same functions.
+    private readonly Dictionary<string, (Stat Stat, LocalSym Sym)> _topLevel = new();
 
     private Resolver(string file) { _file = file; }
 
@@ -134,6 +134,8 @@ internal sealed class Resolver
             foreach (Stat s in body.Body.Stats)
                 if (s is LocalFunctionStat { ExtensionMethodName: null } f)
                     _topLevel.TryAdd(f.Name.Name, (f, new LocalSym(f.Name.Name, _func)));
+                else if (s is TypeDeclStat { IsGlobal: false, Def: RecordTypeNode { IsInterface: false } } t)
+                    _topLevel.TryAdd(t.Name.Name, (t, new LocalSym(t.Name.Name, _func)));
         BlockNoScope(body.Body);
         _func = savedFunc;
         _scope = savedScope;
@@ -315,7 +317,9 @@ internal sealed class Resolver
             t.AliasValueExpr = e;
             t.DeclaresValue = true;
         }
-        if (t.DeclaresValue && !t.IsGlobal) t.Name.Symbol = Declare(t.Name.Name);
+        if (!t.DeclaresValue || t.IsGlobal) return;
+        if (_topLevel.TryGetValue(t.Name.Name, out var top) && ReferenceEquals(top.Stat, t)) t.Name.Symbol = _scope.Vars[t.Name.Name] = top.Sym;
+        else t.Name.Symbol = Declare(t.Name.Name);
     }
 
     private void Expression(Expr e)

@@ -5,6 +5,8 @@ global record DecodeError
    kind: Kind
    path: string
    message: string
+   -- What else is wrong with the same data, after this first fault; at most 49.
+   others: List<DecodeError>
 end
 
 global record WrappedError

@@ -303,6 +303,10 @@ global record package
    searchpath: function(string, string, ? string, ? string): string, string
 end
 
+
+-- A number that is not a binary float, such as an amount of money. Formats like .2f show it exactly.
+global interface ExactNumber
+end
 global record string
    byte: function(string, ? integer): integer
    byte: function(string, integer, ? integer): integer...
@@ -312,6 +316,7 @@ global record string
    find: function(string, string, ? integer, ? boolean): integer, integer, string... --[[special_function]]
    format: function(string, any...): string --[[special_function]]
    formatNumber: function(string, number): string
+   formatNumber: function(string, ExactNumber): string
    dedent: function(string): string
    gmatch: function(string, string, ? integer): (function(): string...) --[[special_function]]
 

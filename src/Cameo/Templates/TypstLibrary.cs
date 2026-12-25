@@ -8,7 +8,7 @@ using Cameo.Runtime.Vm;
 namespace Cameo.Templates;
 
 /// <summary>An exact decimal number in the VM. Money is computed with these, never with binary floats.</summary>
-public sealed class DecimalValue(decimal number, Table meta) : IUserdata, IFreezable, IValueTransferable
+public sealed class DecimalValue(decimal number, Table meta) : IUserdata, IExactNumber, IFreezable, IValueTransferable
 {
     /// <summary>The number.</summary>
     public decimal Number { get; } = number;
@@ -32,7 +32,7 @@ public static class TypstLibrary
 {
     /// <summary>Type declarations of the library for the static checker.</summary>
     public const string Declarations = """
-        global record Decimal
+        global record Decimal is ExactNumber
             userdata
             round: function(Decimal, ? integer): Decimal
             abs: function(Decimal): Decimal
@@ -115,6 +115,8 @@ public static class TypstLibrary
         Operator("__sub", static (a, b) => a - b);
         Operator("__mul", static (a, b) => a * b);
         Operator("__div", static (a, b) => a / b);
+        // A field of type Decimal in csv.decodeAs and json.decodeAs.
+        L.Register(meta, "__read", static (ref CallContext c) => c.Return(TryDecimal(c[0], out var d) ? Wrap(c.L, d) : Value.Nil));
         L.Register(meta, "__unm", static (ref CallContext c) => c.Return(Wrap(c.L, -Number(ref c, 0))));
         L.Register(meta, "__lt", static (ref CallContext c) => c.Return(Number(ref c, 0) < Number(ref c, 1)));
         L.Register(meta, "__le", static (ref CallContext c) => c.Return(Number(ref c, 0) <= Number(ref c, 1)));

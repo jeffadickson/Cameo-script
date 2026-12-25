@@ -169,6 +169,44 @@ public sealed class UnitsAndSafeNumericsTests
     }
 
     [Fact]
+    public void An_error_in_a_native_operator_names_the_line_of_the_script()
+    {
+        Value[] res = RunHermetic("""
+            let huge = safenum.dec64("9e384")
+            let none = safenum.dec64("0")
+            let _, times = pcall(() -> any => {
+                return huge * huge
+            })
+            let _, less = pcall(() -> any => {
+                let one = safenum.dec64("1")
+                return one / none
+            })
+            return tostring(times), tostring(less)
+            """);
+        Assert.Matches(@":4: ", res[0].AsString);
+        Assert.Matches(@":8: ", res[1].AsString);
+    }
+
+    [Fact]
+    public void Sums_of_decimals_stay_exact()
+    {
+        Value[] res = RunHermetic("""
+            let prices = ["0.1", "0.2", "0.3"].map((p: string) => safenum.dec64(p))
+            let sum: safenum.Decimal64 = prices.sum()
+            let by = [1, 2].sumBy((n) => safenum.dec64("0.1"))
+            let shown = $"{sum:.2f} {sum:.0%} {by * by:06.3f}"
+            let ok1, joined = pcall(() -> any => { let lists: List<any> = [[1], [2]]; return lists.sum() })
+            let ok2, text = pcall(() -> any => { let mixed: List<any> = [1, "2"]; return mixed.sum() })
+            return sum == safenum.dec64("0.6"), by == safenum.dec64("0.2"), tostring(joined), tostring(text), shown
+            """);
+        Assert.True(res[0].AsBool);
+        Assert.True(res[1].AsBool);
+        Assert.Equal("[1, 2]", res[2].AsString); // Lists have a + as well: it joins them.
+        Assert.Contains("List.sum: item 2 is string, expected number", res[3].AsString);
+        Assert.Equal("0.60 60% 00.040", res[4].AsString);
+    }
+
+    [Fact]
     public void SafeNumerics_fixed64_and_ieee_decimal64_decimal128_and_parallel_transfer()
     {
         Value[] res = RunHermetic("""
