@@ -701,6 +701,12 @@ public static class BaseLib
             c.L.LoadedModules.SetStr(name, made);
             return c.Return(made);
         }
+        if (c.L.ModuleLoader == null && name == LogLib.ModuleName)
+        {
+            Value log = LogLib.Module(c.L);
+            c.L.LoadedModules.SetStr(name, log);
+            return c.Return(log);
+        }
         if (c.L.ModuleLoader == null) throw new LuaException($"module '{name}' not found: no module loader configured");
         Value v = c.L.ModuleLoader(c.L, name);
         // A module may register itself in package.loaded; otherwise store what it returned.

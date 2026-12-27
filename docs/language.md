@@ -490,7 +490,8 @@ The executable also accepts `cameo file.cameo [args...]`, Perl-style `-e`/`-n`/`
 `-F`/`-i[.bak]`/`--begin`/`--end` one-liners, `cameo dump [--no-check] <file.cameo>`, and
 `cameo repl [--sandboxed]`. `run` and `eval` accept `--allow-net`, `--allow-run`,
 `--allow-db`, `--sandboxed`, `--timeout <seconds>`, `--max-memory <MiB>`,
-`--max-steps <N>` (deterministic VM step budget), and `--jit` (automatic IL tiering).
+`--max-steps <N>` (deterministic VM step budget), `--jit` (automatic IL tiering), and the
+[`--log` options](#logging).
 For files, `run --profile` also emits [owner-thread statistics](jit.md#profile-a-run) to stderr.
 Non-sandboxed `CameoEngine` enables the shared `jit` library (`jit.compile`, `jit.auto`,
 `jit.status`). The inherited memory watchdog samples `GC.GetTotalMemory(false)` process-wide
@@ -570,6 +571,37 @@ Modules can declare top-level `export fn`, `export let`, `export var`, `export r
 (`interface`, `enum`) bind types without runtime lookups, while `record` exports bind
 both the runtime constructor/methods and the static type. In `--hermetic` mode, imported
 module exports are automatically deeply frozen.
+
+### Logging
+
+The module `log` says what a program does, for the log of whoever runs it:
+
+```cameo
+import { log } from "log"
+
+log.info("rows read", { count = rows.len() })
+log.warn("no price", { item = "ink" })
+```
+
+There are five levels: `log.trace`, `log.debug`, `log.info`, `log.warn` and `log.error`. The first argument is the
+message. The second one, which may be left out, is a record with the values. Numbers, texts and booleans arrive as
+they are, `nil` is left out, and everything else is written as `tostring` writes it. The file and the line are added.
+Keep the message the same each time and put what changes into the fields. Then a log can be searched for both.
+
+`run` and `eval` send the messages through [LogForge](https://github.com/jeffadickson/LogForge):
+
+| Option | What it does |
+| --- | --- |
+| `--log` | prints them to standard error, so that the output of the program stays clean |
+| `--log-file <file>` | adds one JSON object a line to a file |
+| `--log-to <address>` | sends them to a running LogForge, such as `http://localhost:5177` |
+| `--log-level <level>` | leaves out what is less serious; `info` if not given |
+
+Without one of these the messages go nowhere, and the program runs just the same. A program cannot read the log or
+choose where it goes. That is why `log` is there in `--sandboxed` and `--hermetic` programs, too.
+
+The import is needed: without it, `log(x)` is the logarithm. A file of your own called `log.cameo` comes first.
+Programs that embed Cameo set [`LuaState.LogSink`](embedding.md#the-log-of-a-script). See [example 33](../examples/33-logging.cameo).
 
 ### Units (`SharpUnits`) and safe numerics (`SharpSafeNumerics`)
 
@@ -656,7 +688,7 @@ APIs; awaiting host work never authorizes another thread to touch VM state.
 
 ## Reference programs
 
-`examples` contains 32 numbered programs plus [cookbook](cookbook.md), report, verification and performance scripts.
+`examples` contains 33 numbered programs plus [cookbook](cookbook.md), report, verification and performance scripts.
 
 1. File organizer: asynchronous directory listing and a sorted, reviewable plan;
    it does not move files.
@@ -684,7 +716,9 @@ Examples 18–29 cover functional modeling, build graphs, expression evaluation,
 protocols, ETL, simulation, tail calls, hardware configuration, RTOS supervision,
 telemetry, binary frames and [reports](report.md). Example 30 composes futures and checks child failures. [Example 31](../examples/31-unicode.cameo) measures Unicode text and preserves binary data. [Example 32](../examples/32-tagged-templates.cameo) defines template tags.
 
-`bash examples/run.sh` verifies all 32 through CLI, embedded compiler or host entries
+[Example 33](../examples/33-logging.cameo) writes to a [log](#logging).
+
+`bash examples/run.sh` verifies all 33 through CLI, embedded compiler or host entries
 after building. The automated suite also checks malformed fixture and denied-network paths.
 No live internet service or GUI toolkit is required.
 

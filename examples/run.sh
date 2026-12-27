@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 # Native Windows console output uses CRLF even with LF fixtures.
 diff_flags=(-u)
-if [[ ${OS:-} == Windows_NT ]]; then diff_flags+=(--strip-trailing-cr); fi
+if [[ ${OS:-} == Windows_NT ]]; then diff_flags+=(--strip-trailing-cr); chcp.com 65001 >/dev/null || true; fi # UTF-8 between programs
 output=$(mktemp)
 trap 'rm -f "$output"' EXIT
 cli=src/Cameo.Cli/bin/Release/net11.0/cameo.dll
@@ -48,6 +48,13 @@ for mode in --hermetic --jit; do
   diff "${diff_flags[@]}" examples/cookbook.expected "$output"
   [[ $(dotnet "$cli" run "$mode" examples/profile-kernel.cameo | tr -d '\r') == 5000150000 ]]
 done
+
+# What a script logs must not mix with what it prints.
+dotnet "$cli" check --strict examples/33-logging.cameo
+dotnet "$cli" run --hermetic --log examples/33-logging.cameo > "$output" 2> "$output.log"
+diff "${diff_flags[@]}" examples/33-logging.expected "$output"
+grep -q "warn  examples/33-logging.cameo:.*: no price  count=3  item=ink" "$output.log"
+rm -f "$output.log"
 
 # Scheduling is deliberately outside the hermetic profile. The fixture
 # coordinates with futures, without relying on a timing race.

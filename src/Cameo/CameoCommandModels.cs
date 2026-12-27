@@ -24,14 +24,26 @@ public sealed record CameoRunCommand(string File, IReadOnlyList<string> Argument
 {
     /// <summary>Collect owner-thread runtime statistics for this run.</summary>
     public bool Profile { get; init; }
+    /// <summary>Where the program that runs this command shall send the messages of <c>log</c>; null for nowhere.</summary>
+    public CameoLogOptions? Log { get; init; }
 }
+/// <summary>The <c>--log</c> options. The library only carries them; the program that runs the command owns the log
+/// and hands a sink to <see cref="CameoCommands.Execute"/>.</summary>
+/// <param name="Print">Print to standard error.</param><param name="File">Append one JSON object a line to this file.</param>
+/// <param name="To">The address of a running LogForge.</param><param name="Level">Leave out what is less serious.</param>
+public sealed record CameoLogOptions(bool Print = false, string? File = null, string? To = null,
+    Cameo.Runtime.Stdlib.ScriptLogLevel Level = Cameo.Runtime.Stdlib.ScriptLogLevel.Info);
 /// <summary>Evaluate an inline snippet or Perl-style line-processing one-liner (-e, -n, -p, -a, -F, -i).</summary>
 public sealed record CameoEvalCommand(string Code, IReadOnlyList<string> Arguments,
     bool LineMode = false, bool PrintLines = false, bool AutoSplit = false, string? FieldSeparator = null,
     bool InPlace = false, string? BackupSuffix = null, string? BeginCode = null, string? EndCode = null,
     bool AllowNetwork = false, bool AllowProcesses = false, bool AllowDatabase = false, bool Sandboxed = false,
     bool TypeCheck = true, TimeSpan? Timeout = null, long? MaxMemoryBytes = null,
-    long? MaxSteps = null, bool Jit = false, bool Hermetic = false) : CameoCommand;
+    long? MaxSteps = null, bool Jit = false, bool Hermetic = false) : CameoCommand
+{
+    /// <summary>Where the program that runs this command shall send the messages of <c>log</c>; null for nowhere.</summary>
+    public CameoLogOptions? Log { get; init; }
+}
 /// <summary>Compile a Cameo file and emit source-annotated VM bytecode.</summary>
 /// <param name="File">Source path.</param>
 /// <param name="TypeCheck">Whether to type-check before compiling.</param>

@@ -4,3 +4,6 @@
 [submodule "external/SharpSafeNumerics"]
 	path = external/SharpSafeNumerics
 	url = https://github.com/jeffadickson/SharpSafeNumerics.git
+[submodule "external/LogForge"]
+	path = external/LogForge
+	url = https://github.com/jeffadickson/LogForge.git

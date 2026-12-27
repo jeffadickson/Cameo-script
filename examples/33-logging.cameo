@@ -1,0 +1,33 @@
+// What a script did, for the log of whoever runs it. What it found out goes to standard output, as before.
+//   cameo run --log examples/33-logging.cameo
+//   cameo run --log-file stock.jsonl examples/33-logging.cameo
+//   cameo run --log-to http://localhost:5177 examples/33-logging.cameo      (a running LogForge)
+import { log } from "log"
+
+record Item {
+    name: string
+    price?: number
+    count: integer
+}
+
+let stock: List<Item> = [
+    { name = "paper", price = 4.25, count = 12 },
+    { name = "ink", count = 3 },
+    { name = "pens", price = 1.5, count = 0 },
+]
+
+log.info("stock read", { items = stock.len() })
+
+var total = 0.0
+for item in stock {
+    if item.price == nil {
+        // The message says what happened and the fields say to what. So a log can be searched for either.
+        log.warn("no price", { item = item.name, count = item.count })
+        continue
+    }
+    log.debug("item counted", { item = item.name, worth = item.price * item.count })
+    total += item.price * item.count
+}
+
+log.info("stock counted", { worth = total })
+print($"The stock is worth {total:.2f}")

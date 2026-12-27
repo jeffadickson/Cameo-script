@@ -508,6 +508,7 @@ public sealed partial class ScriptEngine
         {
             throw new LuaException($"error loading module '{name}':\n\t{e.Message}");
         }
+        if (!m.HasValue && name == LogLib.ModuleName) return LogLib.Module(L);
         if (!m.HasValue) throw new LuaException($"module '{name}' not found");
         Module module = m.Value;
         Proto p;

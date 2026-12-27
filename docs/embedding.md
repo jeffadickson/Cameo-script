@@ -233,6 +233,20 @@ with your own SQL. A new engine needs `ISqlDialect` and `ISqlSession` (in `Stdli
 
 Such a source should take a connection *name*. The host keeps the server and the password, so a script never sees them.
 
+## The log of a script
+
+Programs write to a log with [`import { log } from "log"`](language.md#logging). The host decides where it goes:
+
+```csharp
+using var engine = new CameoEngine();
+engine.State.LogSink = entry => logger.Write(entry.Level, entry.Message, entry.Fields, entry.File, entry.Line);
+```
+
+`ScriptLogEntry.Fields` holds `long`, `double`, `bool` and `string` values, sorted by name. Without a sink the
+messages are dropped. Parallel workers call the same sink from their own threads, so it must be thread-safe.
+`Cameo.dll` does not depend on a logging library. The `cameo` command uses LogForge and passes its sink to
+`CameoCommands.Execute`.
+
 ## Library levels
 
 A host chooses how much of the library a program gets, with `CameoRuntimeOptions.Libraries`:

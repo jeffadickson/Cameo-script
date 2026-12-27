@@ -273,7 +273,7 @@ underlying bytes. For a `string` or `utf8`, `byteLength()` counts octets,
 `runeLength()` counts Unicode scalars and `utf16Length()` counts UTF-16
 code units. The latter two require valid UTF-8. See [Strings](language.md#strings).
 
-### Reference Example Gallery (`examples/run.sh` — 32 numbered programs with mode-specific checks)
+### Reference Example Gallery (`examples/run.sh` — 33 numbered programs with mode-specific checks)
 
 | Range | Area | Highlights |
 | --- | --- | --- |
@@ -296,5 +296,6 @@ code units. The latter two require valid UTF-8. See [Strings](language.md#string
 | `30` | Async reports | Typed futures, ordered batches, first settlement, recovery and collected scope failures |
 | `31` | [Unicode](../examples/31-unicode.cameo) | Strict UTF-8, binary payloads, runes and UTF-16 lengths |
 | `32` | [Tagged templates](../examples/32-tagged-templates.cameo) | HTML escaping and SQL parameters from `tag$"..."`, nested and dotted tags |
+| `33` | [Logging](../examples/33-logging.cameo) | Messages with levels and fields for the log of the host |
 
 See [library search order and dependency rules](libraries.md). Shared example modules live in `examples/lib/` and resolve relative to the entry script (`import { ... } from "lib.report"` → `examples/lib/report.cameo`); example `29` renders its output through all four encoders with zero I/O inside the module.

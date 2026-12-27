@@ -42,9 +42,11 @@ public static partial class CameoCommands
 
     /// <summary>Executes a validated request with structured expected outcomes. No dialogs.
     /// Byte sinks preserve raw VM output; text-only hosts can supply writers instead.
-    /// Run effects are script-owned and have no general undo/redo guarantee.</summary>
+    /// Run effects are script-owned and have no general undo/redo guarantee. <paramref name="log"/> takes the
+    /// messages of the module <c>log</c>; it must be thread-safe.</summary>
     public static CameoCommandResult Execute(CameoCommand? command,TextWriter output,TextWriter error,
-        Stream? outputBytes=null,Stream? errorBytes=null,TextReader? input=null)
+        Stream? outputBytes=null,Stream? errorBytes=null,TextReader? input=null,
+        Action<Cameo.Runtime.Stdlib.ScriptLogEntry>? log=null)
     {
         ArgumentNullException.ThrowIfNull(output);ArgumentNullException.ThrowIfNull(error);
         try
@@ -164,13 +166,14 @@ public static partial class CameoCommands
                     engine.State.Stdout=output;engine.State.Stderr=error;
                     engine.State.StdoutBytes=outputBytes;engine.State.StderrBytes=errorBytes;
                     if (input != null) engine.State.Stdin = input;
+                    engine.State.LogSink = log;
                     if(run.Profile) engine.State.Profile=new ProfileCollector();
                     RunResult result=engine.TryRunFile(run.File,run.Arguments.ToArray());
                     engine.State.FlushOut();engine.State.FlushErr();
                     return MapRunResult(result, run.File) with { Profile=engine.State.Profile?.Finish() };
                 }
                 case CameoEvalCommand eval:
-                    return ExecuteEval(eval, output, error, outputBytes, errorBytes, input);
+                    return ExecuteEval(eval, output, error, outputBytes, errorBytes, input, log);
                 default:return Fail("CAMEOCLI002","A supported typed command is required");
             }
         }
@@ -422,7 +425,7 @@ public static partial class CameoCommands
     };
 
     private static CameoCommandResult ExecuteEval(CameoEvalCommand eval, TextWriter output, TextWriter error,
-        Stream? outputBytes, Stream? errorBytes, TextReader? input)
+        Stream? outputBytes, Stream? errorBytes, TextReader? input, Action<Cameo.Runtime.Stdlib.ScriptLogEntry>? log)
     {
         if (eval.Code == null) return Fail("CAMEOCLI002", "eval requires code");
         if (eval.Arguments == null) return Fail("CAMEOCLI002", "Script argument list is required");
@@ -452,6 +455,7 @@ public static partial class CameoCommands
             MaxSteps = eval.MaxSteps,
             JitTierThreshold = eval.Jit ? 50 : null,
         });
+        engine.State.LogSink = log;
         engine.State.Stdout = output; engine.State.Stderr = error;
         engine.State.StdoutBytes = outputBytes; engine.State.StderrBytes = errorBytes;
         if (input != null) engine.State.Stdin = input;

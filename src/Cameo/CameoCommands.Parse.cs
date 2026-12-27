@@ -121,7 +121,7 @@ public static partial class CameoCommands
         if(IsEvalInvocation(args)) return ParseEval(args);
         int i=args[0]=="run" ? 1 : args[0].EndsWith(".cameo",StringComparison.OrdinalIgnoreCase) ? 0 : -1;
         if(i<0)return Invalid($"Unknown command: {args[0]}");
-        bool network=false,processes=false,database=false,sandboxed=false,hermetic=false,jit=false,profile=false;TimeSpan? timeout=null;long? memory=null,maxSteps=null;
+        bool network=false,processes=false,database=false,sandboxed=false,hermetic=false,jit=false,profile=false;TimeSpan? timeout=null;long? memory=null,maxSteps=null;CameoLogOptions? log=null;
         while(i<args.Count && args[i].StartsWith('-'))
         {
             string option=args[i++];
@@ -133,6 +133,13 @@ public static partial class CameoCommands
             if(option=="--hermetic"){hermetic=true;continue;}
             if(option=="--profile"){profile=true;continue;}
             if(option=="--jit"){jit=true;continue;}
+            if(option=="--log"){log=(log??new()) with{Print=true};continue;}
+            if(IsLogValue(option))
+            {
+                if(i>=args.Count)return Invalid($"{option} requires a value");
+                if(AddLog(ref log,option,args[i++]) is { } badLog)return Invalid(badLog,"CAMEOCLI004");
+                continue;
+            }
             if(option is not ("--timeout" or "--max-memory" or "--max-steps"))return Invalid($"Unknown run option: {option}");
             if(i>=args.Count)return Invalid($"{option} requires a value");
             string value=args[i++];
@@ -156,7 +163,33 @@ public static partial class CameoCommands
             }
         }
         if(i>=args.Count || string.IsNullOrWhiteSpace(args[i]))return Invalid("run requires a source file");
-        return new(new CameoRunCommand(args[i],args.Skip(i+1).ToArray(),network,processes,database,timeout,memory,sandboxed,maxSteps,jit,hermetic){Profile=profile},null);
+        return new(new CameoRunCommand(args[i],args.Skip(i+1).ToArray(),network,processes,database,timeout,memory,sandboxed,maxSteps,jit,hermetic){Profile=profile,Log=log},null);
+    }
+
+    private static bool IsLogValue(string option) => option is "--log-file" or "--log-to" or "--log-level";
+
+    // Adds one --log option that has a value; returns what is wrong with it, or null.
+    private static string? AddLog(ref CameoLogOptions? log, string option, string value)
+    {
+        log ??= new();
+        if (option == "--log-file")
+        {
+            if (string.IsNullOrWhiteSpace(value)) return "--log-file requires a file name";
+            log = log with { File = value };
+        }
+        else if (option == "--log-to")
+        {
+            if (!Uri.TryCreate(value, UriKind.Absolute, out Uri? to) || to.Scheme is not ("http" or "https"))
+                return "--log-to requires an http or https address, for example http://localhost:5177";
+            log = log with { To = value };
+        }
+        else
+        {
+            if (!Enum.GetNames<Cameo.Runtime.Stdlib.ScriptLogLevel>().Any(n => n.Equals(value, StringComparison.OrdinalIgnoreCase)))
+                return "--log-level is one of trace, debug, info, warn and error";
+            log = log with { Level = Enum.Parse<Cameo.Runtime.Stdlib.ScriptLogLevel>(value, ignoreCase: true) };
+        }
+        return null;
     }
 
     private static CameoCommandParse ParseDump(IReadOnlyList<string> args)
@@ -233,7 +266,7 @@ public static partial class CameoCommands
             string a = args[i];
             if (a is "-e" or "-n" or "-p" or "-a" or "-F" or "--begin" or "--end") return true;
             if (a.StartsWith("-i", StringComparison.Ordinal)) return true;
-            if (a is "--timeout" or "--max-memory" or "--max-steps") { i++; continue; }
+            if (a is "--timeout" or "--max-memory" or "--max-steps" || IsLogValue(a)) { i++; continue; }
             if (!a.StartsWith('-')) return false;
         }
         return false;
@@ -245,6 +278,7 @@ public static partial class CameoCommands
         bool lineMode = false, printLines = false, autoSplit = false, inPlace = false;
         bool network = false, processes = false, database = false, sandboxed = false, hermetic = false, jit = false;
         bool? explicitCheck = null;
+        CameoLogOptions? log = null;
         string? separator = null, backup = null, code = null, begin = null, end = null;
         TimeSpan? timeout = null;
         long? memory = null, maxSteps = null;
@@ -263,6 +297,13 @@ public static partial class CameoCommands
             if (a == "--sandboxed") { sandboxed = true; continue; }
             if (a == "--hermetic") { hermetic = true; continue; }
             if (a == "--jit") { jit = true; continue; }
+            if (a == "--log") { log = (log ?? new()) with { Print = true }; continue; }
+            if (IsLogValue(a))
+            {
+                if (i >= args.Count) return Invalid($"{a} requires a value");
+                if (AddLog(ref log, a, args[i++]) is { } badLog) return Invalid(badLog, "CAMEOCLI004");
+                continue;
+            }
             if (a == "--no-check") { explicitCheck = false; continue; }
             if (a == "--check") { explicitCheck = true; continue; }
             if (a.StartsWith("-i", StringComparison.Ordinal))
@@ -307,7 +348,7 @@ public static partial class CameoCommands
         if (inPlace && rest.Count == 0) return Invalid("-i edits files in place: name the files");
         bool typeCheck = explicitCheck ?? !lineMode;
         return new(new CameoEvalCommand(code, rest.ToArray(), lineMode, printLines, autoSplit, separator,
-            inPlace, backup, begin, end, network, processes, database, sandboxed, typeCheck, timeout, memory, maxSteps, jit, hermetic), null);
+            inPlace, backup, begin, end, network, processes, database, sandboxed, typeCheck, timeout, memory, maxSteps, jit, hermetic) { Log = log }, null);
     }
 
     private static CameoCommandParse ParseTest(IReadOnlyList<string> args)

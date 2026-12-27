@@ -111,6 +111,7 @@ public sealed partial class LuaState
         w.JitTierThreshold = JitTierThreshold;
         w.Stdout = Stdout; w.Stderr = Stderr; w.StdoutBytes = StdoutBytes; w.StderrBytes = StderrBytes;
         w._outLock = _outLock; // one lock per shared stream
+        w.LogSink = LogSink;
         w.Stdin = TextReader.Null;
         w.ScriptArgs = ScriptArgs;
         if (_extensionOpeners != null)
@@ -506,6 +507,10 @@ public sealed partial class LuaState
     public Stream? StdoutBytes, StderrBytes;
     /// <summary>When set, standard input bytes are read from here instead of <see cref="Stdin"/>.</summary>
     public Stream? StdinBytes;
+
+    /// <summary>Where the messages of the module <c>log</c> go; null drops them. Parallel workers use the
+    /// same sink from their own threads, so it must be thread-safe.</summary>
+    public Action<Stdlib.ScriptLogEntry>? LogSink;
 
     private System.Text.Decoder? _outDecoder, _errDecoder;
     private object _outLock = new(); // shared with parallel workers, which write to the same streams

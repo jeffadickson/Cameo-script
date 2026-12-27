@@ -590,6 +590,7 @@ public sealed partial class TypeChecker
             {
                 "units" or "SharpUnits" or "sharpunits" => "SharpUnits",
                 "safenum" => "safenum",
+                Stdlib.LogLib.ModuleName => "__log",
                 _ when HostModules.Contains(name) => name,
                 _ => null,
             };
