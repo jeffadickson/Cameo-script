@@ -34,6 +34,20 @@ A displayed character can contain multiple scalars. For example, `"e" .. utf8.ch
 has two scalars even when displayed as one accented letter. Counting never normalizes text.
 See [the Unicode recipe](cookbook.md#24-count-text-and-preserve-binary-data).
 
+## Separators in numbers
+
+Underscores may stand between the digits of a number, so that a long one can be read:
+
+```cameo
+let budget = 1_000_000
+let mask = 0xFFFF_0000
+let tick = 0.000_001
+```
+
+The value is the same without them, and the formatter leaves them where they are. Each underscore needs a
+digit on both sides: `1_`, `1__000` and `1_.5` are errors. Text that is read as a number, as by `tonumber`
+or from a data file, has no underscores.
+
 ## Formatting engineering values
 
 For a **SharpUnits quantity**, keep its unit attached. `tostring(q)` and

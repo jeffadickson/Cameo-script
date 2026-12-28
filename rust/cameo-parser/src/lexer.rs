@@ -637,6 +637,14 @@ impl<'a> Lexer<'a> {
         Err((sp, "unterminated string literal".into()))
     }
 
+    /// `1_000`: an underscore belongs to a number only with a digit on each side.
+    fn at_separator(&self, c: u8, digit: impl Fn(u8) -> bool) -> bool {
+        c == b'_'
+            && self.pos > 0
+            && self.src.as_bytes().get(self.pos - 1).is_some_and(|&d| digit(d))
+            && self.peek_at(1).is_some_and(digit)
+    }
+
     fn read_number(&mut self, sp: Span) -> Result<Token, (Span, String)> {
         let start = self.pos;
         let mut is_hex = false;
@@ -647,7 +655,7 @@ impl<'a> Lexer<'a> {
             self.bump();
             self.bump();
             while let Some(c) = self.peek() {
-                if c.is_ascii_hexdigit() || c == b'_' {
+                if c.is_ascii_hexdigit() || self.at_separator(c, |d| d.is_ascii_hexdigit()) {
                     self.bump();
                 } else {
                     break;
@@ -655,7 +663,7 @@ impl<'a> Lexer<'a> {
             }
         } else {
             while let Some(c) = self.peek() {
-                if c.is_ascii_digit() || c == b'_' {
+                if c.is_ascii_digit() || self.at_separator(c, |d| d.is_ascii_digit()) {
                     self.bump();
                 } else {
                     break;
@@ -665,7 +673,7 @@ impl<'a> Lexer<'a> {
                 is_float = true;
                 self.bump();
                 while let Some(c) = self.peek() {
-                    if c.is_ascii_digit() || c == b'_' {
+                    if c.is_ascii_digit() || self.at_separator(c, |d| d.is_ascii_digit()) {
                         self.bump();
                     } else {
                         break;
@@ -683,7 +691,7 @@ impl<'a> Lexer<'a> {
                         self.bump();
                     }
                     while let Some(c) = self.peek() {
-                        if c.is_ascii_digit() || c == b'_' {
+                        if c.is_ascii_digit() || self.at_separator(c, |d| d.is_ascii_digit()) {
                             self.bump();
                         } else {
                             break;
@@ -705,7 +713,7 @@ impl<'a> Lexer<'a> {
                 }
             }
             return Ok(Token {
-                kind: TokenKind::UnitLit(self.src[start..self.pos].to_string()),
+                kind: TokenKind::UnitLit(self.src[start..self.pos].replace('_', "")),
                 span: sp,
             });
         }

@@ -142,6 +142,16 @@ return s, t
 "#,
         ),
         (
+            "number_separators.cameo",
+            r#"
+let a = 1_000_000
+let b = 0xFF_FF
+let c = 1_000.2_5
+let d = 1_5e-1_0
+return a, b, c, d
+"#,
+        ),
+        (
             "hl001_ashr_and_generics.cameo",
             r#"
 let a = -16 >>> 2

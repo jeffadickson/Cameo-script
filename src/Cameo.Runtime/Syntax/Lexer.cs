@@ -130,6 +130,8 @@ public sealed class Lexer
         else if (char.IsAsciiDigit(c) || (c == '.' && char.IsAsciiDigit(Peek())))
         {
             t.Text = ReadNumber(out bool isQuantity);
+            // `1_000_000` is a million: the separators are for the eye, and only the source keeps them.
+            if (_cameo && t.Text.Contains('_')) t.Text = t.Text.Replace("_", "");
             t.Kind = isQuantity ? TokenKind.Quantity : TokenKind.Number;
         }
         else if (_cameo && c == '-' && Peek() == '-')
@@ -415,7 +417,7 @@ public sealed class Lexer
             while (true)
             {
                 char c = Cur;
-                if (char.IsAsciiHexDigit(c) || (c == '.' && (!_cameo || Peek() != '.'))) _pos++;
+                if (char.IsAsciiHexDigit(c) || (c == '.' && (!_cameo || Peek() != '.')) || (AtSeparator() && char.IsAsciiHexDigit(_src[_pos - 1]) && char.IsAsciiHexDigit(Peek()))) _pos++;
                 else if ((c == 'p' || c == 'P'))
                 {
                     _pos++;
@@ -429,7 +431,7 @@ public sealed class Lexer
             while (true)
             {
                 char c = Cur;
-                if (char.IsAsciiDigit(c) || (c == '.' && (!_cameo || Peek() != '.'))) _pos++;
+                if (char.IsAsciiDigit(c) || (c == '.' && (!_cameo || Peek() != '.')) || (AtSeparator() && char.IsAsciiDigit(_src[_pos - 1]) && char.IsAsciiDigit(Peek()))) _pos++;
                 else if (c == 'e' || c == 'E')
                 {
                     char next = Peek();
@@ -468,6 +470,9 @@ public sealed class Lexer
         }
         return _src.Substring(s, _pos - s);
     }
+
+    /// <summary>An underscore that may stand in a number: only in Cameo, and only with a digit on each side.</summary>
+    private bool AtSeparator() => _cameo && Cur == '_';
 
     private string ReadString(char quote)
     {

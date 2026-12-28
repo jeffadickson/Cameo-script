@@ -160,6 +160,35 @@ public class CameoLanguageFixTests
     }
 
     [Theory]
+    [InlineData("1_000_000", "1000000")]
+    [InlineData("1_000 + 1", "1001")]
+    [InlineData("-12_345", "-12345")]
+    [InlineData("1_000.5", "1000.5")]
+    [InlineData("0.000_5", "0.0005")]
+    [InlineData("1_0e1_0 == 10e10", "true")]
+    [InlineData("0xFF_FF", "65535")]
+    [InlineData("#([i for i in 0..1_0])", "10")]
+    [InlineData("$\"{1_000:d}\"", "1000")]
+    [InlineData("1_500mV == 1.5V", "true")]
+    public void Underscores_separate_the_digits_of_a_number(string code, string expected) => Prints(expected, $"print({code})");
+
+    [Theory]
+    [InlineData("1_")]
+    [InlineData("1__000")]
+    [InlineData("1_000_")]
+    [InlineData("1_a")]
+    [InlineData("0x_FF")]
+    [InlineData("1_.5")]
+    public void An_underscore_in_a_number_needs_a_digit_on_each_side(string number) => Rejects("malformed number near", $"let x = {number}");
+
+    [Fact]
+    public void Lua_has_no_underscores_in_numbers_and_the_formatter_keeps_them()
+    {
+        Assert.Throws<Cameo.Runtime.Syntax.CameoSyntaxException>(() => Cameo.Runtime.Syntax.Lexer.Tokenize("local x = 1_000", "a.lua"));
+        Assert.Contains("1_000_000", CameoFormatter.Format("let x = 1_000_000\n", "a.cameo"));
+    }
+
+    [Theory]
     [InlineData("let p: P = { topp = 1.0 }", "unknown field topp, did you mean 'top'?")]
     [InlineData("let p: P = { top = 1.0 }\nprint(p.topp)", "invalid key 'topp' in record 'p' of type P, did you mean 'top'?")]
     [InlineData("let p: P = { top = 1.0 }\nlet q = p with { tpo = 2.0 }", "has no field 'tpo', did you mean 'top'?")]
