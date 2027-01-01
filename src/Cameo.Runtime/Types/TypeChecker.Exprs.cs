@@ -1196,6 +1196,21 @@ public sealed partial class TypeChecker
             return;
         }
         if (!rec.IsCameoRecord) return;
+        if (rec.Decl is { } declaration)
+        {
+            foreach (var field in declaration.Fields)
+            {
+                if (field.DefaultLiteral is not { } value || provided?.Contains(field.Name) == true) continue;
+                if (e.Items.Any(item => item.Key is StringExpr k && k.Value == field.Name)) continue;
+                e.Items.Add(new TableItem
+                {
+                    Kind = TableItemKind.Named,
+                    Key = new StringExpr { Value = field.Name },
+                    Value = value
+                });
+                (provided ??= new()).Add(field.Name);
+            }
+        }
         foreach (string fieldName in rec.FieldOrder)
         {
             if (provided != null && provided.Contains(fieldName)) continue;

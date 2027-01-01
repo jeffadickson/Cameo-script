@@ -2027,6 +2027,12 @@ public sealed partial class TypeChecker
             foreach (RecordField f in node.Fields)
             {
                 TType ft = ResolveType(f.Type, body);
+                if (f.DefaultLiteral is { } literal)
+                {
+                    var actual = CheckExpr(literal, ft);
+                    if (!Assignable(actual, ft))
+                        Err(literal, $"invalid default for '{f.Name}': {Mismatch(actual, ft)}");
+                }
                 if (f.Macro != null && ft is FuncType mf)
                 {
                     mf.IsMacroExp = true; mf.Macro = f.Macro; mf.MacroFile = _file;

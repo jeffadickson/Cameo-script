@@ -67,6 +67,8 @@ public sealed class FunctionTypeNode : TypeNode
 
 public sealed class RecordField : Node
 {
+    // Literal defaults have no bindings or mutable state to share between instances.
+    public Expr? DefaultLiteral;
     public string Name = "";
     public TypeNode Type = null!;
     public bool IsMetamethod;

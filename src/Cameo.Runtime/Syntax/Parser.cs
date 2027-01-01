@@ -2466,6 +2466,13 @@ public sealed partial class Parser
                 }
                 _p += optionalField ? 3 : 2;
                 RecordField rf = ParseFieldRest(t, t.Text, false);
+                if (braced && !isInterface && AcceptOp("="))
+                {
+                    var value = ParseExpr();
+                    if (value is not (StringExpr or NumberExpr or BoolExpr))
+                        throw Error("record default must be a string, number or boolean literal", t);
+                    rf.DefaultLiteral = value;
+                }
                 if (optionalField) MakeOptionalField(rf, t);
                 r.Fields.Add(rf);
                 continue;
