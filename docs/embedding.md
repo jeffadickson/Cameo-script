@@ -151,6 +151,29 @@ function reads the arguments as `(LuaList)c[0].O!`, using `Count` and the zero-b
 Declare its signature with `DeclareGlobal("global typst: function(parts: List<string>, values: List<any>): Content")`.
 Implement `IValueTransferable` on the type if values must cross into parallel workers.
 
+### Inspect and run the same checked source
+
+A host that needs declarations or inferred types before execution can prepare
+one source once. Register the host API first. The returned analysis includes
+the symbols, globals and warnings that `Analyze` captures.
+
+```csharp
+using var engine = new CameoEngine();
+var (ast, result, program) = engine.PrepareChecked("let n = 21\nreturn n * 2", "chapter.cameo");
+foreach (var diagnostic in result.Errors) Console.Error.WriteLine(diagnostic);
+if (program is not null) Console.WriteLine(program.Run()[0].I); // 42
+```
+
+Syntax and type errors leave `program` null even if ordinary execution has
+type checking disabled. Bytecode emission still raises `CameoCompileException`
+on failure. The engine emits bytecode before handing the syntax tree to the
+host. Editing the tree or clearing diagnostics cannot authorize different code.
+
+Run on the original engine's owning thread before disposal. Each call uses
+the same globals, module state, scheduler and execution limits as `RunString`.
+Calls may have side effects. Prepare again if source, imports or host declarations
+change. Keep using `Analyze` alone for editor workloads that need no bytecode.
+
 `engine.TryRunFile` / `TryRunString` return a `RunResult` union — `RunCompleted`,
 `CompileFailed`, `RuntimeFailed`, `RunAborted(reason)`, `RunExited(code)` — so a host
 handles every outcome without catching exceptions. `os.exit` raises `LuaExitException` to

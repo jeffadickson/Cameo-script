@@ -59,6 +59,11 @@ public sealed class CameoEngine : IDisposable
     /// <summary>Parses and checks UTF-16 host source with full symbol and type capture for LSP/IDE tooling.</summary>
     public (Chunk? Ast, Cameo.Runtime.Types.CheckResult Result) Analyze(string source, string fileName = "chunk.cameo") =>
         Runtime.Analyze(source, fileName);
+    /// <summary>Analyze and compile one source in a single pass through the parser and checker.
+    /// Run the returned program on this engine's owning thread. Syntax and type errors return
+    /// diagnostics without a program, even when ordinary execution has type checking disabled.</summary>
+    public (Chunk? Ast, Cameo.Runtime.Types.CheckResult Result, ScriptEngine.CheckedChunk? Program)
+        PrepareChecked(string source, string fileName = "chunk.cameo") => Runtime.PrepareChecked(source, fileName);
     /// <summary>Compiles host source with Cameo syntax.</summary>
     public Proto Compile(string source, string fileName = "chunk.cameo") => Runtime.Compile(source, fileName);
     /// <summary>Runs source; throwing convenience API over the shared engine.</summary>

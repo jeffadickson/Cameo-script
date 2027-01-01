@@ -109,6 +109,39 @@ public sealed partial class ScriptEngine
         return r.Errors;
     }
 
+    /// <summary>A program bound to the engine that checked its source. Neither
+    /// caller-supplied syntax trees nor arbitrary prototypes are accepted.</summary>
+    public sealed class CheckedChunk
+    {
+        private readonly ScriptEngine _owner;
+        private readonly Vm.Proto _code;
+
+        private CheckedChunk(ScriptEngine owner, Vm.Proto code) => (_owner, _code) = (owner, code);
+
+        internal static (Chunk? Ast, CheckResult Result, CheckedChunk? Program) Prepare(
+            ScriptEngine owner, string source, string fileName)
+        {
+            var (ast, result) = owner.Analyze(source, fileName);
+            if (ast is null || result.Errors.Count != 0) return (ast, result, null);
+
+            // Emit before returning the mutable analysis to the host. Always
+            // check, even if ordinary RunString uses unchecked compilation.
+            var code = EmitChunk(ast, intrinsics: owner.Options.TypeCheck);
+            return (ast, result, new CheckedChunk(owner, code));
+        }
+
+        /// <summary>Run on the original engine's owning thread with its usual
+        /// watchdog, globals and task scheduler. Runtime errors propagate as
+        /// for <see cref="ScriptEngine.RunString"/>.</summary>
+        public Vm.Value[] Run(params ReadOnlySpan<Vm.Value> args) => _owner.RunWatched(_code, args);
+    }
+
+    /// <summary>Analyze once and compile the same checked tree. Syntax or type
+    /// errors leave Program null. Bytecode emission errors retain the ordinary
+    /// <see cref="CameoCompileException"/> diagnostics.</summary>
+    public (Chunk? Ast, CheckResult Result, CheckedChunk? Program) PrepareChecked(string source, string fileName) =>
+        CheckedChunk.Prepare(this, source, fileName);
+
     /// <summary>Parses and type-checks source text with full symbol and type-info capture for IDE/LSP tooling.</summary>
     public (Chunk? Ast, CheckResult Result) Analyze(string source, string fileName)
     {

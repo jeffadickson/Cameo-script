@@ -386,9 +386,16 @@ public sealed partial class ScriptEngine
             var errors = CheckChunk(chunk);
             if (errors.Count > 0) throw new CameoCompileException(errors);
         }
+        return EmitChunk(chunk, intrinsics: typeCheck);
+    }
+
+    // Both compilation paths translate bytecode errors identically. Only a
+    // checked tree may carry the annotations needed for intrinsic lowering.
+    private static Proto EmitChunk(Chunk chunk, bool intrinsics)
+    {
         try
         {
-            return BytecodeCompiler.Compile(chunk, intrinsics: typeCheck);
+            return BytecodeCompiler.Compile(chunk, intrinsics: intrinsics);
         }
         catch (InsufficientExecutionStackException)
         {

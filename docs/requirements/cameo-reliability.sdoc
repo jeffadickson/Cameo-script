@@ -1966,3 +1966,22 @@ RELATIONS:
   VALUE: examples/native-aot/sweep.py
 - TYPE: File
   VALUE: examples/native-aot/profile.md
+
+[REQUIREMENT]
+UID: CAMEO-HOST-CHECKED-001
+STATUS: Draft
+TITLE: Prepare a checked managed host program alongside its analysis
+STATEMENT: >>>
+A managed host requesting analysis and execution together shall receive the symbols, warnings and errors of Analyze from one parse and type check of the supplied source. Preparation shall never accept a host-provided tree or prototype. Syntax or type errors shall yield no executable program, including when ordinary type checking is disabled. The successful program shall be compiled before the host can mutate the returned tree. Execution shall use the originating engine's ordinary watched run path without reparsing the source.
+<<<
+RELATIONS:
+- TYPE: File
+  VALUE: src/Cameo/CameoEngine.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/ScriptEngine.Check.cs
+- TYPE: File
+  VALUE: src/Cameo.Runtime/ScriptEngine.cs
+- TYPE: File
+  VALUE: tests/Cameo.Tests/CheckedChunkTests.cs
+- TYPE: File
+  VALUE: docs/embedding.md
